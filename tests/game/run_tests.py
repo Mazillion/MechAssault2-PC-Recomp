@@ -1,0 +1,63 @@
+"""Build and run the game-layer C unit tests against the kit sources (no window, nothing outside the out folder).
+
+    py -3.13 tests/game/run_tests.py [--out DIR]
+
+Needs Visual Studio (or Build Tools) with the C++ x64 workload. Each test is compiled with the include paths of
+kit/source/game/src and kit/source/runtime/src, then run in DIR with TEMP pointed into DIR.
+Exit code 0 when every test builds and passes.
+"""
+import argparse, os, subprocess, sys, tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+GAME = REPO / 'kit' / 'source' / 'game' / 'src'
+RT = REPO / 'kit' / 'source' / 'runtime' / 'src'
+NOWIN = 0x08000000
+TESTS = {
+    'ft_rt_test': ([RT / 'platform' / 'pc_frontend.c', GAME / 'pc_storage.c'],
+                   'xinput.lib user32.lib gdi32.lib shell32.lib ole32.lib', '/O1'),
+    'prune_dumps_test': ([], 'user32.lib', ''),
+    'xinput_slot_test': ([RT / 'platform' / 'pc_frontend.c'], 'xinput.lib user32.lib gdi32.lib', '/O1'),
+}
+
+
+def vcvars():
+    vswhere = Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')) / \
+        'Microsoft Visual Studio' / 'Installer' / 'vswhere.exe'
+    path = subprocess.run([str(vswhere), '-latest', '-products', '*', '-requires',
+                           'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'],
+                          capture_output=True, text=True, creationflags=NOWIN).stdout.strip()
+    bat = Path(path) / 'VC' / 'Auxiliary' / 'Build' / 'vcvars64.bat'
+    if not bat.is_file():
+        raise SystemExit('no Visual Studio C++ x64 tools found')
+    return bat
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--out', default=str(Path(tempfile.gettempdir()) / 'ma2-game-tests'))
+    a = ap.parse_args()
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    bat = vcvars()
+    env = dict(os.environ, TEMP=str(out), TMP=str(out))
+    failed = []
+    for name, (extra, libs, opt) in TESTS.items():
+        src = [str(REPO / 'tests' / 'game' / (name + '.c'))] + [str(p) for p in extra]
+        cl = 'cl /nologo %s /W3 /D_CRT_SECURE_NO_WARNINGS /I "%s" /I "%s" %s %s /Fo"%s\\\\" /Fe"%s"' % (
+            opt, GAME, RT, ' '.join('"%s"' % s for s in src), libs, out, out / (name + '.exe'))
+        r = subprocess.run('call "%s" >nul && %s' % (bat, cl), shell=True, cwd=out, capture_output=True, text=True,
+                           errors='replace', creationflags=NOWIN)
+        if r.returncode:
+            print('BUILD FAIL %s\n%s' % (name, (r.stdout + r.stderr)[-2000:])); failed.append(name); continue
+        r = subprocess.run([str(out / (name + '.exe'))], cwd=out, env=env, capture_output=True, text=True,
+                           errors='replace', stdin=subprocess.DEVNULL, creationflags=NOWIN, timeout=300)
+        tail = (r.stdout + r.stderr).strip().splitlines()[-1:] or ['']
+        print('%s %s  %s' % ('PASS' if r.returncode == 0 else 'FAIL', name, tail[0][:160]))
+        if r.returncode:
+            failed.append(name)
+    print('%d of %d passed' % (len(TESTS) - len(failed), len(TESTS)))
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
