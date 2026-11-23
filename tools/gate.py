@@ -12,18 +12,22 @@ Profiles (docs/gates.md has the details):
 --base   default: main on release/* branches, else v2.
 --out    default: %MA2_GATE_OUT%, else %SystemDrive%\\MA2Gate. Holds the cache, the logs and the result files.
 --force  rerun every gate, ignoring the cache.
+--low    run the gate commands at below-normal priority (unattended runs; on a busy PC this can stretch a
+         gate many times over).
 
 Each gate declares its inputs as path globs. A gate whose inputs (and this file) are unchanged since its last pass
 is not run again; it is reported as "cached". The tool writes <out>/gate-<profile>-<commit>.json and a short .md
 beside it. Exit code 0 only when every gate that ran (or was cached) passed; 1 otherwise; 2 for rc.
-Every child process runs without a window and at below-normal priority.
+Every child process runs without a window.
 """
 import argparse, contextlib, hashlib, importlib.util, io, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 WIN = os.name == 'nt'
-HIDDEN = (0x08000000 | 0x00004000) if WIN else 0          # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+HIDDEN = 0x08000000 if WIN else 0                         # CREATE_NO_WINDOW
+BELOW_NORMAL = 0x00004000 if WIN else 0                   # BELOW_NORMAL_PRIORITY_CLASS, with --low
+CHILD_FLAGS = HIDDEN                                      # the flags of gate children (run_logged)
 IDENT = 'Mazillion <356046491+Mazillion@users.noreply.github.com>'
 TRAILER = re.compile(r'^\s*(Co-Authored-By:|Generated with)', re.I | re.M)
 INSTALLER = 'MechAssault 2 Recomp Installer.exe'
@@ -161,7 +165,7 @@ def run_logged(argv, cwd, log, timeout, env=None):
     env = dict(env or os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1')
     with open(log, 'w', encoding='utf-8', errors='replace') as f:
         p = subprocess.Popen(argv, cwd=str(cwd), stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             env=env, creationflags=HIDDEN)
+                             env=env, creationflags=CHILD_FLAGS)
         try:
             rc = p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -457,7 +461,10 @@ def main(argv=None):
     ap.add_argument('--private', help='the private tree, for the leak scan')
     ap.add_argument('--out', help='cache, logs and results (default %%MA2_GATE_OUT%% or %%SystemDrive%%\\MA2Gate)')
     ap.add_argument('--force', action='store_true', help='rerun every gate, ignoring the cache')
+    ap.add_argument('--low', action='store_true', help='run the gate commands at below-normal priority')
     a = ap.parse_args(argv)
+    global CHILD_FLAGS
+    CHILD_FLAGS = HIDDEN | (BELOW_NORMAL if a.low else 0)
     if a.profile == 'rc':
         print('gate rc: not implemented. The 1.x release pipeline owns release gates today. It will run:')
         for step in RC_PLAN:

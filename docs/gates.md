@@ -18,11 +18,14 @@ Options:
 | `--private DIR` | none | the private tree for the leak scan; without it the leak scan is skipped with a note |
 | `--out DIR` | `%MA2_GATE_OUT%`, else `%SystemDrive%\MA2Gate` | cache, logs, builds and result files. Must be ASCII and outside your user profile |
 | `--force` | off | rerun every gate, ignoring the cache |
+| `--low` | off | run the gate commands at below-normal priority |
 
 Needs Windows 10/11, Git, the python.org Python pinned in `tools/deps.lock.json`, and for the game C tests and
 `task` Visual Studio (or Build Tools) with the C++ x64 workload. `task` also needs Capstone in
 `kit/toolkit/vendor/capstone` (`py -3.13 tools/fetch_deps.py --only capstone`, checked with `--verify`).
-Every child process runs without a window and at below-normal priority, so the gates can run on a PC in use.
+Every child process runs without a window, so the gates can run on a PC in use. `--low` also runs the gate
+commands at below-normal priority, for unattended runs; on a busy PC that can stretch a gate many times over
+(the privacy scan took 457 s instead of 8 s while another build kept the CPU at 100%).
 
 ## Profiles
 
