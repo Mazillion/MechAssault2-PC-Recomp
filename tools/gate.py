@@ -1,0 +1,510 @@
+"""One command for the gates: checks that must pass before a commit, a merge or a release.
+
+    py -3.13 tools/gate.py <quick|task|rc> [--base REF] [--private DIR] [--out DIR] [--force]
+
+Profiles (docs/gates.md has the details):
+  quick   privacy scan, commit identity and trailers on base..HEAD, versions, Python unit tests, game C tests,
+          switch registry, leak scan (needs --private), git diff --check. Target: under 10 minutes.
+  task    quick + a release build (editor rebuilt only when editor/ changed) + a comparison of the packed files
+          against the installer built from the merge base of --base (built once per commit, then cached).
+  rc      not implemented here yet: prints what it will run and exits with code 2.
+
+--base   default: main on release/* branches, else v2.
+--out    default: %MA2_GATE_OUT%, else %SystemDrive%\\MA2Gate. Holds the cache, the logs and the result files.
+--force  rerun every gate, ignoring the cache.
+
+Each gate declares its inputs as path globs. A gate whose inputs (and this file) are unchanged since its last pass
+is not run again; it is reported as "cached". The tool writes <out>/gate-<profile>-<commit>.json and a short .md
+beside it. Exit code 0 only when every gate that ran (or was cached) passed; 1 otherwise; 2 for rc.
+Every child process runs without a window and at below-normal priority.
+"""
+import argparse, contextlib, hashlib, importlib.util, io, json, os, re, shutil, subprocess, sys, time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+WIN = os.name == 'nt'
+HIDDEN = (0x08000000 | 0x00004000) if WIN else 0          # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+IDENT = 'Mazillion <356046491+Mazillion@users.noreply.github.com>'
+TRAILER = re.compile(r'^\s*(Co-Authored-By:|Generated with)', re.I | re.M)
+INSTALLER = 'MechAssault 2 Recomp Installer.exe'
+EDITOR_EXE = 'MA2 Scenario Editor.exe'
+TAIL_LINES = 30
+
+# ---------------------------------------------------------------------------------------------------------------
+# The gate table. One entry per gate:
+#   name      short id (also the cache key and the log file name)
+#   profiles  profiles that run it ('quick' gates also run in 'task')
+#   cmd       argv run in the repository root; {py} {out} {private} {base} are filled in.  Or
+#   fn        the name of a function below, fn(ctx) -> (ok, text[, summary])
+#   inputs    path globs (repository-relative, '**' = any depth, '!glob' excludes). Their content is hashed.
+#   requires  repository files that must exist, else the gate is skipped as "not present"
+#   timeout   seconds (default 1800)
+# ---------------------------------------------------------------------------------------------------------------
+GATES = [
+    {'name': 'privacy', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/privacy_scan.py'], 'inputs': ['**']},
+    {'name': 'identity', 'profiles': ['quick'], 'fn': 'gate_identity', 'inputs': []},
+    {'name': 'versions', 'profiles': ['quick'], 'fn': 'gate_versions',
+     'inputs': ['VERSION', 'kit/installer/data/release.json', 'kit/source/game/src/ma2_release.h',
+                'editor/src/app/version.h', 'editor/res/editor.rc', 'tools/build_release.py', 'tools/deps.lock.json']},
+    {'name': 'py-installer', 'profiles': ['quick'],
+     'cmd': ['{py}', '-m', 'unittest', 'discover', '-s', 'tests/installer', '-p', 'test_*.py'],
+     'inputs': ['kit/**', 'installer-exe/**', 'report-helper/**', 'relay/**', 'tools/**', 'tests/installer/**', 'VERSION',
+                '!tools/gate.py']},
+    {'name': 'py-release', 'profiles': ['quick'],
+     'cmd': ['{py}', '-m', 'unittest', 'discover', '-s', 'tests/release', '-p', 'test_*.py'],
+     'inputs': ['tools/release.py', 'tools/build_release.py', 'tests/release/**', 'VERSION', 'kit/installer/data/**',
+                'kit/source/game/src/ma2_release.h', 'editor/src/app/version.h', 'editor/res/editor.rc',
+                'kit/defaults/Docs/**', '.github/**']},
+    {'name': 'py-gate', 'profiles': ['quick'],
+     'cmd': ['{py}', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_gate.py'],
+     'inputs': ['tests/test_gate.py']},
+    {'name': 'game-c', 'profiles': ['quick'], 'cmd': ['{py}', 'tests/game/run_tests.py', '--out', '{out}/work/game-tests'],
+     'inputs': ['tests/game/**', 'kit/source/game/src/**', 'kit/source/runtime/src/**']},
+    {'name': 'switch-registry', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/switch_registry.py', 'check'],
+     'requires': ['tools/switch_registry.py'], 'inputs': ['**', '!docs/**']},
+    {'name': 'leak-scan', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/leak_scan.py', '--private', '{private}'],
+     'requires': ['tools/leak_scan.py'], 'inputs': ['**']},
+    {'name': 'diff-check', 'profiles': ['quick'], 'fn': 'gate_diff_check', 'inputs': ['**']},
+    {'name': 'build', 'profiles': ['task'], 'fn': 'gate_build', 'timeout': 7200,
+     'inputs': ['kit/**', 'editor/**', 'installer-exe/**', 'report-helper/**', 'VERSION', 'tools/build_release.py',
+                'tools/fetch_deps.py', 'tools/deps.lock.json', 'tools/privacy_scan.py']},
+    {'name': 'kit-diff', 'profiles': ['task'], 'fn': 'gate_kit_diff',
+     'inputs': ['kit/**', 'editor/**', 'installer-exe/**', 'report-helper/**', 'VERSION', 'tools/build_release.py',
+                'tools/fetch_deps.py', 'tools/deps.lock.json', 'tools/privacy_scan.py', 'tools/kit_diff.py']},
+]
+
+RC_PLAN = [
+    'fresh install from the single-file installer (hidden, own data folder)',
+    'update from the previous release (installer A/B)',
+    'fault injection (tests/installer/gate_faults.json), low memory, window flows',
+    'full game matrix: every mission to its first frame, every map x mode for 60 s, soak',
+    'binary privacy scan of the release files, the kept install',
+]
+
+
+# --- helpers ----------------------------------------------------------------------------------------------------
+def git(repo, *args, check=False):
+    r = subprocess.run(['git', *args], cwd=str(repo), capture_output=True, text=True, encoding='utf-8',
+                       errors='replace', stdin=subprocess.DEVNULL, creationflags=HIDDEN)
+    if check and r.returncode:
+        raise RuntimeError('git %s: %s' % (' '.join(args), r.stderr.strip()))
+    return r
+
+
+def glob_rx(pattern):
+    """'**' = any depth (also none), '*' and '?' stay inside one path segment."""
+    out, i = '', 0
+    while i < len(pattern):
+        if pattern.startswith('**/', i):
+            out += '(?:.*/)?'; i += 3
+        elif pattern.startswith('**', i):
+            out += '.*'; i += 2
+        elif pattern[i] == '*':
+            out += '[^/]*'; i += 1
+        elif pattern[i] == '?':
+            out += '[^/]'; i += 1
+        else:
+            out += re.escape(pattern[i]); i += 1
+    return re.compile(out + r'\Z')
+
+
+def tree_state(repo):
+    """{path: content id} of every file git would commit: the index blob ids, with modified and untracked files
+    (not ignored) hashed from disk."""
+    state = {}
+    r = git(repo, 'ls-files', '-s', '-z', check=True)
+    for ent in r.stdout.split('\0'):
+        if '\t' in ent:
+            meta, path = ent.split('\t', 1)
+            state[path] = meta.split()[1]
+    r = git(repo, 'status', '--porcelain=v1', '-z', '-uall', check=True)
+    items = r.stdout.split('\0')
+    i = 0
+    while i < len(items):
+        ent = items[i]; i += 1
+        if len(ent) < 4:
+            continue
+        xy, path = ent[:2], ent[3:]
+        if 'R' in xy or 'C' in xy:
+            i += 1                                                   # the old name follows
+        p = Path(repo) / path
+        if p.is_file():
+            state[path] = 'w:' + hashlib.sha256(p.read_bytes()).hexdigest()
+        else:
+            state.pop(path, None)
+    return state
+
+
+def match_inputs(state, globs):
+    inc = [glob_rx(g) for g in globs if not g.startswith('!')]
+    exc = [glob_rx(g[1:]) for g in globs if g.startswith('!')]
+    return sorted((p, h) for p, h in state.items()
+                  if any(rx.match(p) for rx in inc) and not any(rx.match(p) for rx in exc))
+
+
+def inputs_hash(gate, state, code_id, extra=''):
+    h = hashlib.sha256()
+    h.update(json.dumps([gate['name'], gate.get('cmd') or gate.get('fn'), code_id, extra,
+                         '%d.%d.%d' % sys.version_info[:3]]).encode())
+    for p, ident in match_inputs(state, gate['inputs']):
+        h.update(('%s\0%s\n' % (p, ident)).encode('utf-8'))
+    return h.hexdigest()
+
+
+def tail(text, n=TAIL_LINES):
+    return '\n'.join(text.rstrip().splitlines()[-n:])
+
+
+def run_logged(argv, cwd, log, timeout, env=None):
+    """Run hidden with stdout+stderr to log; kill only this process tree on timeout. Returns (rc, text)."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    env = dict(env or os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1')
+    with open(log, 'w', encoding='utf-8', errors='replace') as f:
+        p = subprocess.Popen(argv, cwd=str(cwd), stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                             env=env, creationflags=HIDDEN)
+        try:
+            rc = p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if WIN:
+                subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True, creationflags=HIDDEN)
+            else:
+                p.kill()
+            p.wait()
+            rc = -1
+            f.write('\n[gate] timed out after %d s\n' % timeout)
+    return rc, Path(log).read_text(encoding='utf-8', errors='replace')
+
+
+def default_base(repo):
+    branch = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.strip()
+    return 'main' if branch.startswith('release/') else 'v2'
+
+
+def default_out():
+    env = os.environ.get('MA2_GATE_OUT')
+    if env:
+        return Path(env)
+    if WIN:
+        return Path(os.environ.get('SystemDrive', 'C:') + '\\') / 'MA2Gate'
+    return REPO / '_work' / 'gate'
+
+
+# --- identity and trailers on a commit range ------------------------------------------------------------------
+def check_range(repo, base, head='HEAD'):
+    """Problems with the commits in base..head: author and committer must be IDENT; no co-author or
+    generated-with trailer. Returns a list of strings (empty = clean)."""
+    r = git(repo, 'log', '--format=%H%x00%an <%ae>%x00%cn <%ce>%x00%B%x01', '%s..%s' % (base, head))
+    if r.returncode:
+        return ['git log %s..%s failed: %s' % (base, head, r.stderr.strip())]
+    probs = []
+    for rec in r.stdout.split('\x01'):
+        rec = rec.strip('\n')
+        if not rec:
+            continue
+        sha, author, committer, body = (rec.split('\0') + ['', '', ''])[:4]
+        if author != IDENT:
+            probs.append('%s author is %s' % (sha[:10], author))
+        if committer != IDENT:
+            probs.append('%s committer is %s' % (sha[:10], committer))
+        m = TRAILER.search(body)
+        if m:
+            probs.append('%s has a trailer: %s' % (sha[:10], body[m.start():].strip().splitlines()[0][:80]))
+    return probs
+
+
+def count_range(repo, base, head='HEAD'):
+    r = git(repo, 'rev-list', '--count', '%s..%s' % (base, head))
+    return int(r.stdout.strip() or 0) if r.returncode == 0 else 0
+
+
+# --- gate functions ---------------------------------------------------------------------------------------------
+def gate_identity(ctx):
+    probs = check_range(ctx['repo'], ctx['base'])
+    for var in ('GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT'):         # the next commit here
+        v = git(ctx['repo'], 'var', var).stdout.strip()
+        if not v.startswith(IDENT + ' '):
+            probs.append('configured %s is %s' % (var, v.rsplit(' ', 2)[0]))
+    n = count_range(ctx['repo'], ctx['base'])
+    text = '%d commit(s) in %s..HEAD checked\n' % (n, ctx['base']) + '\n'.join(probs)
+    return not probs, text, '%d commits' % n
+
+
+def gate_versions(ctx):
+    spec = importlib.util.spec_from_file_location('ma2_build_release', ctx['repo'] / 'tools' / 'build_release.py')
+    mod = importlib.util.module_from_spec(spec)
+    buf, ok = io.StringIO(), True
+    with contextlib.redirect_stdout(buf):
+        try:
+            spec.loader.exec_module(mod)
+            mod.versions()
+        except SystemExit as e:
+            print(e); ok = False
+    want = json.loads((ctx['repo'] / 'tools' / 'deps.lock.json').read_text(encoding='utf-8'))['python']['version']
+    have = '%d.%d.%d' % sys.version_info[:3]
+    if have != want:
+        buf.write('Python %s, deps.lock pins %s\n' % (have, want)); ok = False
+    else:
+        buf.write('Python %s as pinned\n' % have)
+    return ok, buf.getvalue()
+
+
+def gate_diff_check(ctx):
+    out, ok = [], True
+    for args, what in ((['diff', '--check', '%s...HEAD' % ctx['base']], 'commits since %s' % ctx['base']),
+                       (['diff', '--check', 'HEAD'], 'uncommitted changes')):
+        r = git(ctx['repo'], *args)
+        if r.returncode:
+            ok = False
+            out.append('%s:\n%s' % (what, r.stdout.strip() or r.stderr.strip()))
+        else:
+            out.append('%s: clean' % what)
+    return ok, '\n'.join(out)
+
+
+def changed_since(repo, base_sha, prefix):
+    """Files under prefix that differ between base_sha and the working tree (committed or not, untracked too)."""
+    r = git(repo, 'diff', '--name-only', base_sha, '--', prefix)
+    names = [l for l in r.stdout.splitlines() if l]
+    r = git(repo, 'ls-files', '-o', '--exclude-standard', '--', prefix)
+    return names + [l for l in r.stdout.splitlines() if l]
+
+
+def build_release(repo, build_dir, log, timeout, skip_editor):
+    argv = [sys.executable, str(repo / 'tools' / 'build_release.py'), '--build-dir', str(build_dir)]
+    if skip_editor:
+        argv.append('--skip-editor')
+    rc, text = run_logged(argv, repo, log, timeout)
+    if build_dir.exists():
+        shutil.rmtree(build_dir, ignore_errors=True)                # the neutral source copy and objects
+    return rc, text
+
+
+def base_build(ctx, base_sha, timeout):
+    """The installer and editor built from base_sha, cached under <out>/cache/base-<sha>. Built once."""
+    cache = ctx['out'] / 'cache' / ('base-' + base_sha[:12])
+    exe, ed = cache / INSTALLER, cache / EDITOR_EXE
+    if exe.is_file() and ed.is_file():
+        return exe, ed, 'base %s: cached build' % base_sha[:10]
+    src = ctx['out'] / 'work' / ('base-src-' + base_sha[:12])
+    repo = ctx['repo']
+    if src.exists():
+        git(repo, 'worktree', 'remove', '--force', str(src))
+        shutil.rmtree(src, ignore_errors=True)
+    git(repo, 'worktree', 'add', '--detach', str(src), base_sha, check=True)
+    try:
+        cap = repo / 'kit' / 'toolkit' / 'vendor' / 'capstone'       # fetched dependency, git-ignored
+        if cap.is_dir():
+            shutil.copytree(cap, src / 'kit' / 'toolkit' / 'vendor' / 'capstone')
+        rc, text = build_release(src, ctx['out'] / 'work' / 'build-base', ctx['out'] / 'logs' / 'build-base.log',
+                                 timeout, skip_editor=False)
+        if rc:
+            raise RuntimeError('base build of %s failed (%d):\n%s' % (base_sha[:10], rc, tail(text)))
+        cache.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src / 'kit' / 'editor' / EDITOR_EXE, ed)
+        shutil.copy2(src / 'dist' / INSTALLER, exe)                  # last: its presence marks a complete cache
+    finally:
+        git(repo, 'worktree', 'remove', '--force', str(src))
+        shutil.rmtree(src, ignore_errors=True)
+        git(repo, 'worktree', 'prune')
+    return exe, ed, 'base %s: built' % base_sha[:10]
+
+
+def gate_build(ctx):
+    repo, base_sha = ctx['repo'], ctx['base_sha']
+    t0 = time.time()
+    try:
+        base_exe, base_ed, how = base_build(ctx, base_sha, ctx['timeout'])
+    except Exception as e:
+        return False, str(e), 'base build failed'
+    lines = ['%s (%.0f s)' % (how, time.time() - t0)]
+    ed_changed = changed_since(repo, base_sha, 'editor')
+    skip = not ed_changed
+    if skip:                                                         # editor unchanged: pack the base build's editor
+        (repo / 'kit' / 'editor').mkdir(parents=True, exist_ok=True)
+        shutil.copy2(base_ed, repo / 'kit' / 'editor' / EDITOR_EXE)
+        lines.append('editor/ unchanged since %s: --skip-editor (editor from the base build)' % base_sha[:10])
+    else:
+        lines.append('editor/ changed (%d files): full build' % len(ed_changed))
+    t1 = time.time()
+    rc, text = build_release(repo, ctx['out'] / 'work' / 'build-head', ctx['out'] / 'logs' / 'build-head.log',
+                             ctx['timeout'], skip_editor=skip)
+    lines.append('head build %s (%.0f s)' % ('ok' if rc == 0 else 'FAILED rc=%d' % rc, time.time() - t1))
+    if rc:
+        return False, '\n'.join(lines) + '\n' + tail(text), 'head build failed'
+    task = ctx['out'] / 'task'
+    task.mkdir(parents=True, exist_ok=True)
+    for old in task.glob('installer-*.exe'):
+        old.unlink()
+    head_exe = task / ('installer-%s.exe' % ctx['short'])
+    shutil.copy2(repo / 'dist' / INSTALLER, head_exe)
+    ctx['head_exe'], ctx['base_exe'] = head_exe, base_exe
+    lines.append('installer %s (%d bytes)' % (head_exe, head_exe.stat().st_size))
+    return True, '\n'.join(lines) + '\n' + tail(text, 12), 'full' if not skip else 'editor reused', [str(head_exe), str(base_exe)]
+
+
+def gate_kit_diff(ctx):
+    head_exe, base_exe = ctx.get('head_exe'), ctx.get('base_exe')
+    if not head_exe:
+        prev = sorted((ctx['out'] / 'task').glob('installer-*.exe'))
+        base_exe = ctx['out'] / 'cache' / ('base-' + ctx['base_sha'][:12]) / INSTALLER
+        if not prev or not base_exe.is_file():
+            return False, 'no installer to compare (the build gate did not produce one)', 'no installers'
+        head_exe = prev[-1]
+    js = ctx['out'] / 'task' / ('kit-diff-%s.json' % ctx['short'])
+    rc, text = run_logged([sys.executable, str(ctx['repo'] / 'tools' / 'kit_diff.py'), str(base_exe), str(head_exe),
+                           '--json', str(js)], ctx['repo'], ctx['out'] / 'logs' / 'kit-diff.log', ctx['timeout'])
+    if rc not in (0, 1) or not js.is_file():
+        return False, text, 'kit_diff failed'
+    d = json.loads(js.read_text(encoding='utf-8'))
+    changed = ['differs: %s (%s)' % (k, why) for k, why in d['differ']] + \
+              ['only in base: %s' % k for k in d['only_a']] + ['only in this branch: %s' % k for k in d['only_b']]
+    summary = '%d same, %d differ, %d removed, %d added' % (d['same'], len(d['differ']), len(d['only_a']), len(d['only_b']))
+    ctx['kit_changes'] = changed
+    return True, text, summary, None, changed
+
+
+# --- runner -------------------------------------------------------------------------------------------------------
+def gates_for(profile):
+    want = {'quick': {'quick'}, 'task': {'quick', 'task'}}[profile]
+    return [g for g in GATES if want & set(g['profiles'])]
+
+
+def run_gate(g, ctx, state, cache, force):
+    rec = {'name': g['name'], 'status': '', 'seconds': 0.0, 'inputs_hash': '', 'note': '', 'tail': ''}
+    missing = [f for f in g.get('requires', []) if not (ctx['repo'] / f).is_file()]
+    if missing:
+        rec.update(status='skipped', note='not present (%s)' % ', '.join(missing)); return rec
+    if '{private}' in g.get('cmd', []) and not ctx['private']:
+        rec.update(status='skipped', note='needs --private DIR'); return rec
+    extra = ''
+    if g['name'] in ('identity', 'diff-check'):
+        extra = '%s..%s' % (ctx['base_sha'], ctx['head_sha'])
+    elif g['name'] in ('build', 'kit-diff'):
+        extra = ctx['base_sha']
+    elif '{private}' in g.get('cmd', []):
+        r = git(ctx['private'], 'rev-parse', 'HEAD')
+        s = git(ctx['private'], 'status', '--porcelain')
+        extra = str(ctx['private']) + (r.stdout.strip() if r.returncode == 0 else str(time.time())) + \
+            hashlib.sha256(s.stdout.encode()).hexdigest()
+    h = inputs_hash(g, state, ctx['code_id'], extra)
+    rec['inputs_hash'] = h[:16]
+    prev = cache.get(g['name'])
+    if (not force and prev and prev.get('hash') == h and prev.get('status') == 'pass'
+            and all(Path(a).is_file() for a in prev.get('artifacts') or [])):
+        rec.update(status='cached', note='inputs unchanged since the pass of %s' % prev.get('when', '?'),
+                   summary=prev.get('summary', ''), changes=prev.get('changes'))
+        if prev.get('changes') is not None:
+            ctx['kit_changes'] = prev['changes']
+        return rec
+    t0 = time.time()
+    try:
+        if 'fn' in g:
+            ctx['timeout'] = g.get('timeout', 1800)
+            res = globals()[g['fn']](ctx)
+            ok, text = res[0], res[1]
+            summary = res[2] if len(res) > 2 else ''
+            artifacts = res[3] if len(res) > 3 else None
+            changes = res[4] if len(res) > 4 else None
+        else:
+            argv = [a.format(py=sys.executable, out=ctx['out'], private=ctx['private'] or '', base=ctx['base'])
+                    for a in g['cmd']]
+            rc, text = run_logged(argv, ctx['repo'], ctx['out'] / 'logs' / (g['name'] + '.log'), g.get('timeout', 1800))
+            ok, summary, artifacts, changes = rc == 0, ('' if rc == 0 else 'exit %d' % rc), None, None
+    except Exception as e:                                           # a gate that crashes is a failed gate
+        ok, text, summary, artifacts, changes = False, '%s: %s' % (type(e).__name__, e), 'error', None, None
+    rec.update(status='pass' if ok else 'fail', seconds=round(time.time() - t0, 1), tail=tail(text),
+               summary=summary or last_line(text))
+    if changes is not None:
+        rec['changes'] = changes
+    if ok:
+        cache[g['name']] = {'hash': h, 'status': 'pass', 'when': time.strftime('%Y-%m-%d %H:%M'),
+                            'summary': rec['summary'], 'artifacts': artifacts, 'changes': changes}
+    else:
+        cache.pop(g['name'], None)
+    return rec
+
+
+def last_line(text):
+    lines = [l for l in text.strip().splitlines() if l.strip()]
+    return lines[-1][:120] if lines else ''
+
+
+def write_results(out, res):
+    stem = out / ('gate-%s-%s' % (res['profile'], res['short']))
+    stem.with_suffix('.json').write_text(json.dumps(res, indent=1), encoding='utf-8')
+    md = ['# Gate %s: %s' % (res['profile'], res['result'].upper()), '',
+          'Commit %s%s on %s, base %s (%s), %s, wall time %.0f s.' % (
+              res['short'], ' with uncommitted changes' if res['dirty'] else '', res['branch'], res['base'],
+              res['base_commit'][:10], res['started'], res['wall_s']), '',
+          '| Gate | Status | Time (s) | Note |', '|:--|:--|--:|:--|']
+    for g in res['gates']:
+        note = (g.get('note') or g.get('summary') or '').replace('|', '/')
+        md.append('| %s | %s | %.1f | %s |' % (g['name'], g['status'], g['seconds'], note))
+    if res.get('kit_changes') is not None:
+        md += ['', '## Packed files changed against the base installer', '']
+        md += ['- ' + c for c in res['kit_changes']] or ['- none: the payload is identical file for file']
+    fails = [g for g in res['gates'] if g['status'] == 'fail']
+    for g in fails:
+        md += ['', '## %s output (tail)' % g['name'], '', '```', g['tail'], '```']
+    stem.with_suffix('.md').write_text('\n'.join(md) + '\n', encoding='utf-8')
+    return stem
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('profile', choices=['quick', 'task', 'rc'])
+    ap.add_argument('--base')
+    ap.add_argument('--private', help='the private tree, for the leak scan')
+    ap.add_argument('--out', help='cache, logs and results (default %%MA2_GATE_OUT%% or %%SystemDrive%%\\MA2Gate)')
+    ap.add_argument('--force', action='store_true', help='rerun every gate, ignoring the cache')
+    a = ap.parse_args(argv)
+    if a.profile == 'rc':
+        print('gate rc: not implemented. The 1.x release pipeline owns release gates today. It will run:')
+        for step in RC_PLAN:
+            print('  - ' + step)
+        return 2
+    out = Path(a.out) if a.out else default_out()
+    if not str(out).isascii() or (os.environ.get('USERNAME') and os.environ['USERNAME'].lower() in str(out).lower()):
+        raise SystemExit('--out must be an ASCII path outside your user profile (the build refuses others)')
+    out.mkdir(parents=True, exist_ok=True)
+    base = a.base or default_base(REPO)
+    r = git(REPO, 'merge-base', base, 'HEAD')
+    if r.returncode:
+        raise SystemExit('base %r: no merge base with HEAD (%s)' % (base, r.stderr.strip()))
+    head_sha = git(REPO, 'rev-parse', 'HEAD', check=True).stdout.strip()
+    dirty = bool(git(REPO, 'status', '--porcelain').stdout.strip())
+    ctx = {'repo': REPO, 'out': out, 'base': base, 'base_sha': r.stdout.strip(), 'head_sha': head_sha,
+           'short': head_sha[:10] + ('-dirty' if dirty else ''), 'private': Path(a.private) if a.private else None,
+           'code_id': hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
+    cache_file = out / 'cache' / 'gate-cache.json'
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        cache = json.loads(cache_file.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        cache = {}
+    state = tree_state(REPO)
+    res = {'profile': a.profile, 'commit': head_sha, 'short': ctx['short'], 'dirty': dirty,
+           'branch': git(REPO, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.strip(), 'base': base,
+           'base_commit': ctx['base_sha'], 'started': time.strftime('%Y-%m-%d %H:%M:%S'), 'python': sys.version.split()[0],
+           'gates': []}
+    t0 = time.time()
+    print('gate %s on %s (base %s = %s), out %s' % (a.profile, ctx['short'], base, ctx['base_sha'][:10], out), flush=True)
+    for g in gates_for(a.profile):
+        rec = run_gate(g, ctx, state, cache, a.force)
+        res['gates'].append(rec)
+        cache_file.write_text(json.dumps(cache, indent=1), encoding='utf-8')
+        print('  %-16s %-8s %7.1f s  %s' % (g['name'], rec['status'], rec['seconds'],
+                                           rec.get('note') or rec.get('summary', '')), flush=True)
+    if 'kit_changes' in ctx:
+        res['kit_changes'] = ctx['kit_changes']
+    res['wall_s'] = round(time.time() - t0, 1)
+    res['result'] = 'fail' if any(g['status'] == 'fail' for g in res['gates']) else 'pass'
+    stem = write_results(out, res)
+    for c in res.get('kit_changes') or []:
+        print('    ' + c)
+    print('%s in %.0f s -> %s.json / .md' % (res['result'].upper(), res['wall_s'], stem))
+    return 0 if res['result'] == 'pass' else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

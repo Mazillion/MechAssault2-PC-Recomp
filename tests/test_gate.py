@@ -1,0 +1,206 @@
+"""Unit tests of tools/gate.py: the skip cache and the identity/trailer check on a commit range, on a temp git repo.
+
+    py -3.13 -m unittest discover -s tests -p test_gate.py
+"""
+import os, shutil, subprocess, sys, tempfile, unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import gate  # noqa: E402
+
+GOOD = ('Mazillion', '356046491+Mazillion@users.noreply.github.com')
+OTHER = ('Other', '1+other@users.noreply.github.com')
+
+
+class Repo:
+    def __init__(self, root):
+        self.root = Path(root)
+        self.hooks = self.root.parent / 'nohooks'
+        self.hooks.mkdir(exist_ok=True)
+        self.git('init', '-q', '-b', 'main')
+
+    def git(self, *args, who=GOOD, committer=None):
+        c = committer or who
+        env = dict(os.environ, GIT_AUTHOR_NAME=who[0], GIT_AUTHOR_EMAIL=who[1], GIT_COMMITTER_NAME=c[0],
+                   GIT_COMMITTER_EMAIL=c[1])
+        r = subprocess.run(['git', '-c', 'core.hooksPath=' + str(self.hooks), '-c', 'commit.gpgsign=false', *args],
+                           cwd=str(self.root), env=env, capture_output=True, text=True, creationflags=gate.HIDDEN)
+        if r.returncode:
+            raise AssertionError(r.stderr)
+        return r.stdout.strip()
+
+    def commit(self, name, text, msg='change', **kw):
+        p = self.root / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding='utf-8')
+        self.git('add', name)
+        self.git('commit', '-q', '-m', msg, **kw)
+        return self.git('rev-parse', 'HEAD')
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='ma2-gate-test-'))
+        (self.tmp / 'repo').mkdir()
+        self.repo = Repo(self.tmp / 'repo')
+        self.base = self.repo.commit('a/one.txt', '1', 'start')
+        self.repo.git('branch', 'base')
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class IdentityRange(Base):
+    def test_clean_range(self):
+        self.repo.commit('a/two.txt', '2', 'second')
+        self.assertEqual(gate.check_range(self.repo.root, 'base'), [])
+        self.assertEqual(gate.count_range(self.repo.root, 'base'), 1)
+
+    def test_wrong_author_and_committer(self):
+        sha = self.repo.commit('a/two.txt', '2', 'by someone else', who=OTHER)
+        probs = gate.check_range(self.repo.root, 'base')
+        self.assertEqual(len(probs), 2)
+        self.assertTrue(probs[0].startswith(sha[:10]) and 'author is Other' in probs[0])
+        self.assertIn('committer is Other', probs[1])
+
+    def test_committer_only(self):
+        self.repo.commit('a/two.txt', '2', 'committed by someone else', committer=OTHER)
+        probs = gate.check_range(self.repo.root, 'base')
+        self.assertEqual(len(probs), 1); self.assertIn('committer', probs[0])
+
+    def test_trailers(self):
+        self.repo.commit('a/two.txt', '2', 'fix\n\nCo-authored-by: X <1+x@users.noreply.github.com>')
+        self.repo.commit('a/three.txt', '3', 'more\n\nGenerated with some tool')
+        probs = gate.check_range(self.repo.root, 'base')
+        self.assertEqual(len(probs), 2)
+        self.assertTrue(all('trailer' in p for p in probs))
+
+    def test_commits_before_base_not_checked(self):
+        self.repo.git('checkout', '-q', '-b', 'side', 'base')
+        bad = self.repo.commit('b.txt', 'x', 'old bad commit', who=OTHER)
+        self.repo.git('checkout', '-q', 'main')
+        self.repo.git('merge', '-q', '--no-ff', '-m', 'merge', 'side')
+        self.assertEqual(len(gate.check_range(self.repo.root, 'base')), 2)          # the side commit is in range
+        self.assertEqual(gate.check_range(self.repo.root, bad), [])                  # base past it: only the merge
+
+    def test_bad_base(self):
+        self.assertTrue(gate.check_range(self.repo.root, 'no-such-ref')[0].startswith('git log'))
+
+
+class Globs(unittest.TestCase):
+    def test_glob(self):
+        rx = gate.glob_rx
+        self.assertTrue(rx('**').match('a/b/c.py'))
+        self.assertTrue(rx('kit/**').match('kit/x.py') and rx('kit/**').match('kit/a/b.c'))
+        self.assertFalse(rx('kit/**').match('kitchen/x'))
+        self.assertTrue(rx('tests/**/test_*.py').match('tests/test_a.py'))
+        self.assertTrue(rx('tests/**/test_*.py').match('tests/x/y/test_a.py'))
+        self.assertFalse(rx('*.md').match('docs/a.md'))
+        self.assertTrue(rx('VERSION').match('VERSION') and not rx('VERSION').match('VERSION2'))
+
+    def test_excludes(self):
+        state = {'a/x': '1', 'a/y': '2', 'b/z': '3'}
+        self.assertEqual(gate.match_inputs(state, ['a/**', '!a/y']), [('a/x', '1')])
+
+
+class SkipCache(Base):
+    def setUp(self):
+        super().setUp()
+        self.out = self.tmp / 'out'
+        self.out.mkdir()
+        self.count = self.out / 'count.txt'
+        self.g = {'name': 't', 'profiles': ['quick'], 'inputs': ['a/**'],
+                  'cmd': ['{py}', '-c', 'open(r"%s", "a").write("x")' % self.count]}
+        self.cache = {}
+
+    def run_gate(self, force=False, g=None):
+        ctx = {'repo': self.repo.root, 'out': self.out, 'base': 'base', 'base_sha': self.base, 'head_sha': 'h',
+               'short': 'h', 'private': None, 'code_id': 'c1'}
+        return gate.run_gate(g or self.g, ctx, gate.tree_state(self.repo.root), self.cache, force)
+
+    def runs(self):
+        return len(self.count.read_text()) if self.count.exists() else 0
+
+    def test_second_run_is_cached(self):
+        self.assertEqual(self.run_gate()['status'], 'pass')
+        r = self.run_gate()
+        self.assertEqual(r['status'], 'cached'); self.assertEqual(self.runs(), 1)
+
+    def test_other_files_do_not_rerun(self):
+        self.run_gate()
+        self.repo.commit('docs/readme.md', 'text')                   # committed, outside the inputs
+        (self.repo.root / 'loose.txt').write_text('untracked')       # untracked, outside the inputs
+        self.assertEqual(self.run_gate()['status'], 'cached'); self.assertEqual(self.runs(), 1)
+
+    def test_changed_input_reruns(self):
+        self.run_gate()
+        (self.repo.root / 'a' / 'one.txt').write_text('changed, not committed')
+        self.assertEqual(self.run_gate()['status'], 'pass'); self.assertEqual(self.runs(), 2)
+        self.assertEqual(self.run_gate()['status'], 'cached')
+        (self.repo.root / 'a' / 'new.txt').write_text('untracked input')
+        self.assertEqual(self.run_gate()['status'], 'pass'); self.assertEqual(self.runs(), 3)
+        (self.repo.root / 'a' / 'new.txt').unlink()
+        self.assertEqual(self.run_gate()['status'], 'pass'); self.assertEqual(self.runs(), 4)
+
+    def test_force_reruns(self):
+        self.run_gate()
+        self.assertEqual(self.run_gate(force=True)['status'], 'pass'); self.assertEqual(self.runs(), 2)
+
+    def test_changed_command_reruns(self):
+        self.run_gate()
+        g = dict(self.g, cmd=self.g['cmd'] + ['extra'])
+        self.assertEqual(self.run_gate(g=g)['status'], 'pass'); self.assertEqual(self.runs(), 2)
+
+    def test_failure_is_not_cached(self):
+        g = dict(self.g, cmd=['{py}', '-c', 'open(r"%s", "a").write("x"); raise SystemExit(3)' % self.count])
+        r = self.run_gate(g=g)
+        self.assertEqual(r['status'], 'fail'); self.assertEqual(r['summary'], 'exit 3')
+        self.assertEqual(self.run_gate(g=g)['status'], 'fail'); self.assertEqual(self.runs(), 2)
+        self.assertNotIn('t', self.cache)
+
+    def test_missing_artifact_reruns(self):
+        art = self.out / 'artifact.bin'
+        art.write_bytes(b'1')
+        self.run_gate()
+        self.cache['t']['artifacts'] = [str(art)]
+        self.assertEqual(self.run_gate()['status'], 'cached')
+        art.unlink()
+        self.assertEqual(self.run_gate()['status'], 'pass'); self.assertEqual(self.runs(), 2)
+
+    def test_requires_and_private(self):
+        g = dict(self.g, requires=['tools/not_here.py'])
+        r = self.run_gate(g=g)
+        self.assertEqual(r['status'], 'skipped'); self.assertIn('not present', r['note'])
+        g = dict(self.g, cmd=['{py}', '-c', 'pass', '{private}'])
+        self.assertEqual(self.run_gate(g=g)['status'], 'skipped')
+        self.assertEqual(self.runs(), 0)
+
+    def test_result_files(self):
+        res = {'profile': 'quick', 'short': 'abc', 'dirty': False, 'branch': 'b', 'base': 'v2', 'base_commit': '0' * 40,
+               'started': 'now', 'wall_s': 1.0, 'result': 'fail',
+               'gates': [{'name': 'x', 'status': 'fail', 'seconds': 1.0, 'note': '', 'summary': 'exit 1', 'tail': 'boom'}]}
+        stem = gate.write_results(self.out, res)
+        self.assertTrue(stem.with_suffix('.json').is_file())
+        md = stem.with_suffix('.md').read_text(encoding='utf-8')
+        self.assertIn('| x | fail | 1.0 | exit 1 |', md); self.assertIn('boom', md)
+
+
+class Profiles(unittest.TestCase):
+    def test_task_includes_quick(self):
+        q = [g['name'] for g in gate.gates_for('quick')]
+        t = [g['name'] for g in gate.gates_for('task')]
+        self.assertEqual(t[:len(q)], q); self.assertIn('build', t); self.assertNotIn('build', q)
+
+    def test_rc_stub(self):
+        self.assertEqual(gate.main(['rc']), 2)
+
+    def test_table_entries(self):
+        for g in gate.GATES:
+            self.assertTrue(('cmd' in g) != ('fn' in g), g['name'])
+            self.assertIsInstance(g['inputs'], list)
+            if 'fn' in g:
+                self.assertTrue(callable(getattr(gate, g['fn'])))
+
+
+if __name__ == '__main__':
+    unittest.main()
