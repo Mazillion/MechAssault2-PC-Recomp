@@ -273,5 +273,47 @@ class LauncherZip(unittest.TestCase):
         self.assertEqual(release.plan_steps('task', only=['launcher_zip']), ['clone', 'deps', 'build', 'launcher_zip'])
 
 
+class FastPath(unittest.TestCase):
+    """1.2.2 `release.py final`: what may differ from the gated preview, and which gate runs count."""
+    def test_stamp_only(self):
+        f = release.stamp_only
+        self.assertEqual(f(b'{"version": "1.2.2-preview.1"}', b'{"version": "1.2.2"}', '1.2.2-preview.1', '1.2.2'), 'text')
+        w = lambda t: t.encode('utf-16-le')
+        self.assertEqual(f(w('v 1.2.2-preview.1'), w('v 1.2.2'), '1.2.2-preview.1', '1.2.2'), 'text')
+        self.assertIsNone(f(b'{"version": "1.2.2-preview.1", "x": 1}', b'{"version": "1.2.2", "x": 2}', '1.2.2-preview.1', '1.2.2'))
+        self.assertEqual(f(b'MZ..1.2.2-preview.1..code', b'MZ..1.2.2..edoc', '1.2.2-preview.1', '1.2.2'), 'binary')
+        self.assertIsNone(f(b'MZ..no stamp..code', b'MZ..no stamp..edoc', '1.2.2-preview.1', '1.2.2'))
+        self.assertIsNone(f(b'print(1)', b'print(2)', '1.2.2-preview.1', '1.2.2'))
+
+    def test_gated_steps(self):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            def gate(name, sha, steps, mode='rc', finished=True):
+                d = tmp / name; d.mkdir()
+                st = [{'name': 'build', 'status': 'PASS', 'summary': 'using the given installer X (sha256 %s)' % sha[:16]}]
+                st += [{'name': n, 'status': s} for n, s in steps]
+                (d / 'result.json').write_text(json.dumps({'mode': mode, 'finished': finished, 'steps': st}), encoding='utf-8')
+                return d
+            sha = 'ab' * 32
+            a = gate('a', sha, [('suites', 'WARN'), ('fault', 'FAIL')])
+            b = gate('b', sha, [('fault', 'PASS')])
+            got = release.gated_steps([a, b], sha)
+            self.assertEqual((got['suites']['status'], got['fault']['status']), ('WARN', 'PASS'))
+            self.assertEqual(release.gated_steps([b, a], sha)['fault']['status'], 'FAIL')      # the later run wins
+            for bad in (gate('other', 'cd' * 32, []), gate('task', sha, [], mode='task'), gate('cut', sha, [], finished=False)):
+                with self.assertRaises(SystemExit):
+                    release.gated_steps([bad], sha)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_final_needs_every_slow_step_from_the_preview(self):
+        need = [n for n in release.plan_steps('rc') if n not in release.FINAL_NOT_FROM_PREVIEW]
+        for n in ('suites', 'ui_flow', 'ab_fresh', 'diagnostics', 'fastpath', 'fallback', 'fault'):
+            self.assertIn(n, need)
+        for n in ('build', 'privacy_bin', 'grepbin', 'relay_packed', 'launcher_zip', 'signoff', 'update', 'same_as_preview'):
+            self.assertIn(n, release.FINAL_STEPS)
+        self.assertNotIn('same_as_preview', release.plan_steps('rc'))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1780,6 +1780,103 @@ def fault_run(g, exe, faults, case):
             'bad': r['code'] != 0 or d['code'] != 0 or patched < 2}
 
 
+# ---------------------------------------------------------------- the fast path after a gated preview (1.2.2)
+
+# Repository paths that never reach the installer or the zip: a change there since the gated preview does not need the full
+# gate again. Anything else (kit/, installer-exe/, editor/, report-helper/, recomplauncher.json, VERSION...) does.
+FAST_PATH_FREE = ('README.md', 'docs/', 'tools/', 'tests/', 'relay/', '.github/')
+# What `final` runs: the build and its scans on the final commit, the version check against the gated preview, one update
+# from the previous release; the kept install (--keep-install) is the one fresh install.
+FINAL_STEPS = ['clone', 'versions', 'deps', 'build', 'privacy_tree', 'privacy_bin', 'grepbin', 'launcher_zip', 'relay_packed',
+               'signoff', 'same_as_preview', 'update']
+# Every `gate rc` step that `final` does not run again on the final build must have passed on the preview installer (the
+# sheet belongs to the final commit; a gate given an installer skips launcher_zip, which `final` runs).
+FINAL_NOT_FROM_PREVIEW = tuple(FINAL_STEPS) + ('sheet',)
+
+
+def preview_info(pdir):
+    """The gated preview: its version, source commit and installer. preview.json since 1.2.2; before that, the preview's
+    clone has one stamp commit on top of the source commit."""
+    pdir = Path(pdir)
+    exe = pdir / INSTALLER_NAME
+    if not exe.is_file():
+        raise SystemExit('%s has no %s' % (pdir, INSTALLER_NAME))
+    pj = pdir / 'preview.json'
+    if pj.is_file():
+        info = json.loads(pj.read_text(encoding='utf-8'))
+    else:
+        clone = pdir / 'repo'
+        info = {'head': git('rev-parse', 'HEAD^', cwd=clone).strip(),
+                'version': json.loads((clone / 'kit' / 'installer' / 'data' / 'release.json').read_text(encoding='utf-8'))['version']}
+    info['installer'] = str(exe)
+    info['installer_sha256'] = sha_file(exe)
+    if info.get('installer_sha256_built') and info['installer_sha256_built'] != info['installer_sha256']:
+        raise SystemExit('%s changed since the preview was built' % exe)
+    return info
+
+
+def gated_steps(gate_dirs, exe_sha):
+    """Every step result from finished `gate rc` runs on this exact installer; a later run's result for a step replaces an
+    earlier one's (a step rerun after a gate-tool fix)."""
+    seen = {}
+    for d in gate_dirs:
+        rp = Path(d) / 'result.json'
+        if not rp.is_file():
+            raise SystemExit('%s has no result.json' % d)
+        r = json.loads(rp.read_text(encoding='utf-8'))
+        if r.get('mode') != 'rc' or not r.get('finished'):
+            raise SystemExit('%s is not a finished `gate rc` run' % d)
+        b = next((x for x in r['steps'] if x['name'] == 'build'), None)
+        if not b or exe_sha[:16] not in b.get('summary', ''):
+            raise SystemExit('%s did not test the preview installer (sha256 %s...)' % (d, exe_sha[:16]))
+        for x in r['steps']:
+            seen[x['name']] = dict(x, gate=str(d))
+    return seen
+
+
+def code_changes_since(sha):
+    """Files changed from the gated preview's commit to HEAD that can reach the installer or the zip."""
+    names = [n for n in git('diff', '--name-only', '-z', sha, 'HEAD').split('\0') if n]
+    return [n for n in names if not (n in FAST_PATH_FREE or n.startswith(tuple(x for x in FAST_PATH_FREE if x.endswith('/'))))]
+
+
+def stamp_only(old, new, pver, ver):
+    """True when two packed files differ only by the version stamp. Text: the preview's version string replaced by the
+    final one gives the new file exactly. Binaries (exe/dll): the old one carries the preview version string (a shorter
+    string moves everything after it, so bytes cannot be compared); `final` refuses to run when code changed since the
+    preview, so the source is the same."""
+    for enc in ('utf-8', 'utf-16-le'):
+        if old.replace(pver.encode(enc), ver.encode(enc)) == new:
+            return 'text'
+    if old[:2] == b'MZ' and new[:2] == b'MZ' and (pver.encode('ascii') in old or pver.encode('utf-16-le') in old):
+        return 'binary'
+    return None
+
+
+def st_same_as_preview(g):
+    exe = need_installer(g)
+    prev, pver, ver = g.cfg.get('preview_installer'), g.cfg.get('preview_version'), g.state.get('version')
+    if not exe or not prev or not pver or not ver:
+        return {'status': 'FAIL', 'summary': 'needs the build, the version and the gated preview'}
+    a, ia = packed(prev)
+    b, ib = packed(exe)
+    det, bad, n = [], [], 0
+    for k in sorted(set(a) | set(b)):
+        if a.get(k) == b.get(k):
+            continue
+        n += 1
+        how = stamp_only(a[k], b[k], pver, ver) if k in a and k in b else None
+        det.append('%s: %s' % (k, how or ('only in the preview' if k not in b else 'only in the final' if k not in a else 'DIFFERS')))
+        if not how:
+            bad.append(k)
+    (g.logs / 'same-as-preview.txt').write_text('\n'.join(det) + '\n', encoding='utf-8')
+    head = 'kit %s (preview %s) -> %s (%s): %d of %d packed files differ' % (ia, pver, ib, ver, n, len(b))
+    if bad:
+        return {'status': 'FAIL', 'summary': head + '; NOT only the version stamp: ' + ', '.join(bad[:8]) + ' (run the full gate)',
+                'details': det}
+    return {'status': 'PASS', 'summary': head + ', each only by the version stamp', 'details': det}
+
+
 STEPS = {                       # name: (function, modes, what it checks)
     'clone': (st_clone, 'task rc', 'a fresh clone of the commit under test (uncommitted changes are never tested)'),
     'versions': (st_versions, 'task rc', 'every version place agrees (VERSION is the source)'),
@@ -1805,6 +1902,7 @@ STEPS = {                       # name: (function, modes, what it checks)
     'fastpath': (st_fastpath, 'rc', 'second update takes the fast path (when the kit has the update cache)'),
     'fallback': (st_fallback, 'rc', 'forced fingerprint change: clean build, working install (when the kit has the update cache)'),
     'fault': (st_fault, 'rc', 'fault injection (tests/installer/gate_faults.json) in a real install + --diagnostics'),
+    'same_as_preview': (st_same_as_preview, 'final', 'the final installer against the gated preview: only version stamps differ'),
 }
 NEEDS = {'deps': ['clone'], 'versions': ['clone'], 'build': ['deps'], 'privacy_tree': ['clone'], 'privacy_bin': ['build'], 'grepbin': ['build'],
          'launcher_zip': ['build'],
@@ -1916,6 +2014,8 @@ def cmd_preview(a):
         shutil.copy2(zips[-1], zfinal)
     (out / 'SHA256SUMS.txt').write_text(''.join('%s *%s\n' % (sha_file(f), github_name(f.name)) for f in (final, zfinal) if f),
                                         encoding='ascii', newline='\n')
+    (out / 'preview.json').write_text(json.dumps({'version': ver, 'head': head, 'installer_sha256_built': h, 'size': size},
+                                                 indent=1), encoding='utf-8')     # what `release.py final` checks against
     assets = '"%s" %s"%s"' % (final, '"%s" ' % zfinal if zfinal else '', out / 'SHA256SUMS.txt')
     base = a.base or cfg.get('base')
     sheet = None
@@ -1953,6 +2053,12 @@ def cmd_rc(a):
         cfg.setdefault('notes', rec['notes'])
     g = Gate('rc', cfg, 'HEAD')
     code = g.run(plan_steps('rc'))
+    return release_folder(g, cfg, code, a.keep_install)
+
+
+def release_folder(g, cfg, code, keep):
+    """The release files next to each other (installer, RecompLauncher zip, SHA256SUMS.txt, the gate result), and the kept
+    install when the gate passed."""
     exe = g.state.get('installer')
     if exe and Path(exe).is_file():
         ver = g.state.get('version') or 'rc'
@@ -1966,9 +2072,44 @@ def cmd_rc(a):
                                             encoding='ascii', newline='\n')
         shutil.copy2(g.dir / 'result.md', out / 'gate-result.md'); shutil.copy2(g.dir / 'result.json', out / 'gate-result.json')
         say('release candidate %s (gate %s)' % (out / INSTALLER_NAME, g.overall()))
-        if code == 0 and a.keep_install:
-            return keep_install(cfg, out / INSTALLER_NAME, a.keep_install, 'rc-%s' % ver)
+        if code == 0 and keep:
+            return keep_install(cfg, out / INSTALLER_NAME, keep, 'rc-%s' % ver)
     return code
+
+
+def cmd_final(a):
+    """The release build after a gated preview (1.2.2). Allowed only when the preview's `gate rc` runs passed on its exact
+    installer and nothing that reaches the installer changed since the preview's commit; then the final build is checked
+    against the preview (only version stamps may differ), scanned, installed once (kept) and updated once from the previous
+    release, about 30 minutes instead of the full gate's hours. Anything else: run `release.py rc`."""
+    cfg = load_config(a.config)
+    if git('status', '--porcelain', '--untracked-files=no').strip():
+        raise SystemExit('refusing: the checkout has uncommitted changes (a release is built from commits only)')
+    ok, msg, rec = signoff_status('HEAD')
+    say(msg)
+    if not ok:
+        raise SystemExit('refusing to build the release: ' + msg)
+    cfg.setdefault('base', rec['base'])
+    if rec.get('notes'):
+        cfg.setdefault('notes', rec['notes'])
+    info = preview_info(a.preview)
+    steps = gated_steps(a.gate, info['installer_sha256'])
+    need = [n for n in plan_steps('rc') if n not in FINAL_NOT_FROM_PREVIEW]
+    missing = ['%s (%s)' % (n, steps[n]['status'] if n in steps else 'not run') for n in need
+               if steps.get(n, {}).get('status') not in ('PASS', 'WARN')]
+    if missing:
+        raise SystemExit('the gate runs on preview %s did not pass every step: %s. Rerun those steps on the preview '
+                         '(`gate rc --only ... --installer`) or run the full gate (`release.py rc`).' % (info['version'], ', '.join(missing)))
+    changed = code_changes_since(info['head'])
+    if changed:
+        raise SystemExit('files that reach the installer changed since the gated preview (%s): %s. Run the full gate '
+                         '(`release.py rc`).' % (info['head'][:12], ', '.join(changed[:12])))
+    say('gated preview %s (%s, installer %s...): %d steps passed in %s'
+        % (info['version'], info['head'][:12], info['installer_sha256'][:16], len(need), ', '.join(sorted(set(s['gate'] for s in steps.values())))))
+    cfg['preview_installer'], cfg['preview_version'] = info['installer'], info['version']
+    g = Gate('final', cfg, 'HEAD')
+    code = g.run(FINAL_STEPS)
+    return release_folder(g, cfg, code, a.keep_install)
 
 
 # =====================================================================================================================
@@ -1983,6 +2124,9 @@ def main():
     p = sub.add_parser('preview'); p.add_argument('--config'); p.add_argument('--n', type=int); p.add_argument('--base')
     p.add_argument('--notes'); p.add_argument('--keep-install'); p.set_defaults(fn=cmd_preview)
     p = sub.add_parser('rc'); p.add_argument('--config'); p.add_argument('--keep-install'); p.set_defaults(fn=cmd_rc)
+    p = sub.add_parser('final'); p.add_argument('--config'); p.add_argument('--preview', required=True)
+    p.add_argument('--gate', action='append', required=True); p.add_argument('--keep-install', required=True)
+    p.set_defaults(fn=cmd_final)
     p = sub.add_parser('gate'); p.add_argument('mode', choices=['task', 'rc']); p.add_argument('--config')
     p.add_argument('--only'); p.add_argument('--skip'); p.add_argument('--with', dest='with_'); p.add_argument('--ref', default='HEAD')
     p.add_argument('--installer'); p.add_argument('--keep-installs', action='store_true'); p.set_defaults(fn=cmd_gate)

@@ -163,6 +163,38 @@ manifests stay). The exit code is 0 when nothing failed.
 | fallback | a forced fingerprint change (`fallback_env`, default `MA2_TEST_FINGERPRINT_SALT=compiler=1,patches=2`, the form the installer reads) makes everything again: the log has `kept build: not used` and not `kept build: used`, and the install still finishes (same condition) |
 | fault | fault injection: every entry of `tests/installer/gate_faults.json` raises inside a real install and a real `--diagnostics`; both must finish and every reachable fault must fire. A fault that raises can stop the code before a later hooked method runs (for example `plan_reuse` calls `fingerprint`, `reuse_mode` and `write_cache`), so each fault that did not fire in the combined run gets a hooked install and `--diagnostics` of its own: it must fire, both must exit 0, and the install must match the fresh one apart from build identity. Add each new fail-safe method there |
 
+### The release build after a gated preview (`final`)
+
+```bat
+py -3.13 tools\release.py final --config <your-config.json> --preview <work_dir>\preview-X.Y.Z-preview.N ^
+    --gate <work_dir>\gate-rc-<time> [--gate <work_dir>\gate-rc-<later time>] --keep-install "C:\Games\<name> X.Y.Z"
+```
+
+When the preview the maintainer tested has passed `gate rc` (run with `--installer` on its exe) and nothing that reaches the
+installer changed since, the release build only has to prove that it is that preview with the final version stamp. `final`:
+
+1. refuses unless the checkout is clean and the sign-off matches (as `rc` does);
+2. reads the preview (`preview.json`, written by `preview`; older previews: the commit under the stamp commit in its
+   `repo` clone) and the `--gate` runs. Each must be a finished `gate rc` run whose build step names the preview
+   installer's SHA-256. A later `--gate` replaces an earlier one's result for the same step (a step rerun after a gate-tool
+   fix). Every `gate rc` step that `final` does not run itself must be PASS or WARN there: `helper_build`, `suites`,
+   `ui_flow`, `relay_tests`, `kit_diff`, `ab_fresh`, `relay_installed`, `diagnostics`, `fastpath`, `fallback`, `fault`;
+3. refuses when any file outside `README.md`, `docs/`, `tools/`, `tests/`, `relay/` and `.github/` changed between the
+   preview's commit and HEAD (those never reach the installer or the zip);
+4. runs `clone`, `versions`, `deps`, `build`, `privacy_tree`, `privacy_bin`, `grepbin`, `launcher_zip`, `relay_packed`,
+   `signoff`, `same_as_preview` and `update` on the final commit. `same_as_preview` compares every packed file with the
+   preview's: a text file may differ only by the preview version string becoming the final one (`release.json`,
+   `ma2_release.h`); an exe or dll may differ only when it carries the preview version string (a shorter string moves
+   everything after it; step 3 already proved the source is the same). Any other difference fails it: run `release.py rc`;
+5. writes the release folder `rc-<version>-<commit>` like `rc` and, when nothing failed, makes the kept install
+   (`--keep-install`), which is the one fresh install.
+
+About 30 minutes (build 5, scans 2, one update 8 to 25, one kept install 15 to 25) instead of the full gate's hours.
+Anything that changed code since the gated preview needs the full gate: `release.py rc`.
+
+To stop a running gate, end the whole process tree of its `py.exe` (`taskkill /PID <pid> /T /F`): ending only the shell
+that started it leaves the Python gate running, and it goes on installing.
+
 Isolation: every test and install gets its own `LOCALAPPDATA`, `TEMP`, Documents and shortcut folders, and
 `MA2_REPORT_RELAY` points at a loopback port nothing listens on, so a report can never be sent from a test. The
 installers' own "one installer at a time" lock is respected (the gate waits). At the end the gate checks that no
@@ -204,6 +236,7 @@ Measured on the 1.1.6 code while other builds ran on the same PC, so treat them 
 | clone, scans, relay tests, kit diff, sheet | under 2 minutes together |
 | each real install in `gate rc` (two fresh, one update, one fault run) | 17 to 32 minutes each, one at a time |
 | `--diagnostics` | under a minute |
+| `final` after a gated preview | about 30 minutes (one build, the scans, one update, one kept install) |
 
 `gate rc` therefore takes about two and a half hours on a quiet PC (four real installs on top of `gate task`), more when
 another installer runs on the PC (the gate waits for it). A light RC reset costs one `gate rc`; a full reset costs that
