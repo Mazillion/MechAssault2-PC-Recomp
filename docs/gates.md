@@ -43,6 +43,14 @@ commands at below-normal priority, for unattended runs; on a busy PC that can st
 | `switch-registry` | `tools/switch_registry.py check`, when the file exists | everything but `docs/` |
 | `leak-scan` | `tools/leak_scan.py --private DIR`, when the file exists and `--private` is given | everything, plus the private tree's commit and status |
 | `diff-check` | `git diff --check` over `base...HEAD` and over uncommitted changes (whitespace errors) | everything, plus the commit range |
+| `linux` | `tools/linux_check.py`: compiles the runtime and the game layer with GCC on Linux (in WSL from Windows) and compares the failing units, the error count and the files that include Windows headers outside the allowed places with `tools/linux_baseline.json`; any rise fails. Skipped with a note when WSL (or cmake, ninja, gcc, g++, python3 in it) is not available | `kit/source/`, `tools/linux_check.py`, `tools/linux_baseline.json`, `tools/linux/` |
+
+The `linux` gate measures the port, it does not require it to be done: the counts may only fall. When one falls the
+tool says so; run `py -3.13 tools/linux_check.py --update-baseline` and commit the baseline. `MA2_LIFTED_DIR` (or
+`--lifted DIR`) points it at the generated code of an installed build; it is copied to the Linux work folder
+(`~/ma2-linux/check`), never into the repository, and the numbers are then compared with the `lifted` baseline.
+`MA2_WSL_DISTRO` picks the WSL distribution (default `Ubuntu`). The WSL toolchain and the generated code are not
+part of the gate's input hash: rerun with `--force` after changing them.
 
 ### task
 
@@ -97,5 +105,6 @@ Add one entry to `GATES` in `tools/gate.py`:
   `--private` folder (the gate is skipped without it), `{base}` the base ref. Exit code 0 is a pass.
 - `inputs`: path globs relative to the repository root. `**` is any depth, `*` stays inside one folder, `!glob`
   excludes. List everything the result depends on; too narrow a list lets a stale pass through.
-- Optional: `requires` (files that must exist, else the gate is skipped as not present), `timeout` in seconds
+- Optional: `requires` (files that must exist, else the gate is skipped as not present), `probe` (a command run
+  before the gate when it is not cached; a non-zero exit skips the gate with its last output line), `timeout` in seconds
   (default 1800), or `fn` instead of `cmd` for a check written in the tool itself.

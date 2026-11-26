@@ -4,7 +4,8 @@
 
 Profiles (docs/gates.md has the details):
   quick   privacy scan, commit identity and trailers on base..HEAD, versions, Python unit tests, game C tests,
-          switch registry, leak scan (needs --private), git diff --check. Target: under 10 minutes.
+          switch registry, leak scan (needs --private), git diff --check, Linux compile check (skipped without
+          WSL). Target: under 10 minutes.
   task    quick + a release build (editor rebuilt only when editor/ changed) + a comparison of the packed files
           against the installer built from the merge base of --base (built once per commit, then cached).
   rc      not implemented here yet: prints what it will run and exits with code 2.
@@ -42,6 +43,7 @@ TAIL_LINES = 30
 #   fn        the name of a function below, fn(ctx) -> (ok, text[, summary])
 #   inputs    path globs (repository-relative, '**' = any depth, '!glob' excludes). Their content is hashed.
 #   requires  repository files that must exist, else the gate is skipped as "not present"
+#   probe     argv run before the gate (not when cached); a non-zero exit skips the gate with its last output line
 #   timeout   seconds (default 1800)
 # ---------------------------------------------------------------------------------------------------------------
 GATES = [
@@ -69,6 +71,9 @@ GATES = [
     {'name': 'leak-scan', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/leak_scan.py', '--private', '{private}'],
      'requires': ['tools/leak_scan.py'], 'inputs': ['**']},
     {'name': 'diff-check', 'profiles': ['quick'], 'fn': 'gate_diff_check', 'inputs': ['**']},
+    {'name': 'linux', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/linux_check.py'],
+     'probe': ['{py}', 'tools/linux_check.py', '--probe'], 'requires': ['tools/linux_check.py'],
+     'inputs': ['kit/source/**', 'tools/linux_check.py', 'tools/linux_baseline.json', 'tools/linux/**']},
     {'name': 'build', 'profiles': ['task'], 'fn': 'gate_build', 'timeout': 7200,
      'inputs': ['kit/**', 'editor/**', 'installer-exe/**', 'report-helper/**', 'VERSION', 'tools/build_release.py',
                 'tools/fetch_deps.py', 'tools/deps.lock.json', 'tools/privacy_scan.py']},
@@ -400,6 +405,12 @@ def run_gate(g, ctx, state, cache, force):
         if prev.get('changes') is not None:
             ctx['kit_changes'] = prev['changes']
         return rec
+    if g.get('probe'):
+        argv = [a.format(py=sys.executable, out=ctx['out'], private=ctx['private'] or '', base=ctx['base'])
+                for a in g['probe']]
+        rc, text = run_logged(argv, ctx['repo'], ctx['out'] / 'logs' / (g['name'] + '-probe.log'), 300)
+        if rc:
+            rec.update(status='skipped', note=last_line(text) or 'probe exit %d' % rc); return rec
     t0 = time.time()
     try:
         if 'fn' in g:

@@ -175,6 +175,13 @@ class SkipCache(Base):
         self.assertEqual(self.run_gate(g=g)['status'], 'skipped')
         self.assertEqual(self.runs(), 0)
 
+    def test_probe(self):
+        g = dict(self.g, probe=['{py}', '-c', 'print("not available: no tool"); raise SystemExit(3)'])
+        r = self.run_gate(g=g)
+        self.assertEqual(r['status'], 'skipped'); self.assertIn('no tool', r['note']); self.assertEqual(self.runs(), 0)
+        g = dict(self.g, probe=['{py}', '-c', 'pass'])
+        self.assertEqual(self.run_gate(g=g)['status'], 'pass'); self.assertEqual(self.runs(), 1)
+
     def test_result_files(self):
         res = {'profile': 'quick', 'short': 'abc', 'dirty': False, 'branch': 'b', 'base': 'v2', 'base_commit': '0' * 40,
                'started': 'now', 'wall_s': 1.0, 'result': 'fail',
