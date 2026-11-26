@@ -41,6 +41,9 @@ int parse_language(const char *value)
 // highest id, header size, then count x (id, offset) and zero-terminated UTF-16LE strings.
 std::once_flag game_once;
 std::unordered_map<uint32_t, std::wstring> game_words;
+// The running language's ArialUnicodeMSBold14 (interface/fonts/<Language>/..., the settings pages' row font):
+// each glyph line "glyph = code, flags, A, B, C, A+B+C, ..." gives its advance in font pixels.
+std::unordered_map<uint32_t, int> font_advance;
 
 uint32_t rd32(const std::vector<uint8_t> &b, size_t at) { return at + 4 <= b.size() ? b[at] | b[at + 1] << 8 | b[at + 2] << 16 | (uint32_t)b[at + 3] << 24 : 0; }
 
@@ -63,9 +66,11 @@ void load_game_text()
     if ((uint64_t)of + nf * 32ull > d.size() || (uint64_t)od + nd * 24ull > d.size() || (uint64_t)os + ls > d.size()) return;
     auto name = [&](uint32_t off) { std::string s; for (uint32_t i = off; i < ls && d[os + i]; i++) s += (char)d[os + i]; return s; };
     std::string want = std::string("interface/text/") + ini_names[running] + "/persistent.mgtext";
+    std::string want_font = std::string("interface/fonts/") + ini_names[running] + "/arialunicodemsbold14.mgfont";
     for (auto &c : want) c = (char)tolower((unsigned char)c);
-    std::vector<uint8_t> t;
-    for (uint32_t i = 0; i < nd && t.empty(); i++) {
+    for (auto &c : want_font) c = (char)tolower((unsigned char)c);
+    std::vector<uint8_t> t, font;
+    for (uint32_t i = 0; i < nd && (t.empty() || font.empty()); i++) {
         int32_t file = (int32_t)rd32(d, od + i * 24 + 20);
         if (file < 0 || (uint32_t)file >= nf) continue;
         std::string path;
@@ -77,9 +82,22 @@ void load_game_text()
             at = (int32_t)rd32(d, od + at * 24 + 4);
         }
         for (auto &c : path) c = c == '\\' ? '/' : (char)tolower((unsigned char)c);
-        if (path != want) continue;
+        if (path != want && path != want_font) continue;
         const uint32_t at = rd32(d, of + file * 32 + 24), n = rd32(d, of + file * 32 + 12);
-        if ((uint64_t)at + n <= d.size()) t.assign(d.begin() + at, d.begin() + at + n);
+        if ((uint64_t)at + n <= d.size()) (path == want ? t : font).assign(d.begin() + at, d.begin() + at + n);
+    }
+    for (size_t p = 0; p < font.size();) {
+        size_t e = p;
+        while (e < font.size() && font[e] != '\n') e++;
+        std::string line(font.begin() + p, font.begin() + e);
+        unsigned code = 0, flags = 0;
+        int a = 0, b = 0, c = 0, abc = 0;
+        if (line.compare(0, 5, "glyph") == 0) {
+            size_t eq = line.find('=');
+            if (eq != std::string::npos && sscanf_s(line.c_str() + eq + 1, " %x , %x , %d , %d , %d , %d", &code, &flags, &a, &b, &c, &abc) == 6)
+                font_advance[code] = abc;
+        }
+        p = e + 1;
     }
     size_t base = 0;
     for (size_t i = 0; i + 8 <= t.size() && i < 256; i++)
@@ -144,6 +162,19 @@ extern "C" const wchar_t *ma2_game_text(uint32_t id)
     std::call_once(game_once, load_game_text);
     auto it = game_words.find(id);
     return it == game_words.end() || it->second.empty() ? nullptr : it->second.c_str();
+}
+
+extern "C" int ma2_game_font_width(const wchar_t *text)
+{
+    std::call_once(game_once, load_game_text);
+    if (!text || font_advance.empty()) return -1;
+    int width = 0;
+    for (; *text; text++) {
+        auto it = font_advance.find((uint32_t)*text);
+        if (it == font_advance.end()) return -1;
+        width += it->second;
+    }
+    return width;
 }
 
 extern "C" const wchar_t *ma2_text(enum Ma2PcText id)

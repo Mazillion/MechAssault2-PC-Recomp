@@ -327,14 +327,15 @@ static void draw_editor_note(ImDrawList *list,float width,float height,const wch
 // clickable part of the line, with a small margin.
 static const float ESC_BACK_Y0=3,ESC_BACK_Y1=24;
 static float ESC_BACK_X0=392,ESC_BACK_X1=466;
-// 1.2.2: in the other languages the line's last part (after the last wide gap) is the Esc part; its place is
-// estimated from the text (7.2 units a Latin character, 14 a Japanese one, from x 76 like the English line).
+// 1.2.2: in the other languages the line's last part (after the last wide gap) is the Esc part. Its place comes from
+// the game's own font widths (the line starts at x 76; in English this gives 394-465, the measured 392-466 above).
 static void esc_back_measure(){
     static bool done;if(done||ma2_lang()==MA2_PC_LANG_EN){done=true;return;}done=true;
     std::wstring t=ma2_text(MA2_T_HINT_KEYS);size_t gap=t.rfind(L"   ");if(gap==std::wstring::npos)return;
     while(gap<t.size()&&t[gap]==L' ')gap++;
-    float x=76,start=0;for(size_t i=0;i<t.size();i++){if(i==gap)start=x;x+=t[i]>=0x2E80?14.f:7.2f;}
-    ESC_BACK_X0=start-6;ESC_BACK_X1=x+6;
+    int start=ma2_game_font_width(t.substr(0,gap).c_str()),full=ma2_game_font_width(t.c_str());
+    if(start<0||full<=start)return;   // no font data: keep the English place
+    ESC_BACK_X0=76.f+start;ESC_BACK_X1=76.f+full;
 }
 static bool esc_back_hit(float x,float y){esc_back_measure();return x>=ESC_BACK_X0-8&&x<ESC_BACK_X1+8&&y>=(page==0?412:400)&&y<448;}
 /* Hover glow behind the footer prompt (Esc Back, Enter Select...) under the

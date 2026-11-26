@@ -154,7 +154,7 @@
 {0, {L"Mouse 5", L"Souris 5", L"Maustaste 5", L"Mouse 5", L"\u30DE\u30A6\u30B9 5", L"Rat\u00F3n 5"}}, /* key_mouse5 */
 {0, {L"Key %u", L"Touche %u", L"Taste %u", L"Tasto %u", L"\u30AD\u30FC %u", L"Tecla %u"}}, /* key_unknown */
 {0, {L"Enter", L"Entr\u00E9e", L"Enter", L"Invio", L"Enter", L"Intro"}}, /* footer_enter */
-{0, {L"Esc", L"\u00C9chap", L"Esc", L"Esc", L"Esc", L"Esc"}}, /* footer_esc */
+{0, {L"Esc", L"Esc", L"Esc", L"Esc", L"Esc", L"Esc"}}, /* footer_esc */
 {0, {L"LMB", L"CG", L"LMT", L"TS", L"\u5DE6\u30AF\u30EA\u30C3\u30AF", L"BI"}}, /* short_lmb */
 {0, {L"RMB", L"CD", L"RMT", L"TD", L"\u53F3\u30AF\u30EA\u30C3\u30AF", L"BD"}}, /* short_rmb */
 {0, {L"MMB", L"CM", L"MMT", L"TC", L"\u4E2D\u30AF\u30EA\u30C3\u30AF", L"BC"}}, /* short_mmb */

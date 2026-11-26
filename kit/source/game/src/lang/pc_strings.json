@@ -170,7 +170,7 @@
     {"id": "key_mouse5", "font": "game", "en": "Mouse 5", "fr": "Souris 5", "de": "Maustaste 5", "it": "Mouse 5", "ja": "マウス 5", "es": "Ratón 5"},
     {"id": "key_unknown", "font": "game", "en": "Key %u", "fr": "Touche %u", "de": "Taste %u", "it": "Tasto %u", "ja": "キー %u", "es": "Tecla %u"},
     {"id": "footer_enter", "font": "game", "note": "the Enter key in the menu footer legends: the slot is narrow (about 5 letters)", "en": "Enter", "fr": "Entrée", "de": "Enter", "it": "Invio", "ja": "Enter", "es": "Intro"},
-    {"id": "footer_esc", "font": "game", "note": "the Esc key in the menu footer legends", "en": "Esc", "fr": "Échap", "de": "Esc", "it": "Esc", "ja": "Esc", "es": "Esc"},
+    {"id": "footer_esc", "font": "game", "note": "the Esc key in the menu footer legends: it replaces a button icon, so a longer name pushes its caption into the next legend; Esc in every language", "en": "Esc", "fr": "Esc", "de": "Esc", "it": "Esc", "ja": "Esc", "es": "Esc"},
     {"id": "short_lmb", "font": "game", "note": "footer legends: short names, 4 letters or fewer get [brackets]", "en": "LMB", "fr": "CG", "de": "LMT", "it": "TS", "ja": "左クリック", "es": "BI"},
     {"id": "short_rmb", "font": "game", "en": "RMB", "fr": "CD", "de": "RMT", "it": "TD", "ja": "右クリック", "es": "BD"},
     {"id": "short_mmb", "font": "game", "en": "MMB", "fr": "CM", "de": "MMT", "it": "TC", "ja": "中クリック", "es": "BC"},

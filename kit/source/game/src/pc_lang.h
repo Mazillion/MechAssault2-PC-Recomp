@@ -35,6 +35,9 @@ const wchar_t *ma2_game_text(uint32_t id);    /* the disc's own text for this id
  * buttons, Enter and Esc by name, other keys from Windows for the keyboard layout); in the other
  * languages Space, Shift, the arrows and the other named keys come from the table too. */
 void ma2_key_display_name(int vk, wchar_t *out, size_t size);
+/* The text's width in the running language's row font (ArialUnicodeMSBold14 from the player's text.mgf), in
+ * font pixels = 640x480 units on the settings pages; -1 when a glyph or the font is missing. */
+int ma2_game_font_width(const wchar_t *text);
 #ifdef __cplusplus
 }
 #endif
