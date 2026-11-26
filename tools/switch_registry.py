@@ -895,7 +895,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
     text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
     if args.write:
         registry_path.parent.mkdir(parents=True, exist_ok=True)
-        registry_path.write_text(text, encoding="utf-8")
+        registry_path.write_text(text, encoding="utf-8", newline="
+")
         print(
             f"wrote {registry_path} ({len(payload['switches'])} switches, "
             f"{len(payload['unresolved'])} unresolved)"

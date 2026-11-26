@@ -1,0 +1,9 @@
+{
+ "exclusions": [
+  {
+   "public": "kit/source/runtime/src/apu/apu_dsp_runtime.c",
+   "private": "system2-audio-dsp/src/ep_encode.c",
+   "reason": "Not a leak: the private file models our own public headroom limiter (own code) and cites it; the overlap runs from public to private."
+  }
+ ]
+}
