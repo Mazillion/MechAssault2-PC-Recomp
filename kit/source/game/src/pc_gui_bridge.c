@@ -380,6 +380,29 @@ static void qte_release(uint32_t resource,unsigned slot){
     recomp_func_t fn=qte_method(resource,slot);
     if(fn){ecx=resource;PUSH32(esp,0x001FE681);RECOMP_ABI_CALL(MEM32(MEM32(resource)+slot),fn);}
 }
+/* A sprite the game has queued keeps pointing at its texture until the queue is drawn: the game takes no
+ * reference of its own. 1.2.1 drew text next, which flushed the queue before the texture was released; a
+ * texture released while still queued is used after it was freed (heap corruption, a hang or crash a few
+ * frames into the QTE, seen in testing 11-26). So a drawn sprite's texture is released only after two
+ * frames have been presented, from a later QTE draw (guest thread). At most 48 wait; the oldest goes first. */
+LONG xbox_FramebufferFlipCount(void);
+static uint32_t qte_pending[48];static LONG qte_pending_flip[48];static unsigned qte_pending_count;
+static void qte_release_due(void){
+    LONG now=xbox_FramebufferFlipCount();unsigned kept=0;
+    for(unsigned i=0;i<qte_pending_count;i++){
+        if(now-qte_pending_flip[i]>=2)qte_release(qte_pending[i],0x30);
+        else{qte_pending[kept]=qte_pending[i];qte_pending_flip[kept]=qte_pending_flip[i];kept++;}
+    }
+    qte_pending_count=kept;
+}
+static void qte_release_later(uint32_t texture){
+    if(qte_pending_count==48){
+        qte_release(qte_pending[0],0x30);
+        memmove(qte_pending,qte_pending+1,47*sizeof qte_pending[0]);memmove(qte_pending_flip,qte_pending_flip+1,47*sizeof qte_pending_flip[0]);
+        qte_pending_count--;
+    }
+    qte_pending[qte_pending_count]=texture;qte_pending_flip[qte_pending_count]=xbox_FramebufferFlipCount();qte_pending_count++;
+}
 /* The PC sprite for this prompt: name without folder/extension, "" when the game's own sprite is right (Xbox). */
 static enum QteReason qte_sprite(unsigned mask,unsigned state,int style,char name[48]){
     static const char *roles[]={"button_A","button_X","button_Y","button_B","trigger_L","trigger_R"};
@@ -421,6 +444,7 @@ int ma2_gui_qte_draw(uint32_t w){
 #define QTE_FINISH(code) do{reason=code;goto finish;}while(0)
     GuiRegisters saved=save_registers();
     qte_busy=1;esp-=1024;uint32_t scratch=esp,texture=0;int success=0;
+    qte_release_due();
     float rect[4];widget_rect(w,rect);
     if(!qte_box(rect))QTE_FINISH(QTE_RECT);
     if(!qte_symbol_size(rect))QTE_FINISH(QTE_SIZE);
@@ -459,6 +483,6 @@ int ma2_gui_qte_draw(uint32_t w){
 finish:
     qte_log(reason,w,style,sprite,rect);
 #undef QTE_FINISH
-    if(texture)qte_release(texture,0x30);
+    if(texture){if(success)qte_release_later(texture);else qte_release(texture,0x30);}   /* not queued: at once */
     restore_registers(&saved);qte_busy=0;return success;
 }
