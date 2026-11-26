@@ -6,10 +6,17 @@ You have version {{VERSION}} (build {{BUILD}}).
 
 1.2.1
 -----
-- Linux support added. The installer and the game now run under
-  Proton (tested with GE-Proton 11), either on their own or through
-  RecompLauncher. The first install downloads about 1.7 GB of build
-  tools.
+- Initial Linux support through Proton. The installer and the game now
+  run under Proton (tested with GE-Proton 11), either on their own or
+  through RecompLauncher. It's only been tested on my own setup so far,
+  so it may not work for everyone yet, but it's a first start, and
+  feedback will help improve it.
+- Fixed an install failing with "Something went wrong" when files showed
+  up in the install folder after it was chosen. The installer now checks
+  the folder again when you press Install, and if it isn't empty, it
+  says so and lets you pick another one.
+- RecompLauncher now picks up your settings from an install made with
+  the standalone installer.
 
 1.2.0
 -----
