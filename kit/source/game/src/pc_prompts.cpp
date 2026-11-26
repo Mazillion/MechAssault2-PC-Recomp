@@ -29,12 +29,7 @@ extern "C" uint32_t ma2_pc_wide(const wchar_t *text)
 }
 static std::wstring key_name(PcBinding action)
 {
-    int key=pc_binding_get(action,defaults[action]);
-#ifdef PC_VK_WHEEL_UP /* 1.2.2 QTE lane: the mouse wheel as bindable keys (pc_frontend.h) */
-    if(key==PC_VK_WHEEL_UP)return L"Wheel up";
-    if(key==PC_VK_WHEEL_DOWN)return L"Wheel down";
-#endif
-    wchar_t name[64];ma2_key_display_name(key,name,64);   // pc_lang.cpp
+    wchar_t name[64];ma2_key_display_name(pc_binding_get(action,defaults[action]),name,64);   // pc_lang.cpp (wheel included)
     return name;
 }
 static bool word_char(wchar_t c)
@@ -86,9 +81,11 @@ static void replace(std::wstring &text,const wchar_t *phrase,const std::wstring 
 /* 1.2.2: PlayStation names, by position (Cross = A, Circle = B, Square = X, Triangle = Y). */
 static const wchar_t *ps_name(PcBinding action)
 {
-    switch(action){case PC_A:return L"Cross";case PC_B:return L"Circle";case PC_X:return L"Square";case PC_Y:return L"Triangle";
-    case PC_WHITE:return L"R1";case PC_BLACK:return L"L1";case PC_MOUSE_FIRE:case PC_RIGHT_TRIGGER:return L"R2";
-    case PC_MOUSE_ALT_FIRE:case PC_LEFT_TRIGGER:return L"L2";case PC_START:return L"Options";default:return L"";}
+    switch(action){case PC_A:return ma2_text(MA2_T_PS_CROSS);case PC_B:return ma2_text(MA2_T_PS_CIRCLE);
+    case PC_X:return ma2_text(MA2_T_PS_SQUARE);case PC_Y:return ma2_text(MA2_T_PS_TRIANGLE);
+    case PC_WHITE:return ma2_text(MA2_T_PS_R1);case PC_BLACK:return ma2_text(MA2_T_PS_L1);
+    case PC_MOUSE_FIRE:case PC_RIGHT_TRIGGER:return ma2_text(MA2_T_PS_R2);
+    case PC_MOUSE_ALT_FIRE:case PC_LEFT_TRIGGER:return ma2_text(MA2_T_PS_L2);case PC_START:return ma2_text(MA2_T_PS_OPTIONS);default:return L"";}
 }
 /* "Press A to continue": the key the player binds (keyboard), or with ps the PlayStation button's name. */
 static void replace_bare_buttons(std::wstring &text,bool ps=false)
@@ -172,9 +169,15 @@ static const ma2prompt::Lang *local_prompts()
     });
     return ready ? &lang : nullptr;
 }
-static std::wstring local_label(ma2prompt::Control c, const std::wstring &english_following, bool pad)
+static std::wstring local_label(ma2prompt::Control c, const std::wstring &english_following, bool pad, bool ps)
 {
     using namespace ma2prompt;
+    if (ps) switch (c) {   /* 1.2.2: Button prompts = PlayStation (pad lane), Sony's names in this language */
+        case A: return ps_name(PC_A); case B: return ps_name(PC_B); case X: return ps_name(PC_X); case Y: return ps_name(PC_Y);
+        case WHITE: return ps_name(PC_WHITE); case BLACK: return ps_name(PC_BLACK);
+        case RT: return ps_name(PC_RIGHT_TRIGGER); case LT: return ps_name(PC_LEFT_TRIGGER);
+        case START: return ps_name(PC_START); default: return std::wstring();   /* sticks, D-pad: the game's words */
+    }
     if (pad) switch (c) {
         case WHITE: return L"RB"; case BLACK: return L"LB"; case RT: return L"RT"; case LT: return L"LT";
         case START: return L"Menu"; default: return std::wstring();   /* A B X Y, sticks, D-pad: the game's words */
@@ -240,7 +243,7 @@ extern "C" uint32_t ma2_pc_prompt_text(uint32_t original)
         const ma2prompt::Lang *L=local_prompts();
         uint32_t result=0;
         if(L && !L->keep_as_is(text) &&
-           L->rewrite(text,[pad](ma2prompt::Control c,const std::wstring &f){return local_label(c,f,pad);},!pad,nullptr))
+           L->rewrite(text,[pad,ps](ma2prompt::Control c,const std::wstring &f){return local_label(c,f,pad,ps);},!pad,nullptr))
             result=ma2_pc_wide(text.c_str());
         if(result)trace_prompt(before,text);
         if(cache.results.size()>=128)cache.results.clear();
@@ -323,13 +326,12 @@ extern "C" uint32_t ma2_pc_localized(uint32_t id,uint32_t original)
     if(id>=0x70000000 && id<0x70001000)return ma2_pc_page_text(id);
     int style=pc_prompt_style(0);
     bool pad=style!=PC_PROMPTS_KEYBOARD;
-    if(id==94)return ma2_pc_wide(style==PC_PROMPTS_PLAYSTATION?L"Press Options to start":ma2_text(pad?MA2_T_PRESS_START_PAD:MA2_T_PRESS_START_KEYS));
+    if(id==94)return ma2_pc_wide(ma2_text(style==PC_PROMPTS_PLAYSTATION?MA2_T_PRESS_START_PS:pad?MA2_T_PRESS_START_PAD:MA2_T_PRESS_START_KEYS));
     if(id>=0x70010000&&id<0x70010006) {
         static const wchar_t *pad_names[]={L"A",L"B",L"X",L"Y",L"RB",L"LB"};
-        static const wchar_t *ps_names[]={L"Cross",L"Circle",L"Square",L"Triangle",L"R1",L"L1"};   /* 1.2.2 */
         static const PcBinding binding[]={PC_A,PC_B,PC_X,PC_Y,PC_WHITE,PC_BLACK};
         unsigned n=id-0x70010000;
-        if(style==PC_PROMPTS_PLAYSTATION)return ma2_pc_wide(ps_names[n]);
+        if(style==PC_PROMPTS_PLAYSTATION)return ma2_pc_wide(ps_name(binding[n]));   /* 1.2.2: Cross, Circle, ... in this language */
         if(pad)return ma2_pc_wide(pad_names[n]);
         std::wstring label=n==0?ma2_text(MA2_T_FOOTER_ENTER):n==1?ma2_text(MA2_T_FOOTER_ESC):key_name(binding[n]);
         int key=pc_binding_get(binding[n],defaults[binding[n]]);

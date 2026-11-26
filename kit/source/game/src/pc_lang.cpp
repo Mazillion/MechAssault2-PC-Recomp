@@ -2,6 +2,7 @@
 #include "pc_lang.h"
 #include <windows.h>
 #include "ma2_startup_policy.h"    // ma2_key_name_scan
+#include "platform/pc_frontend.h"  // PC_VK_WHEEL_UP / DOWN
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -199,6 +200,8 @@ extern "C" void ma2_key_display_name(int vk, wchar_t *out, size_t size)
     case VK_XBUTTON2: id = MA2_T_KEY_MOUSE5; break;
     case VK_RETURN: id = MA2_T_KEY_ENTER; break;
     case VK_ESCAPE: id = MA2_T_KEY_ESC; break;
+    case PC_VK_WHEEL_UP: id = MA2_T_KEY_WHEEL_UP; break;     /* 1.2.2: the wheel can be bound (QTE lane) */
+    case PC_VK_WHEEL_DOWN: id = MA2_T_KEY_WHEEL_DOWN; break;
     }
     if (id == MA2_T_COUNT && running != MA2_PC_LANG_EN) switch (vk) {
     case VK_SPACE: id = MA2_T_KEY_SPACE; break;
@@ -236,7 +239,7 @@ extern "C" const char *ma2_text8(enum Ma2PcText id)
             const wchar_t *w = ma2_text((enum Ma2PcText)i);
             int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
             std::string s(n > 0 ? n - 1 : 0, '\0');
-            if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
+            if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
             utf8[i] = std::move(s);
         }
     });

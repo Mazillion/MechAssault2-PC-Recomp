@@ -471,7 +471,6 @@ static void save_settings(bool apply_window)
 }
 static std::wstring key_name(int key)
 {
-    switch(key){case PC_VK_WHEEL_UP:return L"Wheel up";case PC_VK_WHEEL_DOWN:return L"Wheel down";}   // 1.2.2: the wheel can be bound
     wchar_t name[64];ma2_key_display_name(key,name,64);return name;   // pc_lang.cpp: English exactly as 1.2.1
 }
 static bool gamepad_connected(){
@@ -628,7 +627,7 @@ static void report_send(){
 #define msg_text_hint_pad ma2_text8(MA2_T_MSG_HINT_PAD)
 #define msg_text_key_keys ma2_text8(MA2_T_MSG_KEY_KEYS)
 #define msg_text_key_pad ma2_text8(MA2_T_MSG_KEY_PAD)
-static const char *const msg_text_key_ps="Touchpad";   // 1.2.2: the same button (Back) on a PlayStation pad
+#define msg_text_key_ps ma2_text8(MA2_T_PS_TOUCHPAD)   // 1.2.2: the same button (Back) on a PlayStation pad
 static const char *const msg_releases_url="https://github.com/Mazillion/MechAssault2-PC-Recomp/releases";
 #define reply_text_answer ma2_text8(MA2_T_REPLY_ANSWER)
 #define reply_text_type ma2_text8(MA2_T_REPLY_TYPE)
@@ -1491,8 +1490,8 @@ static std::wstring row_text(int row)
     case 1:lv(MA2_T_VIBRATION,ma2_text(ma2_gui_controller_option(page_object,1)?MA2_T_ON:MA2_T_OFF));break;
     case 2:{   // 1.2.2: Automatic follows the pad in use (SDL3 tells PlayStation pads apart); Xbox / PlayStation fix the names
         int v=std::clamp(pc_setting_get(PC_BUTTON_PROMPTS,0),0,2),seen=xbox_InputPortPadType(0);
-        if(v==0&&seen)swprintf_s(text,L"Button prompts:  Automatic (%s)",seen==2?L"PlayStation":L"Xbox");
-        else swprintf_s(text,L"Button prompts:  %s",v==1?L"Xbox":v==2?L"PlayStation":L"Automatic");break;}
+        lv(MA2_T_PROMPTS_ROW,ma2_text(v==0&&seen?(seen==2?MA2_T_PROMPTS_AUTO_PS:MA2_T_PROMPTS_AUTO_XBOX):
+                                      v==1?MA2_T_PROMPTS_XBOX:v==2?MA2_T_PROMPTS_PS:MA2_T_PROMPTS_AUTO));break;}
     case 3:wcscpy_s(text,ma2_text(MA2_T_KEYS_ROW));break;
     case 4:wcscpy_s(text,ma2_text(MA2_T_BACK));break;}
     if(!*text)return L"";
@@ -1505,8 +1504,7 @@ extern "C" uint32_t ma2_pc_page_text(uint32_t id)
     if(entry>=1&&entry<=13)return ma2_pc_wide(row_text(entry-1).c_str());
     if(entry==18)return ma2_pc_wide(ma2_text(MA2_T_DISTANCE_HINT));
     int style=pc_prompt_style(0);
-    return ma2_pc_wide(style==PC_PROMPTS_PLAYSTATION?L"D-pad: Navigate / Adjust     Cross: Select     Circle: Back":
-                       ma2_text(style==PC_PROMPTS_XBOX?MA2_T_HINT_PAD:MA2_T_HINT_KEYS));
+    return ma2_pc_wide(ma2_text(style==PC_PROMPTS_PLAYSTATION?MA2_T_HINT_PAD_PS:style==PC_PROMPTS_XBOX?MA2_T_HINT_PAD:MA2_T_HINT_KEYS));
 }
 extern "C" void ma2_pc_input_context_update(void)
 {

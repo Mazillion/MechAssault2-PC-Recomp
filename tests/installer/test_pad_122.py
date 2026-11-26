@@ -119,7 +119,7 @@ class Prompts(unittest.TestCase):
         self.assertIn('pc_setting(ini, "Input", "ButtonPrompts", "RECOMP_BUTTON_PROMPTS", 0, 0, 2, FALSE);', read(SRC / 'main.c'))
         ns = read(SRC / 'pc_native_settings.cpp')
         self.assertIn('write_int("Input","ButtonPrompts",pc_setting_get(PC_BUTTON_PROMPTS,0));', ns)
-        self.assertIn('L"Button prompts:  %s"', ns)
+        self.assertIn('lv(MA2_T_PROMPTS_ROW,', ns)                      # the row's words come from the language table (1.2.2)
         self.assertIn('page==4?5:10', ns)                               # the Controller page has five rows now
         self.assertIn('ButtonPrompts=0', read(KIT / 'defaults' / 'pc_settings.ini'))
 
@@ -132,7 +132,8 @@ class Prompts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             new_exe, old_exe = Path(out) / 'new.exe', Path(out) / 'old.exe'
             cl = 'cl /nologo /EHsc /W3 /utf-8 /I kit\\source\\game\\src /I kit\\source\\runtime\\src %s tests\\game\\prompts_style_test.cpp /Fo"%s\\\\" /Fe"%s" user32.lib\r\n'
-            lines = '@echo off\r\ncall "%s" >nul || exit /b 9\r\n' % bat + cl % ('', out, new_exe)
+            lang = 'kit\\source\\game\\src\\pc_lang.cpp kit\\source\\game\\src\\pc_prompts_lang.cpp'   # 1.2.2 languages
+            lines = '@echo off\r\ncall "%s" >nul || exit /b 9\r\n' % bat + cl % (lang, out, new_exe)
             if old.returncode == 0:
                 ref = Path(out) / 'pc_prompts_121.cpp'
                 ref.write_bytes(old.stdout)

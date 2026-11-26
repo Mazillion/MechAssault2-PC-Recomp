@@ -5,8 +5,9 @@
  * per (style, context, text) and checks the PlayStation names. tests/installer/test_pad_122.py builds it twice
  * (this tree and 1.2.1) and checks that the keyboard and Xbox lines are the same in both (no-regression).
  *
- * Build from the repo root:
- *   cl /nologo /EHsc /W3 /I kit\source\game\src /I kit\source\runtime\src tests\game\prompts_style_test.cpp user32.lib */
+ * Build from the repo root (1.2.2 adds the language files; a 1.2.1 copy via PROMPTS_SOURCE builds without them):
+ *   cl /nologo /EHsc /W3 /utf-8 /I kit\source\game\src /I kit\source\runtime\src tests\game\prompts_style_test.cpp
+ *      kit\source\game\src\pc_lang.cpp kit\source\game\src\pc_prompts_lang.cpp user32.lib */
 #include <windows.h>
 #include <cstdio>
 #include <cstdint>
@@ -39,8 +40,21 @@ uint32_t ma2_bots_localized(uint32_t id, uint32_t original) { (void)id; return o
 uint32_t ma2_scn_text(uint32_t id, uint32_t original) { (void)id; return original; }
 int ma2_scn_editor_test_level(void) { return 0; }
 uint32_t ma2_pc_page_text(uint32_t id) { (void)id; return 0; }
+#ifndef PROMPTS_SOURCE
+/* pc_lang.cpp's ties to the game: no disc here (no text.mgf: the game's own words, no learnt prompts). */
+void xbox_set_language(unsigned long language) { (void)language; }
+BOOL xbox_translate_path(const char *xbox_path, WCHAR *host_path_buf, DWORD buf_size) { (void)xbox_path; (void)host_path_buf; (void)buf_size; return FALSE; }
+#endif
 }
 #ifdef PROMPTS_SOURCE
+/* The 1.2.1 copy still has the old QTE caption, whose declaration left pc_settings.h in 1.2.2 (11b125f). */
+extern "C" {
+typedef struct Ma2QteCaption {
+    uint32_t label,alternative,legend,revision;
+    uint16_t advance,legend_advance;
+} Ma2QteCaption;
+int ma2_pc_qte_caption(unsigned mask,Ma2QteCaption *out);
+}
 #define STR2(x) #x
 #define STR(x) STR2(x)
 #include STR(PROMPTS_SOURCE)
@@ -133,6 +147,23 @@ int main()
     test_bound_key = PC_VK_WHEEL_DOWN; checks++; if (key_name(PC_A) != L"Wheel down") { failures++; wprintf(L"FAIL wheel down\n"); }
     test_bound_action = -1;
 #endif
+    /* 1.2.2 languages: the PlayStation names, the title line and the wheel names follow the game language
+     * (German here; the learnt prompt rewrite needs the disc's text.mgf and is tested in prompts_lang_test). */
+    _putenv("RECOMP_LANGUAGE=German");
+    ma2_lang_initialize(nullptr);
+    set_mode(2, test_context);
+    checks++; if (guest_string(ma2_pc_localized(94, 0)) != L"Options dr\u00fccken zum Starten") { failures++; wprintf(L"FAIL de id 94\n"); }
+    static const wchar_t *keys_de[] = { L"Kreuz", L"Kreis", L"Quadrat", L"Dreieck", L"R1", L"L1" };
+    for (uint32_t n = 0; n < 6; n++) {
+        checks++;
+        if (guest_string(ma2_pc_localized(0x70010000u + n, 0)) != keys_de[n]) { failures++; wprintf(L"FAIL de footer key %u\n", n); }
+    }
+    set_mode(1, test_context);
+    checks++; if (guest_string(ma2_pc_localized(94, 0)) != L"Men\u00fc dr\u00fccken zum Starten") { failures++; wprintf(L"FAIL de id 94 pad\n"); }
+    test_bound_action = PC_A;
+    test_bound_key = PC_VK_WHEEL_UP; checks++; if (key_name(PC_A) != L"Mausrad hoch") { failures++; wprintf(L"FAIL de wheel up\n"); }
+    test_bound_key = PC_VK_WHEEL_DOWN; checks++; if (key_name(PC_A) != L"Mausrad runter") { failures++; wprintf(L"FAIL de wheel down\n"); }
+    test_bound_action = -1;
     wprintf(L"prompts_style_test: %d checks, %d failed\n", checks, failures);
 #endif
     return failures ? 1 : 0;

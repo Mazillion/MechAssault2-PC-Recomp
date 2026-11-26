@@ -222,8 +222,10 @@ class InstallerAndRuntime(unittest.TestCase):
         self.assertIn('split[0]+split[2]*0.5f>0.55f)qte_player=1', BRIDGE)
         self.assertIn('style=qte_style(qte_player);', BRIDGE)
         self.assertIn('pc_prompt_style(player)', BRIDGE)
-        native = (SRC / 'game' / 'src' / 'pc_native_settings.cpp').read_text(encoding='utf-8')
-        self.assertIn('PC_VK_WHEEL_UP:return L"Wheel up"', native)
+        # 1.2.2 languages: the wheel's key names come from the language table (ma2_key_display_name, pc_lang.cpp).
+        lang = (SRC / 'game' / 'src' / 'pc_lang.cpp').read_text(encoding='utf-8')
+        self.assertIn('case PC_VK_WHEEL_UP: id = MA2_T_KEY_WHEEL_UP;', lang)
+        self.assertIn('case PC_VK_WHEEL_DOWN: id = MA2_T_KEY_WHEEL_DOWN;', lang)
 
 
 if __name__ == '__main__':
