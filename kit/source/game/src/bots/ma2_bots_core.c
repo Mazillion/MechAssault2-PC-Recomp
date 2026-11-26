@@ -5327,7 +5327,9 @@ static void test_key(int vk, int down)
 static void test_tap(int vk)
 {
     HWND h = (HWND)xbox_FramebufferWindowHandle();
-    if (h) { PostMessageA(h, WM_KEYDOWN, (WPARAM)vk, 1); PostMessageA(h, WM_KEYUP, (WPARAM)vk, (LPARAM)3 << 30); }
+    if (h && (vk == PC_VK_WHEEL_UP || vk == PC_VK_WHEEL_DOWN))   /* 1.2.2: a wheel binding: one notch, as the mouse sends it */
+        PostMessageA(h, WM_MOUSEWHEEL, MAKEWPARAM(0, vk == PC_VK_WHEEL_UP ? WHEEL_DELTA : -WHEEL_DELTA), 0);
+    else if (h) { PostMessageA(h, WM_KEYDOWN, (WPARAM)vk, 1); PostMessageA(h, WM_KEYUP, (WPARAM)vk, (LPARAM)3 << 30); }
 }
 static void test_steer_off(void) { test_key('W', 0); test_key('J', 0); test_key('L', 0); test_key('D', 0); test_key('A', 0); }
 /* Walk the human toward `to`: walk with W, turn with J/L until the bearing is within 12 deg. Which key turns which way is learnt: if the error keeps growing while turning,

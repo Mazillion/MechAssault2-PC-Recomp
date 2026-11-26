@@ -50,6 +50,10 @@ unsigned pc_display_render_width(unsigned width, unsigned scale);
 enum PcBinding { PC_START, PC_BACK, PC_A, PC_B, PC_X, PC_Y, PC_WHITE, PC_BLACK,
     PC_LEFT_TRIGGER, PC_RIGHT_TRIGGER, PC_MOVE_LEFT, PC_MOVE_RIGHT, PC_MOVE_BACK,
     PC_MOVE_FORWARD, PC_LEFT_THUMB, PC_RIGHT_THUMB, PC_MOUSE_FIRE, PC_MOUSE_ALT_FIRE, PC_BINDING_COUNT };
+/* 1.2.2: the mouse wheel as bindable buttons. Two virtual-key codes Windows leaves unassigned (0x0E, 0x0F);
+ * each wheel notch is a short tap of that key (fb_present.c). */
+#define PC_VK_WHEEL_UP 0x0E
+#define PC_VK_WHEEL_DOWN 0x0F
 int pc_binding_get(enum PcBinding action, int fallback);
 void pc_binding_set(enum PcBinding action, int key);
 enum PcInputDevice { PC_INPUT_KEYBOARD_MOUSE, PC_INPUT_GAMEPAD };

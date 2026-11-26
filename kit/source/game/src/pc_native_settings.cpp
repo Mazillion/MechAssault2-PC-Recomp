@@ -431,7 +431,8 @@ static void save_settings(bool apply_window)
 static std::wstring key_name(int key)
 {
     switch(key){case VK_LBUTTON:return L"Left mouse";case VK_RBUTTON:return L"Right mouse";case VK_MBUTTON:return L"Middle mouse";
-    case VK_XBUTTON1:return L"Mouse 4";case VK_XBUTTON2:return L"Mouse 5";case VK_RETURN:return L"Enter";case VK_ESCAPE:return L"Esc";}
+    case VK_XBUTTON1:return L"Mouse 4";case VK_XBUTTON2:return L"Mouse 5";case VK_RETURN:return L"Enter";case VK_ESCAPE:return L"Esc";
+    case PC_VK_WHEEL_UP:return L"Wheel up";case PC_VK_WHEEL_DOWN:return L"Wheel down";}   // 1.2.2: the wheel can be bound
     wchar_t name[48];UINT scan=ma2_key_name_scan(key);
     if(!GetKeyNameTextW(scan<<16,name,48))swprintf_s(name,L"Key %d",key);return name;
 }
@@ -1970,6 +1971,11 @@ static int window_message(void *window,unsigned message,uintptr_t wparam,intptr_
             if(message==WM_LBUTTONUP&&GetCapture()==(HWND)window)ReleaseCapture();
             int key=message==WM_RBUTTONDOWN?VK_RBUTTON:message==WM_MBUTTONDOWN?VK_MBUTTON:message==WM_XBUTTONDOWN?(GET_XBUTTON_WPARAM(wparam)==XBUTTON1?VK_XBUTTON1:VK_XBUTTON2):VK_LBUTTON;
             queue({message,key,GET_X_LPARAM(lparam),GET_Y_LPARAM(lparam)});return 1;}
+        if(message==WM_MOUSEWHEEL&&waiting_binding>=0){   // 1.2.2: binding the wheel (one notch up or down)
+            int delta=GET_WHEEL_DELTA_WPARAM(wparam);
+            if(delta)queue({WM_MOUSEWHEEL,delta>0?PC_VK_WHEEL_UP:PC_VK_WHEEL_DOWN,0,0});
+            return 1;
+        }
         if(message==WM_KEYUP||message==WM_INPUT||(message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST))return 1;
     }
     else if(menu_available()&&(menu_kind!=0x482170||exit_dialog)&&!pc_input_camera_captured()&&
