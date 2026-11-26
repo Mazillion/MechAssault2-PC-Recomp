@@ -74,6 +74,7 @@ FFMPEG = 'ffmpeg-9.0.2-full_build-shared'
 SECRET_LINE = re.compile(r'^\s*(LAN Key|Signature Key|Alternate Signature Keys?|Debug Path)\s*:', re.I)
 FFMPEG_DLLS = ['avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'swresample-7.dll', 'swscale-10.dll']
 SDL3_DLL = 'SDL3.dll'   # 1.2.2: from kit/defaults/SDL3 (tools/deps.lock.json "sdl3"), beside the game; the game runs without it (XInput only)
+NDSP_FILE = 'dsp_params.ndsp'   # 1.2.2: native sound settings in pc_assets, made from the player's disc (dsp_extract.py); optional
 GB = 1024 ** 3
 # Microsoft's Build Tools bootstrappers: VS 2026 (the PC release's compiler, MSVC 19.5x), then VS 2022.
 BUILD_TOOLS_URLS = ['https://aka.ms/vs/18/stable/vs_buildtools.exe', 'https://aka.ms/vs/17/release/vs_buildtools.exe']
@@ -2920,6 +2921,30 @@ class Installer:
             src = KIT / 'assets' / n
             if src.is_file(): shutil.copy2(src, out / n)
             else: self.log('  (%s is not part of this installer; the game builds its shaders as it plays)' % n)
+        self.sound_params(out)
+
+    def sound_params(self, out):
+        """1.2.2: the native sound code's settings (pc_assets/dsp_params.ndsp), read from this disc's own sound programs by
+        dsp_extract.py. Optional: an unknown disc or any error leaves no file and the game plays its sound programs as before."""
+        dst = out / NDSP_FILE
+        tmp = out / (NDSP_FILE + '.tmp')
+        try:
+            import dsp_extract
+            gf = self.dest / 'game_files'
+            for f in (dst, tmp):
+                if f.exists(): f.unlink()
+            if dsp_extract.extract_dsp_params(gf / RELEASE['xbe'], gf / 'movies.mgf', tmp):
+                tmp.replace(dst)
+                self.log('  native sound settings read from the disc (%s, %d bytes)' % (NDSP_FILE, dst.stat().st_size))
+            else:
+                self.log('  (this disc\'s sound programs are not the known ones: the game plays them as before)')
+        except Exception as e:
+            self.log('  (the native sound settings were not made: %s: %s; the game plays its sound programs as before)'
+                     % (type(e).__name__, e))
+            for f in (tmp, dst):
+                try:
+                    if f.exists(): f.unlink()
+                except OSError: pass
 
     def install(self):
         if not hasattr(self, 'vs'): self.vcvars, self.cmake, self.ninja, self.vs = find_visual_studio(self.vs_choice)
