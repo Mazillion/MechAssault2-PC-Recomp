@@ -50,11 +50,6 @@ int ma2_gui_keyboard_action(uint32_t record,uint32_t object,uint32_t code,int ty
 uint32_t ma2_gui_keyboard_pointer(uint32_t record,uint32_t object,float x,float y,int activate);
 void ma2_gui_inspect(uint32_t form);
 /* Private QTE candidate declarations. */
-typedef struct Ma2QteCaption {
-    uint32_t label,alternative,legend,revision;
-    uint16_t advance,legend_advance;
-} Ma2QteCaption;
-int ma2_pc_qte_caption(unsigned mask,Ma2QteCaption *out);
 int ma2_gui_qte_draw(uint32_t widget);
 #ifdef __cplusplus
 }
