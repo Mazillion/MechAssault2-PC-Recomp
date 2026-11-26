@@ -1003,7 +1003,7 @@ def _sdk_version():
     except Exception:
         return 'unknown'
 
-def diagnostics_facts(dest, state=None, gpus=None):
+def diagnostics_facts(dest, state=None, gpus=None, installing=False):
     """The 1.1.4 lines of system.txt: session, architecture, platform note, SDK, drive headroom (install, system, TEMP), adapters with
     driver and ids, security facts, recent downloads, and the run's history (retries, recoveries, rollbacks, tool exit codes).
     Each part is optional: one that fails is left out (it can never stop a zip from being written)."""
@@ -1061,12 +1061,17 @@ def diagnostics_facts(dest, state=None, gpus=None):
         if p: lines.append('Power: mains %s; battery %s%s; battery saver %s' % (p['ac'], {True: 'present', False: 'none', None: 'unknown'}[p['battery']],
                            ' (%d%%)' % p['percent'] if p['battery'] and p['percent'] is not None else '', 'on' if p['saver'] else 'off'))
     def unclean():                                 # 1.1.6 power-loss marker (install.py): the last run ended without a stop
+        if installing:                             # 1.2.2: in_progress is the running step, not a power loss
+            lines.append('Report made while the install was running%s' % (' (step %s)' % state['in_progress'] if isinstance(state, dict) and state.get('in_progress') else ''))
         if not isinstance(state, dict): return
-        u = state.get('last_unclean') or ({'step': state['in_progress'], 'time': state.get('in_progress_at', '')} if state.get('in_progress') else None)
+        u = state.get('last_unclean') or (None if installing else
+                                          ({'step': state['in_progress'], 'time': state.get('in_progress_at', '')} if state.get('in_progress') else None))
         if isinstance(u, dict) and u.get('step'):
-            lines.append('Last run: ended without a stop (power loss, shutdown or a closed window) during %s%s'
-                         % (u['step'], ' (started %s)' % u['time'] if u.get('time') else ''))
-    for fn in (basics, hardware, drives, adapters, security, downloads, history, unclean): part(fn)
+            lines.append('%s: ended without a stop (power loss, shutdown or a closed window) during %s%s'
+                         % ('Earlier run' if installing else 'Last run', u['step'], ' (started %s)' % u['time'] if u.get('time') else ''))
+    def folder():                                  # 1.2.2: the install folder's top-level names
+        lines.append(folder_line(dest))
+    for fn in (basics, hardware, drives, adapters, security, downloads, history, unclean, folder): part(fn)
     return lines
 
 SUMMARY_SETTINGS = (('Display', ('WindowWidth', 'WindowHeight', 'Fullscreen', 'VSync', 'FrameLimit', 'TextureQuality', 'FMVQuality',
@@ -1099,9 +1104,21 @@ def _game_log_lines(log, patterns=('[HEALTH]', '[CRASH]', '[HANG]', '[LAUNCH]', 
         if len(found) == len(patterns): break
     return found
 
-def report_summary(dest, state=None, version='', kit_id='', gpus=None, stage='', failure='', kind=''):
+FOLDER_NAMES_MAX = 40            # 1.2.2: the install folder's top-level names in a report, at most
+
+def folder_line(dest, limit=FOLDER_NAMES_MAX):
+    """1.2.2: one line with the install folder's top-level names (folders end in /), so a folder problem can be seen in a report."""
+    if not dest or not Path(dest).exists(): return 'Install folder: missing'
+    if not Path(dest).is_dir(): return 'Install folder: not a folder'
+    names = sorted((p.name + ('/' if p.is_dir() else '') for p in Path(dest).iterdir()), key=str.lower)
+    if not names: return 'Install folder: empty'
+    more = ' and %d more' % (len(names) - limit) if len(names) > limit else ''
+    return 'Install folder: %d item(s): %s%s' % (len(names), ', '.join(names[:limit]), more)
+
+def report_summary(dest, state=None, version='', kit_id='', gpus=None, stage='', failure='', kind='', installing=False):
     """About 15 plain lines for a problem report (the issue text): version and build, Windows, CPU, memory, power, graphics, the
-    install record, a few settings, the failure, the newest [HEALTH] / [CRASH] / [HANG] lines of the newest game log. Every line goes
+    install record, the install folder's top-level names, a few settings, the failure, the newest [HEALTH] / [CRASH] / [HANG] lines
+    of the newest game log. `installing`: the report was made while this installer was running an install (1.2.2). Every line goes
     through redact(); a part that fails is left out."""
     out = []
     def part(fn):
@@ -1146,8 +1163,17 @@ def report_summary(dest, state=None, version='', kit_id='', gpus=None, stage='',
         if isinstance(state, dict):
             done = [s for s in (state.get('done') or []) if isinstance(s, str) and s != 'check']
             out.append('Unfinished install: %d step(s) done, last step %s' % (len(done), state.get('last_step') or '-'))
-            u = state.get('last_unclean') or ({'step': state['in_progress']} if state.get('in_progress') else None)
-            if isinstance(u, dict) and u.get('step'): out.append('Last run: ended without a stop during %s' % u['step'])
+            if installing:                       # 1.2.2: in_progress is the running step, not a run that ended without a stop
+                out.append('Report made while the install was running%s' % (' (step %s)' % state['in_progress'] if state.get('in_progress') else ''))
+                if isinstance(state.get('last_unclean'), dict) and state['last_unclean'].get('step'):
+                    out.append('Earlier run: ended without a stop during %s' % state['last_unclean']['step'])
+            else:
+                u = state.get('last_unclean') or ({'step': state['in_progress']} if state.get('in_progress') else None)
+                if isinstance(u, dict) and u.get('step'): out.append('Last run: ended without a stop during %s' % u['step'])
+        elif installing:
+            out.append('Report made while the install was running')
+    def folder():
+        out.append(folder_line(dest))
     def game():
         logs = logs_dir()
         own = ('install-', 'installer-ui-', 'buildtools-', 'stub-', 'downloads')
@@ -1157,7 +1183,7 @@ def report_summary(dest, state=None, version='', kit_id='', gpus=None, stage='',
         out.append('Game log: %s' % cands[0].name)
         for p in ('[POWER]', '[HEALTH]', '[CRASH]', '[HANG]'):
             if p in found: out.append(found[p])
-    for fn in (ident, system, graphics, build, settings, failed, game): part(fn)
+    for fn in (ident, system, graphics, build, folder, settings, failed, game): part(fn)
     return [redact(l) for l in out]
 
 MB = 1024 * 1024
@@ -1166,7 +1192,7 @@ REPORT_DUMP_LIMIT = 15 * MB      # a sent report
 REPORT_MAX_BYTES = 20 * MB       # a sent report's zip, at most (the relay takes 25 MB)
 
 def collect_diagnostics(dest, out_dir, version='', kit_id='', gpus=None, include_dump=False, include_botrec=False, stage='', failure='', log_lines=None,
-                        scrub=True, dump_limit=DUMP_LIMIT, max_bytes=None, text='', name_prefix='MA2-diagnostics'):
+                        scrub=True, dump_limit=DUMP_LIMIT, max_bytes=None, text='', name_prefix='MA2-diagnostics', installing=False):
     r"""Write MA2-diagnostics-<time>.zip into out_dir with what a developer needs and nothing else (the window saves it in
     %LOCALAPPDATA%\MechAssault2\Diagnostics, the command line's --diagnostics on the Desktop): recomp-install.json, the live pc_settings.ini,
     the newest three game logs, the newest installer log(s), system.txt (the support-bundle header, PC facts, graphics cards, screen size,
@@ -1220,7 +1246,7 @@ def collect_diagnostics(dest, out_dir, version='', kit_id='', gpus=None, include
     vs = (state or {}).get('toolchain') if isinstance(state, dict) else None
     head = support_bundle([], stage or (isinstance(state, dict) and state.get('last_title')) or '', True, version, kit_id,
                           gpus if gpus is not None else detect_gpus(), vs or known.get('toolchain') or '').split('\n\nLast log lines:')[0]
-    try: facts = diagnostics_facts(dest, state, gpus)               # 1.1.4 facts (+ 1.1.6 lines); any failure leaves them out
+    try: facts = diagnostics_facts(dest, state, gpus, installing)   # 1.1.4 facts (+ 1.1.6 lines); any failure leaves them out
     except Exception: facts = []
     def system_txt():
         members = sorted(list(text_members) + list(file_members) + list(bin_members))

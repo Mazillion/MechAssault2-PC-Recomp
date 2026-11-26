@@ -2216,7 +2216,8 @@ class App:
         except Exception:
             sig = ''
         dest = precheck.remembered_install() or precheck.clean_path(self.dest) or precheck.default_install_folder()
-        return dict(dest=dest, stage=stage, failure=failure, sig=sig, lines=list(self.lines) if fail else None)
+        installing = self.worker is not None and self.worker.is_alive()      # 1.2.2: a report made during an install says so
+        return dict(dest=dest, stage=stage, failure=failure, sig=sig, lines=list(self.lines) if fail else None, installing=installing)
 
     def report_preview(self):
         """What's included?: the real member list and sizes, from a report bundle made in a temporary folder (deleted again)."""
@@ -2230,7 +2231,7 @@ class App:
             tmp = Path(tempfile.mkdtemp(prefix='ma2-report-preview-'))
             try:
                 res = report.make_and_send(a['dest'], tmp, r['text'], r['kind'], a['sig'], 'installer', install.PUBLIC_VERSION, install.BUILD, gpus,
-                                           a['stage'], a['failure'], a['lines'], send_it=False)
+                                           a['stage'], a['failure'], a['lines'], send_it=False, installing=a['installing'])
                 return sorted(res['sizes'].items())
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
@@ -2253,7 +2254,8 @@ class App:
             try:
                 import report
                 return report.make_and_send(a['dest'], out, text, kind, a['sig'], 'installer', install.PUBLIC_VERSION, install.BUILD, gpus,
-                                            a['stage'], a['failure'], a['lines'], send_it=send, log=lambda s: print('ui: ' + s, flush=True))
+                                            a['stage'], a['failure'], a['lines'], send_it=send, log=lambda s: print('ui: ' + s, flush=True),
+                                            installing=a['installing'])
             except Exception:
                 print('ui: the report could not be made; Collect diagnostics instead:\n%s' % traceback.format_exc(), flush=True)
                 return ('fallback', precheck.collect_diagnostics(a['dest'], out, install.PUBLIC_VERSION, install.BUILD, gpus, False, False,

@@ -196,18 +196,18 @@ def send(zip_path, text='', summary='', kind='manual', sig='', client='installer
 
 
 def make_and_send(dest, out_dir, text='', kind='manual', sig='', client='installer', version='', build='', gpus=None, stage='',
-                  failure='', log_lines=None, url=None, send_it=True, log=lambda s: None, store=None):
+                  failure='', log_lines=None, url=None, send_it=True, log=lambda s: None, store=None, installing=False):
     """Collect a report bundle (precheck.collect_diagnostics with the report settings: the newest dump scrubbed when it is 15 MB or
     less, no bot recording, 20 MB at most) and send it. The zip is ALWAYS saved in out_dir first (it stays there: the player's local
     copy). Returns {'path', 'members', 'sizes', 'notes', 'summary', 'sent': send() result or None when not sent}."""
     import precheck
     dest = dest or precheck.default_install_folder()
     state = precheck.read_state(dest) if Path(dest).is_dir() else None
-    summary = precheck.report_summary(dest, state, version, build, gpus, stage, failure, kind)
+    summary = precheck.report_summary(dest, state, version, build, gpus, stage, failure, kind, installing=installing)
     if text and str(text).strip(): summary = summary + ['', 'What happened (the player\'s words) is in the text field.']
     res = precheck.collect_diagnostics(dest, out_dir, version, build, gpus, include_dump=True, include_botrec=False, stage=stage,
                                        failure=failure, log_lines=log_lines, scrub=True, dump_limit=precheck.REPORT_DUMP_LIMIT,
-                                       max_bytes=precheck.REPORT_MAX_BYTES, text=text, name_prefix='MA2-report')
+                                       max_bytes=precheck.REPORT_MAX_BYTES, text=text, name_prefix='MA2-report', installing=installing)
     res['summary'] = summary
     res['sent'] = None
     if send_it:
