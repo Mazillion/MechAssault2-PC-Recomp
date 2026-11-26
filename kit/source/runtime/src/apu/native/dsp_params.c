@@ -412,6 +412,17 @@ bool dsp_params_validate(const DspParamSet *ps)
                 rv->desc_stride == 0u) {
                 return false;
             }
+            /* The reverb's work buffers hold at most 64 words (its fault sink),
+             * and its flag bits are 24-bit word bits. */
+            if (rv->work_buf_stride == 0u || rv->work_buf_stride > 64u ||
+                rv->ramp_trigger_bit >= 24u) {
+                return false;
+            }
+            for (uint32_t j = 0u; j < DSP_PARAMS_REV_XF_BITS; j++) {
+                if (rv->xfade_bits[j] >= 24u) {
+                    return false;
+                }
+            }
             if (rv->op_count > DSP_PARAMS_REV_MAX_OPS ||
                 rv->mix_pair_count > DSP_PARAMS_REV_MAX_MIX ||
                 rv->out_route_count > DSP_PARAMS_REV_MAX_OUT ||

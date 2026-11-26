@@ -10,13 +10,17 @@
 
 #include "dsp_blocks.h"
 
+/* The reverb keeps all of its signal state in DSP memory; this only holds the
+ * memory-safety bookkeeping. A pointer or descriptor read from X memory that
+ * does not fit wholly inside X memory or a mixbuffer window is redirected to
+ * `sink` and latches `fault` (the caller then stops native GP). */
+#define DSP_REVERB_SINK_WORDS 64u
+
 typedef struct DspFdnReverbState {
-    uint32_t line_pos[DSP_PARAMS_MAX_LINES];
-    uint32_t input_lpf_z;
-    uint32_t early_lpf_z[5];
-    uint32_t fdn_lpf_z[4];
-    uint32_t ramp_remaining;
-    bool     initialized;
+    uint32_t sink[DSP_REVERB_SINK_WORDS];
+    bool     fault;
+    bool     layout_checked; /* the stage's static XRAM layout was checked */
+    bool     layout_ok;
 } DspFdnReverbState;
 
 void dsp_reverb_reset(DspFdnReverbState *state);

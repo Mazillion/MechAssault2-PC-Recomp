@@ -364,9 +364,98 @@ static void test_hash_fallback_and_ep_ranges(void)
     CHECK(!dsp_native_gp_matches(&ctx, fake_pram, 64u), "Disabled context always falls back");
 }
 
+/* The reverb never reads or writes outside DSP memory and never spins on a
+ * corrupt descriptor: it latches a fault instead (native GP then stops). */
+static void test_reverb_memory_safety(void)
+{
+    static uint32_t xram[1024];
+    static uint32_t yram[512];
+    static uint32_t mixbuf[1024];
+    TestScratch ts;
+    memset(xram, 0, sizeof(xram));
+    memset(yram, 0, sizeof(yram));
+    memset(mixbuf, 0, sizeof(mixbuf));
+    memset(&ts, 0, sizeof(ts));
+    DspMemView mem = { xram, 1024u, yram, 512u, mixbuf, 1024u, test_scratch_rw, &ts };
+
+    DspGpStage st;
+    memset(&st, 0, sizeof(st));
+    st.kind = DSP_STAGE_FDN_REVERB;
+    DspFdnReverbParams *p = &st.u.fdn_reverb;
+    p->work_buf_count  = 1u;
+    p->work_buf_stride = 32u;
+    p->desc_stride     = 8u;
+    p->flags_xram_off  = 0u;
+    p->ramp_trigger_bit = 1u;
+    p->rd_desc_off     = 8u;  /* one empty DMA node (set below) */
+    p->wr_desc_off     = 8u;
+    p->work_buf_off    = 2u;
+    p->in_ptr_off      = 3u;
+    p->dyn1_count      = 1u;
+    p->dyn1_tbl_off    = 4u;
+    p->dyn1_wr_off     = 16u;
+    p->dyn1_rd_off     = 24u;
+    p->ramp_step_off   = 41u;
+    p->xfade_mask_off  = 40u;
+    p->xfade_phase_off = 42u;
+    p->xfade_step_off  = 43u;
+    p->xfade_gain_off  = 44u;
+    p->xfade_rd_off    = 45u;
+    p->xfade_wr_off    = 46u;
+    p->xfade_wr_inc_off = 47u;
+    p->xfade_tbl_off   = 48u;
+    p->input_lpf_off   = 50u;  /* z, a1, b0 */
+    p->elliptic_xram_off = 54u;
+
+    /* 1: a layout that runs past the end of X memory. */
+    DspFdnReverbState rs;
+    dsp_reverb_reset(&rs);
+    st.xram_base = 1020u;
+    dsp_block_fdn_reverb(&mem, &st, NULL, &rs, DSP_NATIVE_FRAME_SAMPLES);
+    CHECK(rs.fault, "reverb layout past X memory latches a fault");
+
+    /* 2: a ring descriptor whose size word is -1 (ring of 0 words) with a
+     * negative tap position: the program would spin forever; native faults. */
+    dsp_reverb_reset(&rs);
+    st.xram_base = 0x100u;
+    uint32_t *b = &xram[0x100u];
+    b[0] = 1u | 2u;          /* initialised + parameter trigger */
+    b[2] = 0x0200u;          /* work buffer in X */
+    b[3] = 0x0240u;          /* input buffer in X */
+    b[4] = 5u;               /* dyn1 delay */
+    b[16 + 4] = 0u;          /* write position */
+    b[16 + 6] = 0xFFFFFFu;   /* ring size - 1 = -1 */
+    /* one empty linear DMA node (24-in-32 items, buffer 0xF, 0 words), then end */
+    b[8 + 0] = 0x4000u;
+    b[8 + 1] = (2u << 10) | (0xFu << 5);
+    b[8 + 2] = 0u;
+    b[8 + 3] = 0x0300u;
+    dsp_block_fdn_reverb(&mem, &st, NULL, &rs, DSP_NATIVE_FRAME_SAMPLES);
+    CHECK(rs.fault, "corrupt reverb ring descriptor latches a fault (no hang)");
+
+    /* 3: an input pointer whose 32-word span crosses the end of X memory. */
+    dsp_reverb_reset(&rs);
+    b[0] = 1u;
+    b[40] = 0u;              /* crossfade idle */
+    b[41] = 0xFFFFFFu;       /* ramp idle */
+    b[16 + 6] = 0x3Fu;
+    b[3] = 1024u - 8u;
+    uint32_t guard = xram[1023];
+    dsp_block_fdn_reverb(&mem, &st, NULL, &rs, DSP_NATIVE_FRAME_SAMPLES);
+    CHECK(rs.fault, "reverb input span past X memory latches a fault");
+    CHECK(xram[1023] == guard, "reverb input span fault leaves X memory alone");
+
+    /* 4: the same stage with sane pointers runs without a fault. */
+    dsp_reverb_reset(&rs);
+    b[3] = 0x0240u;
+    dsp_block_fdn_reverb(&mem, &st, NULL, &rs, DSP_NATIVE_FRAME_SAMPLES);
+    CHECK(!rs.fault, "sane reverb stage runs without a fault");
+}
+
 int main(void)
 {
     test_arith();
+    test_reverb_memory_safety();
     test_blocks_live_xram_and_ep();
     test_superexec_doorbell_commit();
     test_hash_fallback_and_ep_ranges();

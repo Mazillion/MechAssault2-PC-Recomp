@@ -323,6 +323,9 @@ bool dsp_native_run_gp_frame(DspNativeCtx *ctx,
             break;
         case DSP_STAGE_FDN_REVERB:
             dsp_block_fdn_reverb(mem, st, ps, &ctx->reverb_state[i], DSP_NATIVE_FRAME_SAMPLES);
+            if (ctx->reverb_state[i].fault) {
+                gp_fault(ctx, "reverb memory");
+            }
             break;
         case DSP_STAGE_XTALK:
             dsp_block_xtalk(mem, st, &ctx->xtalk_state[i], DSP_NATIVE_FRAME_SAMPLES);
