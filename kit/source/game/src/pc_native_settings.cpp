@@ -1500,11 +1500,11 @@ static std::wstring row_text(int row)
 extern "C" uint32_t ma2_pc_page_text(uint32_t id)
 {
     unsigned group=(id-0x70000000)/100,entry=(id-0x70000000)%100;
-    if(entry==0)return ma2_pc_wide(group==1&&page==5?ma2_text(MA2_T_TITLE_REPORT):group==0?ma2_text(MA2_T_TITLE_DISPLAY):group==1?ma2_text(MA2_T_TITLE_AUDIO):ma2_text(MA2_T_TITLE_CONTROLS));
-    if(entry>=1&&entry<=13)return ma2_pc_wide(row_text(entry-1).c_str());
-    if(entry==18)return ma2_pc_wide(ma2_text(MA2_T_DISTANCE_HINT));
+    if(entry==0)return ma2_pc_wide_final(group==1&&page==5?ma2_text(MA2_T_TITLE_REPORT):group==0?ma2_text(MA2_T_TITLE_DISPLAY):group==1?ma2_text(MA2_T_TITLE_AUDIO):ma2_text(MA2_T_TITLE_CONTROLS));
+    if(entry>=1&&entry<=13)return ma2_pc_wide_final(row_text(entry-1).c_str());
+    if(entry==18)return ma2_pc_wide_final(ma2_text(MA2_T_DISTANCE_HINT));
     int style=pc_prompt_style(0);
-    return ma2_pc_wide(ma2_text(style==PC_PROMPTS_PLAYSTATION?MA2_T_HINT_PAD_PS:style==PC_PROMPTS_XBOX?MA2_T_HINT_PAD:MA2_T_HINT_KEYS));
+    return ma2_pc_wide_final(ma2_text(style==PC_PROMPTS_PLAYSTATION?MA2_T_HINT_PAD_PS:style==PC_PROMPTS_XBOX?MA2_T_HINT_PAD:MA2_T_HINT_KEYS));
 }
 extern "C" void ma2_pc_input_context_update(void)
 {
@@ -1572,7 +1572,7 @@ static void report_pause_item(uint32_t object){
             lowest=video;lowest_y=vy;
         }
         if(done_item!=dev){
-            if(!label)label=ma2_pc_wide(ma2_text(MA2_T_REPORT_PAUSE_ITEM));
+            if(!label)label=ma2_pc_wide_final(ma2_text(MA2_T_REPORT_PAUSE_ITEM));
             // One step (29 lines) under the lowest item: the item's and its highlight bar's y, in the 4:3 (+50) and
             // widescreen (+60) rectangles. Their x and width stay the form's own (the bar is drawn from its
             // authored size: a copied width doubled it). Child 0 is item-relative and stays.
@@ -1647,7 +1647,7 @@ extern "C" void ma2_pc_menu_pulse(uint32_t object,uint32_t vtable)
         // on a pad it keeps "Select" (A types the highlighted key).
         uint32_t kb=0;
         if(!opened&&pc_input_text_captured()&&ma2_gui_keyboard_dialog(&kb)&&kb){
-            static uint32_t done_text;if(!done_text)done_text=ma2_pc_wide(ma2_text(MA2_T_KEYBOARD_DONE));
+            static uint32_t done_text;if(!done_text)done_text=ma2_pc_wide_final(ma2_text(MA2_T_KEYBOARD_DONE));
             ma2_gui_legend_caption(guest(kb+0x23C),0,pc_input_device()==PC_INPUT_GAMEPAD?0:done_text);
         }
     }
@@ -1773,7 +1773,7 @@ extern "C" void ma2_pc_menu_pulse(uint32_t object,uint32_t vtable)
                 PostMessageA(game_window,WM_CLOSE,0,0);
             }}
     } else if(request_exit.exchange(false)) {
-        exit_dialog=ma2_gui_dialog(ma2_pc_wide(ma2_text(MA2_T_EXIT_TITLE)),ma2_pc_wide(ma2_text(MA2_T_EXIT_QUESTION)));
+        exit_dialog=ma2_gui_dialog(ma2_pc_wide_final(ma2_text(MA2_T_EXIT_TITLE)),ma2_pc_wide_final(ma2_text(MA2_T_EXIT_QUESTION)));
         fprintf(stderr,"[PC-MENU] exit confirmation opened handle=%08X\n",exit_dialog.load());
     }
 }
@@ -1786,8 +1786,8 @@ extern "C" void ma2_pc_modal_pulse(void){
 static void refresh_page()
 {
     if(!page_form)return;
-    ma2_gui_text(ma2_gui_find(page_form,9000),ma2_pc_wide(ma2_text(page==0?MA2_T_TITLE_DISPLAY:page==1?MA2_T_TITLE_AUDIO:page==4?MA2_T_TITLE_CONTROLLER:page==5?MA2_T_TITLE_REPORT:MA2_T_TITLE_KEYS)));
-    for(int i=0;i<(page==0?13:10);i++)ma2_gui_text(ma2_gui_find(page_form,9100+i),ma2_pc_wide(row_text(i).c_str()));
+    ma2_gui_text(ma2_gui_find(page_form,9000),ma2_pc_wide_final(ma2_text(page==0?MA2_T_TITLE_DISPLAY:page==1?MA2_T_TITLE_AUDIO:page==4?MA2_T_TITLE_CONTROLLER:page==5?MA2_T_TITLE_REPORT:MA2_T_TITLE_KEYS)));
+    for(int i=0;i<(page==0?13:10);i++)ma2_gui_text(ma2_gui_find(page_form,9100+i),ma2_pc_wide_final(row_text(i).c_str()));
     if(page==0)ma2_gui_slider(ma2_gui_find(page_form,9302),pc_setting_get(PC_DRAW_DISTANCE,50)/100.f);
     ma2_gui_text(ma2_gui_find(page_form,9200),ma2_pc_page_text(0x70000011));
     page_dirty=false;last_revision=pc_input_revision();

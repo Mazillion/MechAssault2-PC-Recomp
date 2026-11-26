@@ -9,6 +9,7 @@
 #include <vector>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <mutex>
 #include <cwctype>
 extern "C" ptrdiff_t g_xbox_mem_offset;
@@ -26,6 +27,20 @@ extern "C" uint32_t ma2_pc_wide(const wchar_t *text)
     if(!address)return 0;
     memcpy((void *)(g_xbox_mem_offset+address),text,bytes);
     strings.emplace(text,address);return address;
+}
+/* Our own finished text, kept by its words (the game may draw a copy of the string, not our pointer). */
+static std::mutex final_lock;
+static std::unordered_set<std::wstring> final_strings;
+extern "C" uint32_t ma2_pc_wide_final(const wchar_t *text)
+{
+    uint32_t address=ma2_pc_wide(text);
+    if(address){std::lock_guard<std::mutex> guard(final_lock);final_strings.insert(text);}
+    return address;
+}
+static bool is_final(const std::wstring &text)
+{
+    std::lock_guard<std::mutex> guard(final_lock);
+    return final_strings.count(text)!=0;
 }
 static std::wstring key_name(PcBinding action)
 {
@@ -242,7 +257,7 @@ extern "C" uint32_t ma2_pc_prompt_text(uint32_t original)
     if(ma2_lang()!=MA2_PC_LANG_EN) {
         const ma2prompt::Lang *L=local_prompts();
         uint32_t result=0;
-        if(L && !L->keep_as_is(text) &&
+        if(L && !is_final(text) && !L->keep_as_is(text) &&
            L->rewrite(text,[pad,ps](ma2prompt::Control c,const std::wstring &f){return local_label(c,f,pad,ps);},!pad,nullptr))
             result=ma2_pc_wide(text.c_str());
         if(result)trace_prompt(before,text);

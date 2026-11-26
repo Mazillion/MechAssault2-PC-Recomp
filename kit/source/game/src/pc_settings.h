@@ -32,6 +32,9 @@ void ma2_gui_slider(uint32_t widget,float value);
 uint32_t ma2_gui_dialog(uint32_t title,uint32_t message);
 uint32_t ma2_gui_dialog_result(uint32_t dialog);
 uint32_t ma2_pc_wide(const wchar_t *text);
+/* 1.2.2: as ma2_pc_wide, for our own finished text (settings pages, dialogs): outside English the
+ * learnt prompt rewriter leaves it alone (it read "Taste B" as the B button, the right stick row as the mouse). */
+uint32_t ma2_pc_wide_final(const wchar_t *text);
 uint32_t ma2_pc_localized(uint32_t id,uint32_t original);
 int  ma2_pc_ini_get_int(const char *section,const char *key,int fallback);
 void ma2_pc_ini_set_int(const char *section,const char *key,int value);
