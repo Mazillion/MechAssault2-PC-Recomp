@@ -6,7 +6,7 @@ Usage:
 
 Reads the player's own disc images, verifies their SHA-256 digests against known
 layouts, extracts every program-specific parameter by offset/pattern, and writes
-a binary NDSP v1 parameter file for the native DSP building blocks.
+a binary NDSP v2 parameter file for the native DSP building blocks.
 
 If an image has an unknown hash, extraction is skipped cleanly (exit code 0,
 no output file written) so the runtime falls back to the DSP56300 interpreter.
@@ -27,7 +27,7 @@ except ImportError:
     from inspect_mgf import Mgf
 
 NDSP_MAGIC = 0x5053444E
-NDSP_VERSION = 1
+NDSP_VERSION = 2
 
 # Stage kinds matching kit/source/runtime/src/apu/native/dsp_params.h.
 STAGE_SPLITTER = 1
@@ -208,6 +208,244 @@ def fnv1a_pram(words: list[int]) -> int:
     return h
 
 
+def _dsp56_short_off(word: int) -> int:
+    """Decode 6-bit unsigned displacement from DSP56300 MOVE X:(Rn+xxx),D."""
+    return (((word >> 11) & 0x1F) << 1) | ((word >> 6) & 1)
+
+
+def _dsp56_imm8(word: int) -> int:
+    """Decode 8-bit immediate from bits [15:8] (DOR #imm, MOVE #imm,N/A1/A)."""
+    return (word >> 8) & 0xFF
+
+
+def _dsp56_imm6(word: int) -> int:
+    """Decode 6-bit immediate from bits [13:8] (ADD #imm,A)."""
+    return (word >> 8) & 0x3F
+
+
+def _dsp56_bit5(word: int) -> int:
+    """Decode 5-bit bit index from bits [4:0] (BRSET/BRCLR #bit)."""
+    return word & 0x1F
+
+
+def _extract_reverb_layout(pw: tuple[int, ...]) -> list[int]:
+    """Read all reverb XRAM offsets, counts, strides, and control words from PRAM.
+
+    Every value is decoded from the decrypted FX PRAM instruction stream by
+    instruction word offset; no layout values are stored as literals here.
+    """
+    if len(pw) <= 0x463:
+        raise ValueError("Reverb PRAM image shorter than expected")
+
+    flags_xram_off = _dsp56_short_off(pw[0x002])
+    ramp_trigger_bit = _dsp56_bit5(pw[0x044])
+    input_lpf_off = pw[0x1B4] & 0x00FFFFFF
+    fdn_count = _dsp56_imm8(pw[0x25E])
+
+    scratch_base_off = _dsp56_short_off(pw[0x010])
+    in_ptr_off = pw[0x1AB] & 0x00FFFFFF
+    out_ptr_off = pw[0x2F3] & 0x00FFFFFF
+    out_ch_off = pw[0x29B] & 0x00FFFFFF
+    work_buf_off = _dsp56_imm6(pw[0x198])
+    work_buf_count = _dsp56_imm8(pw[0x19B])
+    work_buf_stride = _dsp56_imm6(pw[0x19E])
+    line_tbl_off = pw[0x008] & 0x00FFFFFF
+    line_tbl_count = _dsp56_imm8(pw[0x3E1])
+    elliptic_xram_off = pw[0x01A] & 0x00FFFFFF
+
+    desc_stride = _dsp56_imm8(pw[0x38A])
+    desc_words = _dsp56_imm8(pw[0x38C])
+    wr_desc_off = pw[0x388] & 0x00FFFFFF
+    wr_desc_ctrl = pw[0x38E] & 0x00FFFFFF
+    wr_desc_count = pw[0x390] & 0x00FFFFFF
+    rd_desc_off = pw[0x33E] & 0x00FFFFFF
+    rd_desc_ctrl = pw[0x394] & 0x00FFFFFF
+    rd_desc_count = pw[0x396] & 0x00FFFFFF
+    wr_dsp_ptr_off = pw[0x39E] & 0x00FFFFFF
+    rd_dsp_ptr_off = pw[0x3B3] & 0x00FFFFFF
+
+    wr_buf_runs = [
+        (_dsp56_short_off(pw[0x3A0]), 1, 0),
+        (_dsp56_short_off(pw[0x3A2]), _dsp56_imm8(pw[0x3A3]), _dsp56_imm6(pw[0x3A6])),
+        (_dsp56_short_off(pw[0x3A7]), _dsp56_imm8(pw[0x3A8]), _dsp56_imm6(pw[0x3AB])),
+        (_dsp56_short_off(pw[0x3AC]), _dsp56_imm8(pw[0x3AD]), _dsp56_imm6(pw[0x3B0])),
+    ]
+    rd_bind_shared_count = _dsp56_imm8(pw[0x3C4])
+    rd_bind_pair_lines = _dsp56_imm8(pw[0x3C9])
+    rd_bind_pair_taps = _dsp56_imm8(pw[0x3CD])
+    rd_bind_tail_count = _dsp56_imm8(pw[0x3D3])
+
+    st_er0_tbl_off = pw[0x400] & 0x00FFFFFF
+    st_er0_wr_off = (st_er0_tbl_off + pw[0x403]) & 0x00FFFFFF
+    st_er0_rd_off = (st_er0_wr_off + pw[0x406]) & 0x00FFFFFF
+    st_er0_count = pw[0x40A] & 0x00FFFFFF
+
+    st_er1_tbl_off = pw[0x40F] & 0x00FFFFFF
+    st_er1_wr_off = pw[0x413] & 0x00FFFFFF
+    st_er1_rd_off = (st_er1_wr_off + pw[0x416]) & 0x00FFFFFF
+    st_er1_base_off = pw[0x419] & 0x00FFFFFF
+    st_er1_count = pw[0x41B] & 0x00FFFFFF
+
+    st_diff_tbl_off = pw[0x420] & 0x00FFFFFF
+    st_diff_wr_off = (st_diff_tbl_off + pw[0x423]) & 0x00FFFFFF
+    st_diff_rd_off = (st_diff_wr_off + pw[0x426]) & 0x00FFFFFF
+    st_diff_count = _dsp56_imm8(pw[0x42A])
+
+    st_stereo_wr_off = pw[0x433] & 0x00FFFFFF
+    st_stereo_rd_off = (st_stereo_wr_off + pw[0x436]) & 0x00FFFFFF
+    st_stereo_delay_off = pw[0x43D] & 0x00FFFFFF
+    st_stereo_count = _dsp56_imm8(pw[0x43A])
+
+    dyn0_tbl_off = pw[0x445] & 0x00FFFFFF
+    dyn0_wr_off = (dyn0_tbl_off + pw[0x448]) & 0x00FFFFFF
+    dyn0_rd_off = (dyn0_wr_off + pw[0x44B]) & 0x00FFFFFF
+    dyn0_lines = _dsp56_imm8(pw[0x44E])
+    dyn0_taps_per_line = pw[0x452] & 0x00FFFFFF
+
+    dyn1_wr_off = pw[0x458] & 0x00FFFFFF
+    dyn1_rd_off = (dyn1_wr_off + pw[0x45B]) & 0x00FFFFFF
+    dyn1_tbl_off = pw[0x45F] & 0x00FFFFFF
+    dyn1_count = _dsp56_imm8(pw[0x463])
+
+    ramp_tgt_off = pw[0x15B] & 0x00FFFFFF
+    ramp_cur_off = (ramp_tgt_off + pw[0x15E]) & 0x00FFFFFF
+    ramp_count = _dsp56_imm8(pw[0x167])
+    ramp_step_off = pw[0x081] & 0x00FFFFFF
+
+    xfade_mask_off = pw[0x087] & 0x00FFFFFF
+    xfade_phase_off = pw[0x083] & 0x00FFFFFF
+    xfade_step_off = pw[0x130] & 0x00FFFFFF
+    xfade_gain_off = pw[0x133] & 0x00FFFFFF
+    xfade_rd_off = pw[0x0AB] & 0x00FFFFFF
+    xfade_wr_off = pw[0x0D3] & 0x00FFFFFF
+    xfade_wr_inc_off = pw[0x0D5] & 0x00FFFFFF
+    xfade_tbl_off = pw[0x0DF] & 0x00FFFFFF
+    xfade_phase_mid = pw[0x0A3] & 0x00FFFFFF
+    xfade_phase_end = pw[0x0A7] & 0x00FFFFFF
+    xfade_fade_out_step = pw[0x12E] & 0x00FFFFFF
+    xfade_fade_in_step = pw[0x146] & 0x00FFFFFF
+    xfade_init_gain = _dsp56_imm8(pw[0x131]) << 16
+    xfade_bits = [_dsp56_bit5(pw[i]) for i in (0x0C3, 0x0C5, 0x0C7, 0x0C9, 0x0CB)]
+    xfade_er1_tmp_off = (st_er1_rd_off + pw[0x0F4] + pw[0x0F9]) & 0x00FFFFFF
+    xfade_stereo_tmp_off = (st_stereo_rd_off + _dsp56_imm6(pw[0x10D])) & 0x00FFFFFF
+
+    diff_fb_off = pw[0x1DD] & 0x00FFFFFF
+    er_gain_off = pw[0x1E6] & 0x00FFFFFF
+    er_to_fdn_gain_off = pw[0x220] & 0x00FFFFFF
+    late_scale_off = pw[0x226] & 0x00FFFFFF
+    stereo_lpf0_off = pw[0x23F] & 0x00FFFFFF
+    stereo_lpf1_off = pw[0x245] & 0x00FFFFFF
+    er_lpf_off = pw[0x24D] & 0x00FFFFFF
+    er_lpf_count = _dsp56_imm8(pw[0x251])
+    lpf_stride = _dsp56_imm8(pw[0x250])
+    fdn_mat_off = pw[0x25B] & 0x00FFFFFF
+    fdn_lpf_off = pw[0x27C] & 0x00FFFFFF
+    mix_gain_y0_off = pw[0x297] & 0x00FFFFFF
+    mix_gain_y1_off = pw[0x299] & 0x00FFFFFF
+    mix_gain_pair0_off = pw[0x294] & 0x00FFFFFF
+    mix_gain_pair1_off = pw[0x2B1] & 0x00FFFFFF
+
+    words = [
+        flags_xram_off,
+        ramp_trigger_bit,
+        input_lpf_off,
+        fdn_count,
+        scratch_base_off,
+        in_ptr_off,
+        out_ptr_off,
+        out_ch_off,
+        work_buf_off,
+        work_buf_count,
+        work_buf_stride,
+        line_tbl_off,
+        line_tbl_count,
+        elliptic_xram_off,
+        desc_stride,
+        desc_words,
+        wr_desc_off,
+        wr_desc_ctrl,
+        wr_desc_count,
+        rd_desc_off,
+        rd_desc_ctrl,
+        rd_desc_count,
+        wr_dsp_ptr_off,
+        rd_dsp_ptr_off,
+        len(wr_buf_runs),
+    ]
+    for off, cnt, step in wr_buf_runs:
+        words.extend((off, cnt, step))
+    words.extend(
+        (
+            rd_bind_shared_count,
+            rd_bind_pair_lines,
+            rd_bind_pair_taps,
+            rd_bind_tail_count,
+            st_er0_tbl_off,
+            st_er0_wr_off,
+            st_er0_rd_off,
+            st_er0_count,
+            st_er1_tbl_off,
+            st_er1_wr_off,
+            st_er1_rd_off,
+            st_er1_base_off,
+            st_er1_count,
+            st_diff_tbl_off,
+            st_diff_wr_off,
+            st_diff_rd_off,
+            st_diff_count,
+            st_stereo_wr_off,
+            st_stereo_rd_off,
+            st_stereo_delay_off,
+            st_stereo_count,
+            dyn0_tbl_off,
+            dyn0_wr_off,
+            dyn0_rd_off,
+            dyn0_lines,
+            dyn0_taps_per_line,
+            dyn1_tbl_off,
+            dyn1_wr_off,
+            dyn1_rd_off,
+            dyn1_count,
+            ramp_tgt_off,
+            ramp_cur_off,
+            ramp_count,
+            ramp_step_off,
+            xfade_mask_off,
+            xfade_phase_off,
+            xfade_step_off,
+            xfade_gain_off,
+            xfade_rd_off,
+            xfade_wr_off,
+            xfade_wr_inc_off,
+            xfade_tbl_off,
+            xfade_phase_mid,
+            xfade_phase_end,
+            xfade_fade_out_step,
+            xfade_fade_in_step,
+            xfade_init_gain,
+            *xfade_bits,
+            xfade_er1_tmp_off,
+            xfade_stereo_tmp_off,
+            diff_fb_off,
+            er_gain_off,
+            er_to_fdn_gain_off,
+            late_scale_off,
+            stereo_lpf0_off,
+            stereo_lpf1_off,
+            er_lpf_off,
+            er_lpf_count,
+            lpf_stride,
+            fdn_mat_off,
+            fdn_lpf_off,
+            mix_gain_y0_off,
+            mix_gain_y1_off,
+            mix_gain_pair0_off,
+            mix_gain_pair1_off,
+        )
+    )
+    return words
+
+
 def pack_stage(kind: int, fx: dict, xram_pool: list[int]) -> bytes:
     """Serialize one DspGpStage matching dsp_params.c."""
     xw = fx["xram_words"]
@@ -273,18 +511,19 @@ def pack_stage(kind: int, fx: dict, xram_pool: list[int]) -> bytes:
         xram_pool.extend(w & 0x00FFFFFF for w in xw)
         ramp_frames = pw[PRAM_IDX_REVERB_RAMP_FRAMES] & 0x00FFFFFF
         ramp_factor = pw[PRAM_IDX_REVERB_RAMP_FACTOR] & 0x00FFFFFF
-        out_shift = (pw[0x31E] >> 1) & 0x3F if len(pw) > 0x31E else 7
-        input_scale = ((pw[0x1A9] >> 8) & 0xFF) << 16 if len(pw) > 0x1A9 else 0x400000
-        elliptic_bypass = 1 if (len(pw) > 0x35E and pw[0x35E] == 0x00000C) else 0
+        out_shift = (pw[0x31E] >> 1) & 0x3F
+        input_scale = _dsp56_imm8(pw[0x1A9]) << 16
+        elliptic_bypass = 1 if pw[0x35E] == 0x00000C else 0
         ellip_idxs = (0x1F, 0x22, 0x25, 0x28, 0x2B, 0x33, 0x36, 0x39, 0x3C, 0x3F)
-        ellip_coeffs = [pw[idx] & 0x00FFFFFF if len(pw) > idx else 0 for idx in ellip_idxs]
+        ellip_coeffs = [pw[idx] & 0x00FFFFFF for idx in ellip_idxs]
+        layout_words = _extract_reverb_layout(pw)
         line_offsets = [0] * 16
         line_lengths = [0] * 16
         out += struct.pack("<I4II", in_addr, *out_addrs, 0)
         out += struct.pack("<16I", *line_offsets)
         out += struct.pack("<16I", *line_lengths)
         out += struct.pack(
-            "<7I10I5I",
+            f"<7I10I{len(layout_words)}I",
             pool_off,
             len(xw),
             ramp_frames,
@@ -293,11 +532,7 @@ def pack_stage(kind: int, fx: dict, xram_pool: list[int]) -> bytes:
             input_scale,
             elliptic_bypass,
             *ellip_coeffs,
-            4,
-            2,
-            0x6A,
-            0x6B,
-            4,
+            *layout_words,
         )
 
     elif kind == STAGE_XTALK:
@@ -327,7 +562,7 @@ def build_ndsp_blob(
     dolby_raw: bytes,
     cipher_seed: int,
 ) -> bytes | None:
-    """Verify hashes, extract all parameters, and serialize an NDSP v1 blob.
+    """Verify hashes, extract all parameters, and serialize an NDSP v2 blob.
 
     Returns None when any image hash is unrecognized (clean interpreter fallback).
     """

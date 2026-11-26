@@ -108,26 +108,129 @@ static void read_stage(ByteReader *r, DspGpStage *st)
         st->u.mix2to1.accumulate = br_u32(r);
         break;
 
-    case DSP_STAGE_FDN_REVERB:
-        st->u.fdn_reverb.in_addr          = br_u32(r);
-        br_u32_array(r, st->u.fdn_reverb.out_addrs, 4u);
-        st->u.fdn_reverb.num_lines        = br_u32(r);
-        br_u32_array(r, st->u.fdn_reverb.line_offsets, DSP_PARAMS_MAX_LINES);
-        br_u32_array(r, st->u.fdn_reverb.line_lengths, DSP_PARAMS_MAX_LINES);
-        st->u.fdn_reverb.xram_pool_off    = br_u32(r);
-        st->u.fdn_reverb.xram_word_count  = br_u32(r);
-        st->u.fdn_reverb.ramp_frames      = br_u32(r);
-        st->u.fdn_reverb.ramp_factor      = br_u32(r);
-        st->u.fdn_reverb.out_shift        = br_u32(r);
-        st->u.fdn_reverb.input_scale      = br_u32(r);
-        st->u.fdn_reverb.elliptic_bypass  = br_u32(r);
-        br_u32_array(r, st->u.fdn_reverb.elliptic_coeffs, 10u);
-        st->u.fdn_reverb.flags_xram_off   = br_u32(r);
-        st->u.fdn_reverb.ramp_trigger_bit = br_u32(r);
-        st->u.fdn_reverb.input_lpf_a1_off = br_u32(r);
-        st->u.fdn_reverb.input_lpf_b0_off = br_u32(r);
-        st->u.fdn_reverb.fdn_count        = br_u32(r);
+    case DSP_STAGE_FDN_REVERB: {
+        DspFdnReverbParams *rv = &st->u.fdn_reverb;
+        rv->in_addr          = br_u32(r);
+        br_u32_array(r, rv->out_addrs, 4u);
+        rv->num_lines        = br_u32(r);
+        br_u32_array(r, rv->line_offsets, DSP_PARAMS_MAX_LINES);
+        br_u32_array(r, rv->line_lengths, DSP_PARAMS_MAX_LINES);
+        rv->xram_pool_off    = br_u32(r);
+        rv->xram_word_count  = br_u32(r);
+        rv->ramp_frames      = br_u32(r);
+        rv->ramp_factor      = br_u32(r);
+        rv->out_shift        = br_u32(r);
+        rv->input_scale      = br_u32(r);
+        rv->elliptic_bypass  = br_u32(r);
+        br_u32_array(r, rv->elliptic_coeffs, 10u);
+        rv->flags_xram_off   = br_u32(r);
+        rv->ramp_trigger_bit = br_u32(r);
+        rv->input_lpf_off    = br_u32(r);
+        rv->fdn_count        = br_u32(r);
+
+        rv->scratch_base_off  = br_u32(r);
+        rv->in_ptr_off        = br_u32(r);
+        rv->out_ptr_off       = br_u32(r);
+        rv->out_ch_off        = br_u32(r);
+        rv->work_buf_off      = br_u32(r);
+        rv->work_buf_count    = br_u32(r);
+        rv->work_buf_stride   = br_u32(r);
+        rv->line_tbl_off      = br_u32(r);
+        rv->line_tbl_count    = br_u32(r);
+        rv->elliptic_xram_off = br_u32(r);
+
+        rv->desc_stride      = br_u32(r);
+        rv->desc_words       = br_u32(r);
+        rv->wr_desc_off      = br_u32(r);
+        rv->wr_desc_ctrl     = br_u32(r);
+        rv->wr_desc_count    = br_u32(r);
+        rv->rd_desc_off      = br_u32(r);
+        rv->rd_desc_ctrl     = br_u32(r);
+        rv->rd_desc_count    = br_u32(r);
+        rv->wr_dsp_ptr_off   = br_u32(r);
+        rv->rd_dsp_ptr_off   = br_u32(r);
+        rv->wr_buf_run_count = br_u32(r);
+        for (uint32_t j = 0u; j < DSP_PARAMS_REV_WR_RUNS; j++) {
+            rv->wr_buf_runs[j].xram_off = br_u32(r);
+            rv->wr_buf_runs[j].count    = br_u32(r);
+            rv->wr_buf_runs[j].step     = br_u32(r);
+        }
+        rv->rd_bind_shared_count = br_u32(r);
+        rv->rd_bind_pair_lines   = br_u32(r);
+        rv->rd_bind_pair_taps    = br_u32(r);
+        rv->rd_bind_tail_count   = br_u32(r);
+
+        rv->st_er0_tbl_off = br_u32(r);
+        rv->st_er0_wr_off  = br_u32(r);
+        rv->st_er0_rd_off  = br_u32(r);
+        rv->st_er0_count   = br_u32(r);
+
+        rv->st_er1_tbl_off  = br_u32(r);
+        rv->st_er1_wr_off   = br_u32(r);
+        rv->st_er1_rd_off   = br_u32(r);
+        rv->st_er1_base_off = br_u32(r);
+        rv->st_er1_count    = br_u32(r);
+
+        rv->st_diff_tbl_off = br_u32(r);
+        rv->st_diff_wr_off  = br_u32(r);
+        rv->st_diff_rd_off  = br_u32(r);
+        rv->st_diff_count   = br_u32(r);
+
+        rv->st_stereo_wr_off    = br_u32(r);
+        rv->st_stereo_rd_off    = br_u32(r);
+        rv->st_stereo_delay_off = br_u32(r);
+        rv->st_stereo_count     = br_u32(r);
+
+        rv->dyn0_tbl_off       = br_u32(r);
+        rv->dyn0_wr_off        = br_u32(r);
+        rv->dyn0_rd_off        = br_u32(r);
+        rv->dyn0_lines         = br_u32(r);
+        rv->dyn0_taps_per_line = br_u32(r);
+
+        rv->dyn1_tbl_off = br_u32(r);
+        rv->dyn1_wr_off  = br_u32(r);
+        rv->dyn1_rd_off  = br_u32(r);
+        rv->dyn1_count   = br_u32(r);
+
+        rv->ramp_tgt_off  = br_u32(r);
+        rv->ramp_cur_off  = br_u32(r);
+        rv->ramp_count    = br_u32(r);
+        rv->ramp_step_off = br_u32(r);
+
+        rv->xfade_mask_off       = br_u32(r);
+        rv->xfade_phase_off      = br_u32(r);
+        rv->xfade_step_off       = br_u32(r);
+        rv->xfade_gain_off       = br_u32(r);
+        rv->xfade_rd_off         = br_u32(r);
+        rv->xfade_wr_off         = br_u32(r);
+        rv->xfade_wr_inc_off     = br_u32(r);
+        rv->xfade_tbl_off        = br_u32(r);
+        rv->xfade_phase_mid      = br_u32(r);
+        rv->xfade_phase_end      = br_u32(r);
+        rv->xfade_fade_out_step  = br_u32(r);
+        rv->xfade_fade_in_step   = br_u32(r);
+        rv->xfade_init_gain      = br_u32(r);
+        br_u32_array(r, rv->xfade_bits, DSP_PARAMS_REV_XF_BITS);
+        rv->xfade_er1_tmp_off    = br_u32(r);
+        rv->xfade_stereo_tmp_off = br_u32(r);
+
+        rv->diff_fb_off        = br_u32(r);
+        rv->er_gain_off        = br_u32(r);
+        rv->er_to_fdn_gain_off = br_u32(r);
+        rv->late_scale_off     = br_u32(r);
+        rv->stereo_lpf0_off    = br_u32(r);
+        rv->stereo_lpf1_off    = br_u32(r);
+        rv->er_lpf_off         = br_u32(r);
+        rv->er_lpf_count       = br_u32(r);
+        rv->lpf_stride         = br_u32(r);
+        rv->fdn_mat_off        = br_u32(r);
+        rv->fdn_lpf_off        = br_u32(r);
+        rv->mix_gain_y0_off    = br_u32(r);
+        rv->mix_gain_y1_off    = br_u32(r);
+        rv->mix_gain_pair0_off = br_u32(r);
+        rv->mix_gain_pair1_off = br_u32(r);
         break;
+    }
 
     case DSP_STAGE_XTALK:
         st->u.xtalk.num_pairs      = br_u32(r);
@@ -225,6 +328,14 @@ bool dsp_params_validate(const DspParamSet *ps)
                 return false;
             }
             if (st->u.fdn_reverb.xram_pool_off + st->u.fdn_reverb.xram_word_count > ps->xram_pool_count) {
+                return false;
+            }
+            if (st->u.fdn_reverb.work_buf_count == 0u ||
+                st->u.fdn_reverb.work_buf_count > DSP_PARAMS_REV_MAX_WBUF) {
+                return false;
+            }
+            if (st->u.fdn_reverb.wr_buf_run_count > DSP_PARAMS_REV_WR_RUNS ||
+                st->u.fdn_reverb.desc_stride == 0u) {
                 return false;
             }
             break;

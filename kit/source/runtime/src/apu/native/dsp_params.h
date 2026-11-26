@@ -15,7 +15,7 @@
 #include <stdbool.h>
 
 #define DSP_PARAMS_MAGIC        0x5053444Eu /* "NDSP" little-endian */
-#define DSP_PARAMS_VERSION      1u
+#define DSP_PARAMS_VERSION      2u
 #define DSP_PARAMS_MAX_STAGES   24u
 #define DSP_PARAMS_MAX_OUTS     8u
 #define DSP_PARAMS_MAX_LINES    16u
@@ -23,6 +23,9 @@
 #define DSP_PARAMS_EP_CHANS     5u
 #define DSP_PARAMS_EP_CFG_WORDS 24u
 #define DSP_PARAMS_RING_CHANS   6u
+#define DSP_PARAMS_REV_WR_RUNS  4u
+#define DSP_PARAMS_REV_XF_BITS  5u
+#define DSP_PARAMS_REV_MAX_WBUF 32u
 
 typedef enum DspStageKind {
     DSP_STAGE_NONE        = 0,
@@ -98,6 +101,12 @@ typedef struct DspDecimatorParams {
     uint32_t ring_bytes;
 } DspDecimatorParams;
 
+typedef struct DspReverbWrBufRun {
+    uint32_t xram_off;
+    uint32_t count;
+    uint32_t step;
+} DspReverbWrBufRun;
+
 typedef struct DspFdnReverbParams {
     uint32_t in_addr;
     uint32_t out_addrs[4];
@@ -114,9 +123,111 @@ typedef struct DspFdnReverbParams {
     uint32_t elliptic_coeffs[10];
     uint32_t flags_xram_off;
     uint32_t ramp_trigger_bit;
-    uint32_t input_lpf_a1_off;
-    uint32_t input_lpf_b0_off;
+    uint32_t input_lpf_off;
     uint32_t fdn_count;
+
+    /* XRAM layout offsets (relative to stage xram_base) & init geometry */
+    uint32_t scratch_base_off;
+    uint32_t in_ptr_off;
+    uint32_t out_ptr_off;
+    uint32_t out_ch_off;
+    uint32_t work_buf_off;
+    uint32_t work_buf_count;
+    uint32_t work_buf_stride;
+    uint32_t line_tbl_off;
+    uint32_t line_tbl_count;
+    uint32_t elliptic_xram_off;
+
+    /* DMA descriptor chain layout & init runs */
+    uint32_t desc_stride;
+    uint32_t desc_words;
+    uint32_t wr_desc_off;
+    uint32_t wr_desc_ctrl;
+    uint32_t wr_desc_count;
+    uint32_t rd_desc_off;
+    uint32_t rd_desc_ctrl;
+    uint32_t rd_desc_count;
+    uint32_t wr_dsp_ptr_off;
+    uint32_t rd_dsp_ptr_off;
+    uint32_t wr_buf_run_count;
+    DspReverbWrBufRun wr_buf_runs[DSP_PARAMS_REV_WR_RUNS];
+    uint32_t rd_bind_shared_count;
+    uint32_t rd_bind_pair_lines;
+    uint32_t rd_bind_pair_taps;
+    uint32_t rd_bind_tail_count;
+
+    /* Static & dynamic tap binding layout */
+    uint32_t st_er0_tbl_off;
+    uint32_t st_er0_wr_off;
+    uint32_t st_er0_rd_off;
+    uint32_t st_er0_count;
+
+    uint32_t st_er1_tbl_off;
+    uint32_t st_er1_wr_off;
+    uint32_t st_er1_rd_off;
+    uint32_t st_er1_base_off;
+    uint32_t st_er1_count;
+
+    uint32_t st_diff_tbl_off;
+    uint32_t st_diff_wr_off;
+    uint32_t st_diff_rd_off;
+    uint32_t st_diff_count;
+
+    uint32_t st_stereo_wr_off;
+    uint32_t st_stereo_rd_off;
+    uint32_t st_stereo_delay_off;
+    uint32_t st_stereo_count;
+
+    uint32_t dyn0_tbl_off;
+    uint32_t dyn0_wr_off;
+    uint32_t dyn0_rd_off;
+    uint32_t dyn0_lines;
+    uint32_t dyn0_taps_per_line;
+
+    uint32_t dyn1_tbl_off;
+    uint32_t dyn1_wr_off;
+    uint32_t dyn1_rd_off;
+    uint32_t dyn1_count;
+
+    /* Ramp smoother & tap crossfader layout */
+    uint32_t ramp_tgt_off;
+    uint32_t ramp_cur_off;
+    uint32_t ramp_count;
+    uint32_t ramp_step_off;
+
+    uint32_t xfade_mask_off;
+    uint32_t xfade_phase_off;
+    uint32_t xfade_step_off;
+    uint32_t xfade_gain_off;
+    uint32_t xfade_rd_off;
+    uint32_t xfade_wr_off;
+    uint32_t xfade_wr_inc_off;
+    uint32_t xfade_tbl_off;
+    uint32_t xfade_phase_mid;
+    uint32_t xfade_phase_end;
+    uint32_t xfade_fade_out_step;
+    uint32_t xfade_fade_in_step;
+    uint32_t xfade_init_gain;
+    uint32_t xfade_bits[DSP_PARAMS_REV_XF_BITS];
+    uint32_t xfade_er1_tmp_off;
+    uint32_t xfade_stereo_tmp_off;
+
+    /* Per-frame filter, gain & matrix layout offsets */
+    uint32_t diff_fb_off;
+    uint32_t er_gain_off;
+    uint32_t er_to_fdn_gain_off;
+    uint32_t late_scale_off;
+    uint32_t stereo_lpf0_off;
+    uint32_t stereo_lpf1_off;
+    uint32_t er_lpf_off;
+    uint32_t er_lpf_count;
+    uint32_t lpf_stride;
+    uint32_t fdn_mat_off;
+    uint32_t fdn_lpf_off;
+    uint32_t mix_gain_y0_off;
+    uint32_t mix_gain_y1_off;
+    uint32_t mix_gain_pair0_off;
+    uint32_t mix_gain_pair1_off;
 } DspFdnReverbParams;
 
 typedef struct DspGpStage {

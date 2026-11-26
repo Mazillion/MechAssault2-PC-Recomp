@@ -173,17 +173,14 @@ void dsp_block_comb_delay(DspMemView *mem, const DspGpStage *st,
                                         dsp56_from_w24(dry));
 
         dsp_mem_write_y(mem, wr, dry);
-        wr = (wr + 1u) & 0xFFFFu;
-        if (wr > y_end) {
-            wr = y_base;
-        }
+        uint32_t next_wr = (wr + 1u) & 0xFFFFu;
+        wr = (next_wr > y_end) ? y_base : next_wr;
 
+        uint32_t dst_addr = out_addr + i;
         if (mix_out) {
-            uint32_t cur = dsp_mem_read_x(mem, out_addr + i);
-            out_acc = dsp56_add(out_acc, dsp56_from_w24(cur));
+            out_acc = dsp56_add(out_acc, dsp56_from_w24(dsp_mem_read_x(mem, dst_addr)));
         }
-        dsp_mem_write_x(mem, out_addr + i,
-                        dsp56_read24(out_acc, DSP56_SCALE_NONE));
+        dsp_mem_write_x(mem, dst_addr, dsp56_read24(out_acc, DSP56_SCALE_NONE));
     }
     dsp_mem_write_x(mem, base + 10u, wr);
 }

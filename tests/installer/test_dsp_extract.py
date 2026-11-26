@@ -47,6 +47,15 @@ class TestDspExtract(unittest.TestCase):
         self.assertEqual(len(iv1), 8)
         self.assertEqual(iv1, iv2)
 
+    def test_dsp56_instruction_decoders(self) -> None:
+        self.assertEqual(dsp_extract._dsp56_short_off(0x020594), 0)
+        self.assertEqual(dsp_extract._dsp56_short_off(0x021594), 4)
+        self.assertEqual(dsp_extract._dsp56_short_off(0x022DDE), 11)
+        self.assertEqual(dsp_extract._dsp56_short_off(0x0265DE), 25)
+        self.assertEqual(dsp_extract._dsp56_imm8(0x061F90), 31)
+        self.assertEqual(dsp_extract._dsp56_imm6(0x015080), 16)
+        self.assertEqual(dsp_extract._dsp56_bit5(0x0CC482), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
