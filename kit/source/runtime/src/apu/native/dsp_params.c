@@ -1,0 +1,317 @@
+/*
+ * Binary parameter file reader and validator for native DSP blocks.
+ *
+ * Portable C99, little-endian explicit decoding, no platform headers.
+ */
+
+#include "dsp_params.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct ByteReader {
+    const uint8_t *p;
+    size_t pos;
+    size_t len;
+    bool err;
+} ByteReader;
+
+static uint32_t br_u32(ByteReader *r)
+{
+    if (r->err || r->len - r->pos < 4u) {
+        r->err = true;
+        return 0u;
+    }
+    const uint8_t *b = r->p + r->pos;
+    r->pos += 4u;
+    return (uint32_t)b[0] |
+           ((uint32_t)b[1] << 8) |
+           ((uint32_t)b[2] << 16) |
+           ((uint32_t)b[3] << 24);
+}
+
+static uint64_t br_u64(ByteReader *r)
+{
+    uint64_t lo = br_u32(r);
+    uint64_t hi = br_u32(r);
+    return lo | (hi << 32);
+}
+
+static void br_bytes(ByteReader *r, uint8_t *dst, size_t n)
+{
+    if (r->err || r->len - r->pos < n) {
+        r->err = true;
+        return;
+    }
+    memcpy(dst, r->p + r->pos, n);
+    r->pos += n;
+}
+
+static void br_u32_array(ByteReader *r, uint32_t *dst, size_t count)
+{
+    for (size_t i = 0; i < count; i++) {
+        dst[i] = br_u32(r);
+    }
+}
+
+static void read_stage(ByteReader *r, DspGpStage *st)
+{
+    memset(st, 0, sizeof(*st));
+    st->kind         = br_u32(r);
+    st->xram_base    = br_u32(r);
+    st->yram_base    = br_u32(r);
+    st->scratch_base = br_u32(r);
+    st->scratch_size = br_u32(r);
+    st->flags_init   = br_u32(r);
+
+    switch (st->kind) {
+    case DSP_STAGE_SPLITTER:
+        st->u.splitter.in_addr   = br_u32(r);
+        st->u.splitter.num_outs  = br_u32(r);
+        st->u.splitter.overwrite = br_u32(r);
+        br_u32_array(r, st->u.splitter.out_addrs, DSP_PARAMS_MAX_OUTS);
+        br_u32_array(r, st->u.splitter.gains, DSP_PARAMS_MAX_OUTS);
+        break;
+
+    case DSP_STAGE_DUAL_BIQUAD:
+        st->u.dual_biquad.in_addr      = br_u32(r);
+        st->u.dual_biquad.out_addr     = br_u32(r);
+        st->u.dual_biquad.pre_shift    = br_u32(r);
+        st->u.dual_biquad.mid_gain     = br_u32(r);
+        br_u32_array(r, st->u.dual_biquad.bq1, 5u);
+        br_u32_array(r, st->u.dual_biquad.bq2, 5u);
+        st->u.dual_biquad.stage1_scale = br_u32(r);
+        st->u.dual_biquad.stage2_scale = br_u32(r);
+        st->u.dual_biquad.out_scale    = br_u32(r);
+        st->u.dual_biquad.accumulate   = br_u32(r);
+        break;
+
+    case DSP_STAGE_COMB_DELAY:
+        st->u.comb_delay.in_addr    = br_u32(r);
+        st->u.comb_delay.mod_addr   = br_u32(r);
+        st->u.comb_delay.out_addr   = br_u32(r);
+        st->u.comb_delay.delay_len  = br_u32(r);
+        st->u.comb_delay.depth      = br_u32(r);
+        st->u.comb_delay.wet_gain   = br_u32(r);
+        st->u.comb_delay.dry_gain   = br_u32(r);
+        st->u.comb_delay.fb_gain    = br_u32(r);
+        st->u.comb_delay.accumulate = br_u32(r);
+        break;
+
+    case DSP_STAGE_MIX2TO1:
+        st->u.mix2to1.in_a_addr  = br_u32(r);
+        st->u.mix2to1.in_b_addr  = br_u32(r);
+        st->u.mix2to1.out_addr   = br_u32(r);
+        st->u.mix2to1.gain_a     = br_u32(r);
+        st->u.mix2to1.gain_b     = br_u32(r);
+        st->u.mix2to1.accumulate = br_u32(r);
+        break;
+
+    case DSP_STAGE_FDN_REVERB:
+        st->u.fdn_reverb.in_addr          = br_u32(r);
+        br_u32_array(r, st->u.fdn_reverb.out_addrs, 4u);
+        st->u.fdn_reverb.num_lines        = br_u32(r);
+        br_u32_array(r, st->u.fdn_reverb.line_offsets, DSP_PARAMS_MAX_LINES);
+        br_u32_array(r, st->u.fdn_reverb.line_lengths, DSP_PARAMS_MAX_LINES);
+        st->u.fdn_reverb.xram_pool_off    = br_u32(r);
+        st->u.fdn_reverb.xram_word_count  = br_u32(r);
+        st->u.fdn_reverb.ramp_frames      = br_u32(r);
+        st->u.fdn_reverb.ramp_factor      = br_u32(r);
+        st->u.fdn_reverb.out_shift        = br_u32(r);
+        st->u.fdn_reverb.input_scale      = br_u32(r);
+        st->u.fdn_reverb.elliptic_bypass  = br_u32(r);
+        br_u32_array(r, st->u.fdn_reverb.elliptic_coeffs, 10u);
+        st->u.fdn_reverb.flags_xram_off   = br_u32(r);
+        st->u.fdn_reverb.ramp_trigger_bit = br_u32(r);
+        st->u.fdn_reverb.input_lpf_a1_off = br_u32(r);
+        st->u.fdn_reverb.input_lpf_b0_off = br_u32(r);
+        st->u.fdn_reverb.fdn_count        = br_u32(r);
+        break;
+
+    case DSP_STAGE_XTALK:
+        st->u.xtalk.num_pairs      = br_u32(r);
+        st->u.xtalk.delay_len      = br_u32(r);
+        st->u.xtalk.iir_a1         = br_u32(r);
+        st->u.xtalk.iir_b0         = br_u32(r);
+        br_u32_array(r, st->u.xtalk.in_addrs, 4u);
+        br_u32_array(r, st->u.xtalk.out_addrs, 4u);
+        st->u.xtalk.flags_xram_off = br_u32(r);
+        st->u.xtalk.enable_bit     = br_u32(r);
+        break;
+
+    case DSP_STAGE_DECIMATOR:
+        st->u.decimator.in_addr        = br_u32(r);
+        st->u.decimator.out_addr       = br_u32(r);
+        st->u.decimator.ratio          = br_u32(r);
+        st->u.decimator.gain_init      = br_u32(r);
+        st->u.decimator.gain_xram_off  = br_u32(r);
+        st->u.decimator.post_mul_count = br_u32(r);
+        st->u.decimator.ring_bytes     = br_u32(r);
+        break;
+
+    default:
+        r->err = true;
+        break;
+    }
+}
+
+static void read_ep(ByteReader *r, DspEpParams *ep)
+{
+    memset(ep, 0, sizeof(*ep));
+    ep->valid = br_u32(r);
+    br_u32_array(r, ep->stereo_l_coeffs, DSP_PARAMS_EP_CHANS);
+    br_u32_array(r, ep->stereo_r_coeffs, DSP_PARAMS_EP_CHANS);
+    br_u32_array(r, ep->mono_coeffs, DSP_PARAMS_EP_CHANS);
+    ep->config_xram_base         = br_u32(r);
+    ep->config_pl_idx            = br_u32(r);
+    ep->config_ac3_idx           = br_u32(r);
+    ep->config_mode_idx          = br_u32(r);
+    ep->config_prescale_idx      = br_u32(r);
+    ep->config_prescale_gain_idx = br_u32(r);
+    ep->peak_rms_pram_base       = br_u32(r);
+    ep->pingpong_pram_addr       = br_u32(r);
+    ep->ring_toc_pram_addr       = br_u32(r);
+    ep->out_xram_l               = br_u32(r);
+    ep->out_xram_r               = br_u32(r);
+    br_u32_array(r, ep->default_config, DSP_PARAMS_EP_CFG_WORDS);
+}
+
+bool dsp_params_validate(const DspParamSet *ps)
+{
+    if (!ps) {
+        return false;
+    }
+    if (ps->magic != DSP_PARAMS_MAGIC || ps->version != DSP_PARAMS_VERSION) {
+        return false;
+    }
+    if (ps->gp_num_stages > DSP_PARAMS_MAX_STAGES) {
+        return false;
+    }
+    if (ps->xram_pool_count > DSP_PARAMS_MAX_XRAM) {
+        return false;
+    }
+    for (uint32_t i = 0; i < ps->gp_num_stages; i++) {
+        const DspGpStage *st = &ps->stages[i];
+        switch (st->kind) {
+        case DSP_STAGE_SPLITTER:
+            if (st->u.splitter.num_outs > DSP_PARAMS_MAX_OUTS) {
+                return false;
+            }
+            break;
+        case DSP_STAGE_DUAL_BIQUAD:
+        case DSP_STAGE_MIX2TO1:
+            break;
+        case DSP_STAGE_COMB_DELAY:
+            if (st->u.comb_delay.delay_len == 0u || st->u.comb_delay.delay_len > 2048u) {
+                return false;
+            }
+            break;
+        case DSP_STAGE_XTALK:
+            if (st->u.xtalk.num_pairs == 0u || st->u.xtalk.num_pairs > 2u) {
+                return false;
+            }
+            if (st->u.xtalk.delay_len == 0u || st->u.xtalk.delay_len > 256u) {
+                return false;
+            }
+            break;
+        case DSP_STAGE_DECIMATOR:
+            if (st->u.decimator.ratio == 0u || st->u.decimator.ratio > 32u) {
+                return false;
+            }
+            break;
+        case DSP_STAGE_FDN_REVERB:
+            if (st->u.fdn_reverb.num_lines > DSP_PARAMS_MAX_LINES) {
+                return false;
+            }
+            if (st->u.fdn_reverb.xram_pool_off + st->u.fdn_reverb.xram_word_count > ps->xram_pool_count) {
+                return false;
+            }
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
+}
+
+bool dsp_params_load_buffer(DspParamSet *out, const uint8_t *buf, size_t len)
+{
+    if (!out || !buf || len < 96u) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    ByteReader r = { buf, 0u, len, false };
+
+    out->magic         = br_u32(&r);
+    out->version       = br_u32(&r);
+    out->gp_pram_fnv1a = br_u64(&r);
+    out->ep_pram_fnv1a = br_u64(&r);
+    br_bytes(&r, out->gp_sha256, 32u);
+    br_bytes(&r, out->ep_sha256, 32u);
+
+    if (r.err || out->magic != DSP_PARAMS_MAGIC || out->version != DSP_PARAMS_VERSION) {
+        return false;
+    }
+
+    out->gp_num_stages           = br_u32(&r);
+    out->gp_ring_base_addr       = br_u32(&r);
+    out->gp_ring_stride_bytes    = br_u32(&r);
+    br_u32_array(&r, out->gp_ring_mixbins, DSP_PARAMS_RING_CHANS);
+    out->gp_doorbell_xram        = br_u32(&r);
+    out->gp_doorbell_scratch_off = br_u32(&r);
+
+    if (r.err || out->gp_num_stages > DSP_PARAMS_MAX_STAGES) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < out->gp_num_stages; i++) {
+        read_stage(&r, &out->stages[i]);
+        if (r.err) {
+            return false;
+        }
+    }
+
+    read_ep(&r, &out->ep);
+    out->xram_pool_count = br_u32(&r);
+    if (r.err || out->xram_pool_count > DSP_PARAMS_MAX_XRAM) {
+        return false;
+    }
+    br_u32_array(&r, out->xram_pool, out->xram_pool_count);
+    if (r.err) {
+        return false;
+    }
+
+    return dsp_params_validate(out);
+}
+
+bool dsp_params_load_file(DspParamSet *out, const char *path)
+{
+    if (!out || !path || !*path) {
+        return false;
+    }
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return false;
+    }
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return false;
+    }
+    long sz = ftell(f);
+    if (sz <= 0 || sz > 1024 * 1024) {
+        fclose(f);
+        return false;
+    }
+    rewind(f);
+    uint8_t *buf = (uint8_t *)malloc((size_t)sz);
+    if (!buf) {
+        fclose(f);
+        return false;
+    }
+    size_t got = fread(buf, 1u, (size_t)sz, f);
+    fclose(f);
+    bool ok = (got == (size_t)sz) && dsp_params_load_buffer(out, buf, got);
+    free(buf);
+    return ok;
+}
