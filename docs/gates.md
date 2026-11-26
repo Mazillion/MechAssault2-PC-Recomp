@@ -69,6 +69,54 @@ Not implemented in this tool yet; the 1.x release pipeline (`docs/releasing.md`)
 what it will run (fresh install, update from the previous release, fault injection, low memory, window flows, the
 full game matrix and soak, the binary privacy scan, the kept install) and exits with code 2.
 
+### compare
+
+A whole-game A/B comparison: does configuration B play like configuration A, or better? Every feature switch 2.0
+turns on goes through it before it becomes a default. A configuration is an installed game folder, `RECOMP_*`
+switches and a label; A and B may be the same install with different switches.
+
+```
+py -3.13 tools/gate.py compare --a <game dir> [--a-env RECOMP_X=0 ...] --a-label off ^
+                               --b <game dir> [--b-env RECOMP_X=1 ...] --b-label on ^
+                               --bot-map <file.ma2map> --mission-map <file.ma2map> --locks <slot folder>
+```
+
+| Option | Default | Meaning |
+|:--|:--|:--|
+| `--scenarios` | `menus,campaign,bots,bots4` | `menus`: the title screen, then the main menu with the cursor moving; `campaign`: a campaign mission copy (`--mission-map`), `--quick-test`, the player walking and turning; `bots`: Team Destruction 4 against 4 with the human (`--bot-map`), `--quick-test`; `bots4`: `bots` with the game held to 4 logical CPUs (`RECOMP_AFFINITY=55`), the weak 4-core PC |
+| `--runs N` | 3 | launches per side and scenario, alternated A B A B ...; one warm-up launch of A first (shader and navigation caches; not counted; `--no-warmup` skips it) |
+| `--seconds S` | 150 | measured seconds per launch, from `--settle` (10) seconds after the start marker |
+| `--frame-limit` | 144 | the frame limit both sides run at |
+| `--locks DIR` | `%MA2_GAME_LOCKS%` | the machine-wide game slot folder (`game.lock.0`, `game.lock.1`): the same folder every game launcher on the PC uses. The tool waits for a free slot and never takes or stops another tool's game |
+| `--saves-seed DIR` | none | a save folder copied once into `<out>/saves` |
+| `--out DIR` | `%MA2_GATE_OUT%\compare`, else `%SystemDrive%\MA2Gate\compare` | results, per-launch logs and bot recordings |
+| `--low` | off | the game at below-normal priority (more noise in the numbers on a busy PC) |
+| `--max-busy`, `--retries` | 0.7, 2 | a launch during which the whole PC was busier than this share is run again (other work on a PC in use); the busy launch is kept in the JSON under `discarded` |
+| `--rejudge JSON` | | recompute the verdicts and the `.md` of an earlier result file |
+
+Every launch goes through `tools/game_run.py`, the developer launcher's hidden launch (`RECOMP_FB_HIDDEN`, live command
+file, silent audio device, own settings file, saves and scenario folder) with the game slots, plus `LOCALAPPDATA` and
+`TEMP` redirected to `<out>/user`: logs, bot recordings and the shader and navigation caches never touch the player's
+own folders. Both sides run with `RECOMP_PERF=1` and `RECOMP_AUDIO_STATS=1`.
+
+Measured per launch, from the game's own log over the window: frame time median and p99 (`[PERF-PACING]`, 5-second
+windows, frame-weighted), worst frame and frames over 33.3 ms, fps, XAudio2 underruns and stalls (`[XA2]`), GP/EP DSP
+time (`[APU-TIME]`), `[HEALTH]` underrun/resync lines, `[CRASH]`/`[HANG]` lines, an exit before the close (crash) or
+no exit after it (hang), how busy the PC was, and for bot matches the `.botrec` statistics through `tools/botrec.py`
+(mean bot speed, share of time moving, events per minute).
+
+Verdict per scenario, on the medians over the launches:
+
+| Verdict | When |
+|:--|:--|
+| `FAIL` | B crashed, hung or did not start; B has more underruns or health warnings than A; B's median or p99 frame time is more than 3% worse than A's and outside A's own launch-to-launch range; a bot statistic is outside its band (A's range widened by 20% of A's median) |
+| `NOISY` | B's frame time is more than 3% worse but inside the range A itself showed: run more launches |
+| `BETTER` | no failure, and B clearly better: median or p99 frame time at least 3% better and below A's range, or fewer underruns |
+| `PASS` | otherwise: B is no worse than A |
+
+It writes `<out>/compare-<A>-vs-<B>-<time>.json` (every launch's numbers) and a short `.md` table. Exit code 0 when no
+scenario fails. It is not part of `quick` or `task`: a full run is about 7 launches of 4 minutes per scenario.
+
 ## Results
 
 Every run writes `<out>/gate-<profile>-<commit>.json` (`-dirty` is added to the commit when there are uncommitted

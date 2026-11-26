@@ -209,5 +209,64 @@ class Profiles(unittest.TestCase):
                 self.assertTrue(callable(getattr(gate, g['fn'])))
 
 
+class CompareTests(unittest.TestCase):
+    """tools/compare.py (whole-game A/B) and tools/game_run.py (hidden launcher): log parsing, verdicts, game slots."""
+    LOG = ('[XA2] submitted=10 queued=3 underruns=1 backpressure=0 engine-glitches=0 error=00000000 total=10 dropped=0 stalls=0 reopens=0\n'
+           '[PERF] 143.90 fps; GPU draws 1.0 ms/frame (5 batches); vertex 0.1 ms/frame; parallel raster 0.0 ms/frame (0 jobs)\n'
+           '[PERF-PACING] 700 frames; median 6.900 ms; p95 7.200 ms; p99 8.000 ms; max 20.000 ms; over 16.7 ms 1; over 33.3 ms 0\n'
+           '[PERF-PACING] 300 frames; median 7.000 ms; p95 7.500 ms; p99 9.000 ms; max 40.000 ms; over 16.7 ms 2; over 33.3 ms 1\n'
+           '[APU-TIME] 5.0 s: 7500 frames (100% of real time); VP 150 ms (10.0 voices/frame, max 20), GP 1500 ms, EP 100 ms; DSP on its own thread; resyncs=0\n'
+           '[XA2] submitted=99 queued=3 underruns=3 backpressure=0 engine-glitches=0 error=00000000 total=99 dropped=0 stalls=1 reopens=0\n')
+
+    @classmethod
+    def setUpClass(cls):
+        import compare, game_run
+        cls.c, cls.g = compare, game_run
+
+    def test_parse(self):
+        m, xa = self.c.parse_window(self.LOG)
+        self.assertEqual(m['frames'], 1000)
+        self.assertAlmostEqual(m['median_ms'], 6.93)
+        self.assertAlmostEqual(m['p99_ms'], 8.3)
+        self.assertEqual((m['worst_ms'], m['over_33ms'], m['fps']), (40.0, 1, 143.9))
+        self.assertEqual((m['gp_ms_per_s'], m['ep_ms_per_s']), (300.0, 20.0))
+        self.assertEqual(self.c.xa_delta([], xa)['underruns'], 2)
+        self.assertEqual(self.c.xa_delta(xa[:1], xa[1:])['stalls'], 1)
+
+    def test_verdicts(self):
+        A = [{'median_ms': 7.0, 'p99_ms': 9.0, 'underruns': 1}, {'median_ms': 7.1, 'p99_ms': 9.5, 'underruns': 0}]
+        same = [{'median_ms': 7.05, 'p99_ms': 9.2, 'underruns': 0}, {'median_ms': 7.0, 'p99_ms': 9.1, 'underruns': 1}]
+        self.assertEqual(self.c.verdict(A, same)[0], 'PASS')
+        slow = [{'median_ms': 8.0, 'p99_ms': 12.0, 'underruns': 0}] * 2
+        self.assertEqual(self.c.verdict(A, slow)[0], 'FAIL')
+        fast = [{'median_ms': 6.0, 'p99_ms': 8.0, 'underruns': 0}] * 2
+        self.assertEqual(self.c.verdict(A, fast)[0], 'BETTER')
+        more = [{'median_ms': 7.0, 'p99_ms': 9.0, 'underruns': 5}] * 2
+        self.assertEqual(self.c.verdict(A, more)[0], 'FAIL')
+        crash = [dict(same[0], crash=True), same[1]]
+        self.assertEqual(self.c.verdict(A, crash)[0], 'FAIL')
+        wide = [{'median_ms': 7.0, 'p99_ms': 9.0}, {'median_ms': 7.0, 'p99_ms': 12.0}]
+        self.assertEqual(self.c.verdict(wide, [{'median_ms': 7.0, 'p99_ms': 11.0}] * 2)[0], 'NOISY')
+        bots_a = [dict(A[0], bots={'bot_speed': 5.0}), dict(A[1], bots={'bot_speed': 5.5})]
+        self.assertEqual(self.c.verdict(bots_a, [dict(a, bots={'bot_speed': 5.2}) for a in A])[0], 'PASS')
+        self.assertEqual(self.c.verdict(bots_a, [dict(a, bots={'bot_speed': 2.0}) for a in A])[0], 'FAIL')
+
+    def test_slots(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            a = self.g.take_slot(d, os.getpid(), wait=5)
+            b = self.g.take_slot(d, os.getpid(), wait=5)
+            self.assertNotEqual(a, b)
+            with self.assertRaises(RuntimeError):      # both slots held by a live process: wait, never take
+                self.g.take_slot(d, os.getpid(), wait=3)
+            a.write_text('999999')                       # holder gone: the slot is reclaimed
+            self.assertEqual(self.g.take_slot(d, os.getpid(), wait=10), a)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_keys(self):
+        self.assertEqual([self.g.vk(k) for k in ('w', 'Enter', 'down', 'F5', '113')], [87, 13, 40, 116, 113])
+
+
 if __name__ == '__main__':
     unittest.main()

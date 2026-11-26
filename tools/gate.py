@@ -9,6 +9,7 @@ Profiles (docs/gates.md has the details):
   task    quick + a release build (editor rebuilt only when editor/ changed) + a comparison of the packed files
           against the installer built from the merge base of --base (built once per commit, then cached).
   rc      not implemented here yet: prints what it will run and exits with code 2.
+  compare whole-game A/B comparison of two game configurations (tools/compare.py; `gate.py compare --help`).
 
 --base   default: main on release/* branches, else v2.
 --out    default: %MA2_GATE_OUT%, else %SystemDrive%\\MA2Gate. Holds the cache, the logs and the result files.
@@ -63,7 +64,7 @@ GATES = [
                 'kit/defaults/Docs/**', '.github/**']},
     {'name': 'py-gate', 'profiles': ['quick'],
      'cmd': ['{py}', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_gate.py'],
-     'inputs': ['tests/test_gate.py']},
+     'inputs': ['tests/test_gate.py', 'tools/compare.py', 'tools/game_run.py', 'tools/botrec.py']},
     {'name': 'game-c', 'profiles': ['quick'], 'cmd': ['{py}', 'tests/game/run_tests.py', '--out', '{out}/work/game-tests'],
      'inputs': ['tests/game/**', 'kit/source/game/src/**', 'kit/source/runtime/src/**']},
     {'name': 'switch-registry', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/switch_registry.py', 'check'],
@@ -466,6 +467,11 @@ def write_results(out, res):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] == 'compare':      # whole-game A/B comparison of two configurations (tools/compare.py)
+        sys.path.insert(0, str(REPO / 'tools'))
+        import compare
+        return compare.main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('profile', choices=['quick', 'task', 'rc'])
     ap.add_argument('--base')
