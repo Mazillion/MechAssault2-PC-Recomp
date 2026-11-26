@@ -3,6 +3,7 @@
  * Upstream provenance and licenses are in dsp/UPSTREAM.json and dsp/COPYING.
  */
 #include "apu_state.h"
+#include "apu_frame_capture.h"
 #include "fpconv.h"
 #include "native/dsp_native.h"
 #include "../kernel/nv2a_gpu_memory.h"
@@ -98,6 +99,12 @@ static int headroom_state=-1;
 static const void *headroom_ep_core;
 static uint32_t headroom_reads[512];
 static unsigned headroom_read_count;
+static int fc_active;
+static uint32_t fc_ep_in_q23[6][256];
+static uint32_t fc_ep_out_q23[256][2];
+static float fc_ep_out_post_f32[256][2];
+static int fc_ep_24bit_exact;
+static int fc_ep_in_seen;
 static bool dsp_headroom(void)
 {
     if(headroom_state<0) {
@@ -168,12 +175,21 @@ static void headroom_ep_block(const uint8_t *ptr,int16_t out[256][2])
     if(exact) {
         unsigned first=headroom_read_count-512;
         for(unsigned k=0;k<512;k++) {
-            int32_t v=(int32_t)(headroom_reads[(first+k)%512]<<8)>>8;
+            uint32_t raw=headroom_reads[(first+k)%512]&0x00FFFFFFu;
+            int32_t v=(int32_t)(raw<<8)>>8;
             in[k/2][k%2]=v/8388608.0f/DSP_HEADROOM_GAIN;
+            if(fc_active)fc_ep_out_q23[k/2][k%2]=raw;
         }
     } else {
         if(mismatches++<4)fprintf(stderr,"[APU-HEADROOM] EP output block used 16-bit data (24-bit words unavailable or mismatched)\n");
-        for(unsigned k=0;k<512;k++)in[k/2][k%2]=(int16_t)words[k]/32768.0f/DSP_HEADROOM_GAIN;
+        for(unsigned k=0;k<512;k++) {
+            in[k/2][k%2]=(int16_t)words[k]/32768.0f/DSP_HEADROOM_GAIN;
+            if(fc_active)fc_ep_out_q23[k/2][k%2]=((uint32_t)words[k]<<8)&0x00FFFFFFu;
+        }
+    }
+    if(fc_active) {
+        fc_ep_24bit_exact=exact?1:0;
+        memcpy(fc_ep_out_post_f32,in,sizeof(in));
     }
     headroom_read_count=0;
     headroom_output(in,out);
@@ -193,8 +209,29 @@ static void fifo_rw(void *opaque,uint8_t *ptr,unsigned index,size_t length,bool 
      * guest FIFO as well, so CPU/DMA readers see the actual encoded data. */
     if(!dsp->is_gp && write && index==0 && length==sizeof(d->monitor.frame_buf) &&
        (d->monitor.point==MCPX_APU_DEBUG_MON_EP || d->monitor.point==MCPX_APU_DEBUG_MON_GP_OR_EP)) {
-        if(dsp_headroom())headroom_ep_block(ptr,d->monitor.frame_buf);
-        else memcpy(d->monitor.frame_buf,ptr,length);
+        if(dsp_headroom()) {
+            headroom_ep_block(ptr,d->monitor.frame_buf);
+        } else {
+            if(fc_active) {
+                const uint16_t *words=(const uint16_t *)ptr;
+                bool exact=headroom_read_count>=512;
+                if(exact) {
+                    unsigned first=headroom_read_count-512;
+                    for(unsigned k=0;k<512 && exact;k++)
+                        exact=(uint16_t)(headroom_reads[(first+k)%512]>>8)==words[k];
+                }
+                fc_ep_24bit_exact=exact?1:0;
+                for(unsigned k=0;k<512;k++) {
+                    uint32_t raw=exact?(headroom_reads[(headroom_read_count-512+k)%512]&0x00FFFFFFu)
+                                      :(((uint32_t)words[k]<<8)&0x00FFFFFFu);
+                    int32_t v=(int32_t)(raw<<8)>>8;
+                    fc_ep_out_q23[k/2][k%2]=raw;
+                    fc_ep_out_post_f32[k/2][k%2]=v/8388608.0f;
+                }
+                headroom_read_count=0;
+            }
+            memcpy(d->monitor.frame_buf,ptr,length);
+        }
     }
     if(end<=base){static unsigned shown;if(shown++<4)fprintf(stderr,"[APU-DSP] %s FIFO %u base=%X end=%X current=%X bytes=%zu\n",dsp->is_gp?"GP":"EP",index,base,end,current,length);transfer_error(dsp);if(!write)memset(ptr,0,length);return;}
     if(current<base)current=base;
@@ -223,7 +260,13 @@ static uint32_t mem_read(void *opaque,int space,uint32_t address)
     return value;
 }
 static void mem_write(void *opaque,int space,uint32_t address,uint32_t value)
-{ dsp56k_write_memory(opaque,space,address,value); }
+{
+    if(fc_active && opaque==headroom_ep_core && space==DSP_SPACE_X && address<0x600u) {
+        fc_ep_in_q23[address>>8][address&0xFFu]=value&0x00FFFFFFu;
+        fc_ep_in_seen=1;
+    }
+    dsp56k_write_memory(opaque,space,address,value);
+}
 
 static uint32_t peripheral_read(dsp_core_t *core,uint32_t address)
 {
@@ -523,6 +566,248 @@ static void capture_pipeline(MCPXAPUState *d,float mixbins[NUM_MIXBINS][NUM_SAMP
         uint32_t state[2]={d->regs[NV_PAPU_SECTL],d->regs[NV_PAPU_FECTL]};
         fwrite(&frame,1,sizeof(frame),state_file);fwrite(state,1,sizeof(state),state_file);
     }
+}
+
+/* Optional per-frame binary capture (APUC v1, off by default).
+ * RECOMP_APU_FRAME_CAPTURE=<path> records initial GP/EP memory snapshots,
+ * per-frame external memory deltas, GP inputs/outputs (32x32 float & Q1.23),
+ * and EP inputs/outputs/meters/post-headroom PCM every 8th frame.
+ * Window: RECOMP_APU_FRAME_CAPTURE_START (s, default 0),
+ *         RECOMP_APU_FRAME_CAPTURE_SECONDS (s, default 10, max 300). */
+static struct {
+    int enabled;
+    int finished;
+    uint64_t begin, end;
+    FILE *file;
+    bool have_shadow[2];
+    uint64_t last_pram_hash[2];
+    uint32_t shadow_x[2][DSP_XRAM_SIZE];
+    uint32_t shadow_y[2][DSP_YRAM_SIZE];
+    uint32_t shadow_p[2][DSP_PRAM_SIZE];
+    uint32_t gp_in_q23[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME];
+} g_fc = { -1 };
+
+static const uint32_t *fc_mem_ptr(const dsp_core_t *c, int space)
+{
+    if(space==DSP_SPACE_X) return c->mapped_xram ? c->mapped_xram : c->xram;
+    if(space==DSP_SPACE_Y) return c->mapped_yram ? c->mapped_yram : c->yram;
+    return c->mapped_pram ? c->mapped_pram : c->pram;
+}
+
+static void fc_emit_snapshot(MCPXAPUState *d, DSPState *dsp, uint32_t target, uint64_t frame)
+{
+    if(!dsp) return;
+    const dsp_core_t *c = &dsp->core;
+    const uint32_t *xp = fc_mem_ptr(c, DSP_SPACE_X);
+    const uint32_t *yp = fc_mem_ptr(c, DSP_SPACE_Y);
+    const uint32_t *pp = fc_mem_ptr(c, DSP_SPACE_P);
+    uint32_t xtmp[DSP_XRAM_SIZE], ytmp[DSP_YRAM_SIZE], ptmp[DSP_PRAM_SIZE];
+    for(unsigned i=0;i<DSP_XRAM_SIZE;i++) xtmp[i]=xp[i]&0x00FFFFFFu;
+    for(unsigned i=0;i<DSP_YRAM_SIZE;i++) ytmp[i]=yp[i]&0x00FFFFFFu;
+    for(unsigned i=0;i<DSP_PRAM_SIZE;i++) ptmp[i]=pp[i]&0x00FFFFFFu;
+
+    uint32_t table = qatomic_read(&d->regs[dsp->is_gp ? NV_PAPU_GPSADDR : NV_PAPU_EPSADDR]);
+    uint32_t limit = qatomic_read(&d->regs[dsp->is_gp ? NV_PAPU_GPSMAXSGE : NV_PAPU_EPSMAXSGE]);
+    uint32_t scratch_bytes = 0;
+    uint8_t *scratch_copy = NULL;
+    if(table && limit > 0) {
+        uint32_t pages = limit + 1;
+        if(pages > 128) pages = 128; /* cap at 512 KiB */
+        scratch_bytes = pages * 4096u;
+        scratch_copy = (uint8_t *)calloc(1, scratch_bytes);
+        if(scratch_copy) {
+            if(!scatter_rw(dsp, table, limit, scratch_copy, 0, scratch_bytes, false)) {
+                free(scratch_copy); scratch_copy = NULL; scratch_bytes = 0;
+            }
+        } else {
+            scratch_bytes = 0;
+        }
+    }
+
+    ApucSnapshotHeader sh;
+    memset(&sh, 0, sizeof(sh));
+    sh.target = target;
+    sh.xram_words = DSP_XRAM_SIZE;
+    sh.yram_words = DSP_YRAM_SIZE;
+    sh.pram_words = DSP_PRAM_SIZE;
+    sh.scratch_bytes = scratch_bytes;
+    sh.reg_count = DSP_REG_MAX;
+    sh.pc = c->pc;
+    sh.dma_regs[0] = dsp->dma.configuration;
+    sh.dma_regs[1] = dsp->dma.control;
+    sh.dma_regs[2] = dsp->dma.start_block;
+    sh.dma_regs[3] = dsp->dma.next_block;
+    sh.pram_hash = apuc_fnv1a64_words24(ptmp, DSP_PRAM_SIZE);
+
+    apuc_write_snapshot(g_fc.file, frame, &sh, xtmp, ytmp, ptmp, c->registers, scratch_copy);
+    if(scratch_copy) free(scratch_copy);
+
+    memcpy(g_fc.shadow_x[target], xtmp, sizeof(xtmp));
+    memcpy(g_fc.shadow_y[target], ytmp, sizeof(ytmp));
+    memcpy(g_fc.shadow_p[target], ptmp, sizeof(ptmp));
+    g_fc.last_pram_hash[target] = sh.pram_hash;
+    g_fc.have_shadow[target] = true;
+}
+
+static void fc_emit_deltas(DSPState *dsp, uint32_t target, uint64_t frame)
+{
+    if(!dsp || !g_fc.have_shadow[target]) return;
+    const dsp_core_t *c = &dsp->core;
+    static ApucMemDeltaEntry buf[DSP_XRAM_SIZE];
+    const uint32_t *spaces[3] = { fc_mem_ptr(c, DSP_SPACE_X), fc_mem_ptr(c, DSP_SPACE_Y), fc_mem_ptr(c, DSP_SPACE_P) };
+    uint32_t *shadows[3] = { g_fc.shadow_x[target], g_fc.shadow_y[target], g_fc.shadow_p[target] };
+    unsigned lens[3] = { DSP_XRAM_SIZE, DSP_YRAM_SIZE, DSP_PRAM_SIZE };
+    for(unsigned s=0;s<3;s++) {
+        uint32_t n = 0;
+        for(unsigned i=0;i<lens[s];i++) {
+            uint32_t w = spaces[s][i] & 0x00FFFFFFu;
+            if(w != shadows[s][i]) {
+                buf[n].offset = i;
+                buf[n].value = w;
+                n++;
+                shadows[s][i] = w;
+            }
+        }
+        if(n) apuc_write_mem_delta(g_fc.file, frame, target, s, buf, n);
+    }
+}
+
+static void fc_update_shadow(DSPState *dsp, uint32_t target)
+{
+    if(!dsp) return;
+    const dsp_core_t *c = &dsp->core;
+    const uint32_t *xp = fc_mem_ptr(c, DSP_SPACE_X);
+    const uint32_t *yp = fc_mem_ptr(c, DSP_SPACE_Y);
+    const uint32_t *pp = fc_mem_ptr(c, DSP_SPACE_P);
+    for(unsigned i=0;i<DSP_XRAM_SIZE;i++) g_fc.shadow_x[target][i] = xp[i] & 0x00FFFFFFu;
+    for(unsigned i=0;i<DSP_YRAM_SIZE;i++) g_fc.shadow_y[target][i] = yp[i] & 0x00FFFFFFu;
+    for(unsigned i=0;i<DSP_PRAM_SIZE;i++) g_fc.shadow_p[target][i] = pp[i] & 0x00FFFFFFu;
+}
+
+static bool frame_capture_before(MCPXAPUState *d, float feed[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME],
+                                 bool gp_run, bool ep_on, bool ep_run, bool bus_limited)
+{
+    if(g_fc.enabled < 0) {
+        const char *path = getenv("RECOMP_APU_FRAME_CAPTURE");
+        g_fc.enabled = (path && *path) ? 1 : 0;
+        if(g_fc.enabled) {
+            const char *start = getenv("RECOMP_APU_FRAME_CAPTURE_START");
+            const char *duration = getenv("RECOMP_APU_FRAME_CAPTURE_SECONDS");
+            unsigned seconds = duration ? (unsigned)atoi(duration) : 10u;
+            if(seconds < 1 || seconds > 300) seconds = 10u;
+            g_fc.begin = (uint64_t)(start ? strtoul(start, NULL, 10) : 0ul) * 1500ull;
+            g_fc.end = g_fc.begin + (uint64_t)seconds * 1500ull;
+        }
+    }
+    if(!g_fc.enabled || g_fc.finished) { fc_active = 0; return false; }
+    uint64_t frame = (uint64_t)d->ep_frame_div;
+    if(frame < g_fc.begin) { fc_active = 0; return false; }
+    if(frame >= g_fc.end) {
+        if(g_fc.file) { fclose(g_fc.file); g_fc.file = NULL; }
+        g_fc.finished = 1;
+        fc_active = 0;
+        return false;
+    }
+    if(!g_fc.file) {
+        const char *path = getenv("RECOMP_APU_FRAME_CAPTURE");
+        g_fc.file = fopen(path, "wb");
+        if(!g_fc.file) { g_fc.finished = 1; fc_active = 0; return false; }
+        ApucFileHeader hdr;
+        memset(&hdr, 0, sizeof(hdr));
+        hdr.magic = APUC_MAGIC;
+        hdr.version = APUC_VERSION;
+        hdr.header_size = (uint16_t)sizeof(hdr);
+        if(dsp_headroom()) hdr.flags |= APUC_FLAG_HEADROOM_ON;
+        if(bus_limited) hdr.flags |= APUC_FLAG_BUS_LIMITER_ON;
+        if(gp_run) hdr.flags |= APUC_FLAG_GP_ENABLED;
+        if(ep_on) hdr.flags |= APUC_FLAG_EP_ENABLED;
+        hdr.sample_rate = 48000;
+        hdr.samples_per_frame = NUM_SAMPLES_PER_FRAME;
+        hdr.num_mixbins = NUM_MIXBINS;
+        hdr.ep_frame_div = 8;
+        hdr.headroom_gain_f32 = apuc_f32_bits(dsp_headroom() ? DSP_HEADROOM_GAIN : 1.0f);
+        if(d->gp.dsp) hdr.gp_pram_hash = apuc_fnv1a64_words24(fc_mem_ptr(&d->gp.dsp->core, DSP_SPACE_P), DSP_PRAM_SIZE);
+        if(d->ep.dsp) hdr.ep_pram_hash = apuc_fnv1a64_words24(fc_mem_ptr(&d->ep.dsp->core, DSP_SPACE_P), DSP_PRAM_SIZE);
+        hdr.start_frame = frame;
+        apuc_write_file_header(g_fc.file, &hdr);
+        fprintf(stderr, "[APU-FRAME-CAPTURE] frames=%llu..%llu path=%s\n",
+                (unsigned long long)g_fc.begin, (unsigned long long)g_fc.end, path);
+    }
+
+    fc_active = 1;
+    if(gp_run && d->gp.dsp) {
+        uint64_t h = apuc_fnv1a64_words24(fc_mem_ptr(&d->gp.dsp->core, DSP_SPACE_P), DSP_PRAM_SIZE);
+        if(!g_fc.have_shadow[APUC_TARGET_GP] || h != g_fc.last_pram_hash[APUC_TARGET_GP])
+            fc_emit_snapshot(d, d->gp.dsp, APUC_TARGET_GP, frame);
+        else
+            fc_emit_deltas(d->gp.dsp, APUC_TARGET_GP, frame);
+        float scale = dsp_headroom() ? DSP_HEADROOM_GAIN : 1.0f;
+        for(unsigned b=0;b<NUM_MIXBINS;b++)
+            for(unsigned i=0;i<NUM_SAMPLES_PER_FRAME;i++)
+                g_fc.gp_in_q23[b][i] = float_to_24b(feed[b][i] * scale);
+    }
+    if(ep_run && d->ep.dsp) {
+        uint64_t h = apuc_fnv1a64_words24(fc_mem_ptr(&d->ep.dsp->core, DSP_SPACE_P), DSP_PRAM_SIZE);
+        if(!g_fc.have_shadow[APUC_TARGET_EP] || h != g_fc.last_pram_hash[APUC_TARGET_EP])
+            fc_emit_snapshot(d, d->ep.dsp, APUC_TARGET_EP, frame);
+        else
+            fc_emit_deltas(d->ep.dsp, APUC_TARGET_EP, frame);
+        memset(fc_ep_in_q23, 0, sizeof(fc_ep_in_q23));
+        memset(fc_ep_out_q23, 0, sizeof(fc_ep_out_q23));
+        memset(fc_ep_out_post_f32, 0, sizeof(fc_ep_out_post_f32));
+        fc_ep_24bit_exact = 0;
+        fc_ep_in_seen = 0;
+    }
+    return true;
+}
+
+static void frame_capture_after(MCPXAPUState *d, float feed[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME],
+                                bool gp_run, bool ep_run, bool bus_limited)
+{
+    static const unsigned ring_bins[6] = { 0, 2, 1, 4, 5, 3 };
+    uint64_t frame = (uint64_t)d->ep_frame_div;
+    if(!g_fc.file) return;
+    if(gp_run && d->gp.dsp) {
+        ApucGpFrame gp;
+        memset(&gp, 0, sizeof(gp));
+        gp.gp_cycles = d->gp.dsp->core.cycle_count;
+        gp.flags = APUC_GP_FLAG_HAS_Q23_IN | APUC_GP_FLAG_HAS_ALL_BINS;
+        if(dsp_headroom()) gp.flags |= APUC_GP_FLAG_HEADROOM_ON;
+        if(bus_limited) gp.flags |= APUC_GP_FLAG_BUS_LIMITER_ON;
+        gp.sectl = d->regs[NV_PAPU_SECTL];
+        gp.fectl = d->regs[NV_PAPU_FECTL];
+        gp.pram_hash = apuc_fnv1a64_words24(fc_mem_ptr(&d->gp.dsp->core, DSP_SPACE_P), DSP_PRAM_SIZE);
+        memcpy(gp.mixbins_in_f32, feed, sizeof(gp.mixbins_in_f32));
+        memcpy(gp.mixbins_in_q23, g_fc.gp_in_q23, sizeof(gp.mixbins_in_q23));
+        for(unsigned b=0;b<NUM_MIXBINS;b++)
+            for(unsigned i=0;i<NUM_SAMPLES_PER_FRAME;i++)
+                gp.mixbins_out_q23[b][i] = dsp56k_read_memory(&d->gp.dsp->core, DSP_SPACE_X,
+                    DSP_MIXBUFFER_BASE + b * NUM_SAMPLES_PER_FRAME + i) & 0x00FFFFFFu;
+        for(unsigned ch=0;ch<6;ch++)
+            memcpy(gp.gp_ring_out_q23[ch], gp.mixbins_out_q23[ring_bins[ch]], sizeof(gp.gp_ring_out_q23[0]));
+        apuc_write_record(g_fc.file, APUC_REC_GP_FRAME, frame, &gp, (uint32_t)sizeof(gp));
+        fc_update_shadow(d->gp.dsp, APUC_TARGET_GP);
+    }
+    if(ep_run && d->ep.dsp) {
+        ApucEpFrame ep;
+        memset(&ep, 0, sizeof(ep));
+        ep.ep_cycles = d->ep.dsp->core.cycle_count;
+        if(dsp_headroom()) ep.flags |= APUC_EP_FLAG_HEADROOM_ON;
+        if(fc_ep_24bit_exact) ep.flags |= APUC_EP_FLAG_24BIT_EXACT;
+        if(fc_ep_in_seen) ep.flags |= APUC_EP_FLAG_HAS_IN_RING;
+        ep.pram_hash = apuc_fnv1a64_words24(fc_mem_ptr(&d->ep.dsp->core, DSP_SPACE_P), DSP_PRAM_SIZE);
+        for(unsigned i=0;i<24;i++)
+            ep.ep_config[i] = dsp56k_read_memory(&d->ep.dsp->core, DSP_SPACE_X, 0x0BC0u + i) & 0x00FFFFFFu;
+        memcpy(ep.ep_in_q23, fc_ep_in_q23, sizeof(ep.ep_in_q23));
+        memcpy(ep.ep_out_q23, fc_ep_out_q23, sizeof(ep.ep_out_q23));
+        for(unsigned i=0;i<16;i++)
+            ep.ep_meters_pram[i] = dsp56k_read_memory(&d->ep.dsp->core, DSP_SPACE_P, 0x01ABu + i) & 0x00FFFFFFu;
+        memcpy(ep.ep_out_post_f32, fc_ep_out_post_f32, sizeof(ep.ep_out_post_f32));
+        memcpy(ep.ep_out_i16, d->monitor.frame_buf, sizeof(ep.ep_out_i16));
+        apuc_write_record(g_fc.file, APUC_REC_EP_FRAME, frame, &ep, (uint32_t)sizeof(ep));
+        fc_update_shadow(d->ep.dsp, APUC_TARGET_EP);
+    }
+    fc_active = 0;
 }
 
 /* Pre-GP bus limiter. float_to_24b hard-clamps each mixbin at full scale on
@@ -966,9 +1251,10 @@ static int dsp_thread_mode(MCPXAPUState *d)
 {
     if(dsp_thread.mode>=0)return dsp_thread.mode;
     const char *setting=getenv("RECOMP_APU_DSP_THREAD"),*capture=getenv("RECOMP_APU_PIPELINE_CAPTURE");
+    const char *fc=getenv("RECOMP_APU_FRAME_CAPTURE");
     dsp_thread.mode=0;
     if(g_dsp_plan<0)g_dsp_plan=dsp_plan_choose();
-    if((setting && atoi(setting)==0) || (capture && *capture) || g_dsp_plan==DSP_PLAN_INLINE)return 0;
+    if((setting && atoi(setting)==0) || (capture && *capture) || (fc && *fc) || g_dsp_plan==DSP_PLAN_INLINE)return 0;
     dsp_thread.d=d;
     dsp_thread.go=CreateEventW(NULL,FALSE,FALSE,NULL);
     dsp_thread.done=CreateEventW(NULL,FALSE,FALSE,NULL);
@@ -1028,7 +1314,8 @@ bool mcpx_apu_dsp_native_frame(MCPXAPUState *d,float mixbins[NUM_MIXBINS][NUM_SA
     if(!gp && !ep)return false;
     static float limited[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME];
     float (*feed)[NUM_SAMPLES_PER_FRAME]=mixbins;
-    if(gp && d->gp.dsp && bus_limiter_enabled()){bus_limit(mixbins,limited);feed=limited;}
+    bool bus_limited=gp && d->gp.dsp && bus_limiter_enabled();
+    if(bus_limited){bus_limit(mixbins,limited);feed=limited;}
     bool gp_run=gp && d->gp.dsp,ep_run=ep && d->ep.dsp && d->ep_frame_div%8==0;
     int threaded=dsp_thread_mode(d);
     if(threaded && g_dsp_plan==DSP_PLAN_LOW && d->ep_frame_div%8==0)dsp_guard_tick(d);
@@ -1037,7 +1324,9 @@ bool mcpx_apu_dsp_native_frame(MCPXAPUState *d,float mixbins[NUM_MIXBINS][NUM_SA
         dsp_thread.gp=gp_run;dsp_thread.ep_on=ep;dsp_thread.ep_run=ep_run;dsp_thread.div=d->ep_frame_div;
         dsp_thread.pending=1;SetEvent(dsp_thread.go);
     } else {
+        bool fc_on=frame_capture_before(d,feed,gp_run,ep,ep_run,bus_limited);
         dsp_run_frame(d,feed,gp_run,ep,ep_run,d->ep_frame_div);
+        if(fc_on)frame_capture_after(d,feed,gp_run,ep_run,bus_limited);
         if(d->gp.dsp)capture_pipeline(d,mixbins);
     }
     apu_time_frame(threaded);
