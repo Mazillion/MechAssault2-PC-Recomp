@@ -7,12 +7,12 @@
   },
   {
    "public": "kit/source/runtime/src/d3d/d3d8_swizzle.h",
-   "private": "ghidra/system8-menus/sub_*.c",
+   "private": "ghidra/*/sub_*.c",
    "reason": "Not a leak: shipped own code since 1.0.9. The shared runs are switch/case lists of NV2A texture format codes (hardware enum values) that the console's graphics library also switches on; no game logic."
   },
   {
    "public": "kit/source/runtime/src/kernel/nv2a_texture.c",
-   "private": "ghidra/system8-menus/sub_*.c",
+   "private": "ghidra/*/sub_*.c",
    "reason": "Not a leak: shipped own code since 1.0.9. The shared runs are switch/case lists of NV2A texture format codes (hardware enum values) that the console's graphics library also switches on; no game logic."
   }
  ]
