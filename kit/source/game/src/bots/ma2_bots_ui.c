@@ -899,7 +899,8 @@ uint32_t ma2_gui_footer_in_form(uint32_t form, float x, float y, float aspect, f
  * it ran into the caption before it (German pause menu "ZurueckEnter", French mission select
  * "RetoEntree"). Each frame the row is laid out again from the authored places: a legend (key and
  * captions) moves right just enough to keep FIT_GAP units after the drawn end of the caption before
- * it, and a row that would then run past FIT_RIGHT moves left by the excess as one block. The places
+ * it, and a row that would then run past its authored right end (or FIT_RIGHT) moves left by the excess
+ * as one block. The places
  * are kept per widget so the shift is applied once and taken back (a pad's short names need none). */
 #define FIT_GAP 12
 #define FIT_RIGHT 600
@@ -964,9 +965,21 @@ static void fit_form(uint32_t form) {
             if (b->dx && first < 0) first = k - 1;
         }
         if (first >= 0) {
+            /* The row keeps its authored right end (the panel frame is just past it: French pause menu
+             * "Selectionner" ran onto the frame), so a row that grew moves left as a block, and a legend
+             * further left that the block would then touch moves left with it. */
             FitLegend *last = &l[row[m - 1]];
-            int32_t excess = last->right + last->dx - FIT_RIGHT;
-            if (excess > 0) for (int k = first; k < m; k++) l[row[k]].dx -= excess;
+            int32_t limit = last->right < FIT_RIGHT ? last->right : FIT_RIGHT;
+            int32_t excess = last->right + last->dx - limit;
+            if (excess > 0) {
+                for (int k = first; k < m; k++) l[row[k]].dx -= excess;
+                for (int k = first - 1; k >= 0; k--) {
+                    FitLegend *a = &l[row[k]], *b = &l[row[k + 1]];
+                    int32_t over = a->right + a->dx + FIT_GAP - (b->key_left + b->dx);
+                    if (over <= 0) break;
+                    a->dx -= over;
+                }
+            }
             if (getenv("RECOMP_FOOTER_TRACE")) {
                 static uint32_t traced[8]; static unsigned nt; unsigned t;
                 for (t = 0; t < 8 && traced[t] != l[row[first]].w; t++) {}
