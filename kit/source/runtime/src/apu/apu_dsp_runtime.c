@@ -4,6 +4,7 @@
  */
 #include "apu_state.h"
 #include "fpconv.h"
+#include "native/dsp_native.h"
 #include "../kernel/nv2a_gpu_memory.h"
 #include "../kernel/xbox_memory_layout.h"
 #include "../platform/pc_cpu_topo.h"   /* pc_thread_role_enter */
@@ -252,6 +253,7 @@ static void peripheral_write(dsp_core_t *core,uint32_t address,uint32_t value)
 
 /* Held by the DSP thread while it runs a GP/EP frame; a reset waits for that frame. */
 static SRWLOCK g_dsp_exec=SRWLOCK_INIT;
+static DspNativeCtx g_dsp_native;
 
 void mcpx_apu_dsp_reset_program(DSPState *dsp)
 {
@@ -263,6 +265,8 @@ void mcpx_apu_dsp_reset_program(DSPState *dsp)
     memset((void *)dsp->core.pram_opcache,0,sizeof(dsp->core.pram_opcache));
     dsp->dma.configuration=dsp->dma.control=dsp->dma.start_block=dsp->dma.next_block=0;
     dsp->dma.error=dsp->dma.eol=false;dsp->dma.dma_read_count=0;
+    if(dsp->is_gp)dsp_native_reset_gp(&g_dsp_native);
+    else dsp_native_reset_ep(&g_dsp_native);
     ReleaseSRWLockExclusive(&g_dsp_exec);
 }
 
@@ -420,6 +424,7 @@ void mcpx_apu_dsp_native_init(MCPXAPUState *d)
         }
         mcpx_apu_dsp_reset_program(dsp);
     }
+    dsp_native_init(&g_dsp_native);
 }
 
 void mcpx_apu_dsp_finalize(MCPXAPUState *d)
@@ -630,6 +635,28 @@ long long apu_test_slow(long long ticks)
     do{YieldProcessor();QueryPerformanceCounter(&b);}while(b.QuadPart<until);
     return b.QuadPart-a.QuadPart;
 }
+static void ep_native_snoop(void *opaque, const uint32_t *words512)
+{
+    (void)opaque;
+    for(unsigned k=0;k<512;k++) headroom_reads[k]=words512[k];
+    headroom_read_count=512;
+}
+static void ep_native_fifo_write(void *opaque, const uint8_t *ptr, unsigned index, size_t len)
+{
+    fifo_rw(opaque, (uint8_t *)ptr, index, len, true);
+}
+static void dsp_build_mem_view(DSPState *dsp, DspMemView *view)
+{
+    dsp_core_t *c=&dsp->core;
+    view->xram=c->mapped_xram?c->mapped_xram:c->xram;
+    view->xram_size=DSP_XRAM_SIZE;
+    view->yram=c->mapped_yram?c->mapped_yram:c->yram;
+    view->yram_size=DSP_YRAM_SIZE;
+    view->mixbuf=c->mapped_mixbuffer?c->mapped_mixbuffer:c->mixbuffer;
+    view->mixbuf_size=DSP_MIXBUFFER_SIZE;
+    view->scratch_rw=scratch_rw;
+    view->scratch_opaque=dsp;
+}
 static uint64_t g_ep_runs,g_ep_cycles;
 static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME],
                           bool gp,bool ep_on,bool ep_run,unsigned div)
@@ -640,7 +667,28 @@ static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PE
         for(unsigned b=0;b<NUM_MIXBINS;b++)for(unsigned i=0;i<NUM_SAMPLES_PER_FRAME;i++)
             dsp56k_write_memory(&d->gp.dsp->core,DSP_SPACE_X,DSP_MIXBUFFER_BASE+b*NUM_SAMPLES_PER_FRAME+i,
                                float_to_24b(feed[b][i]*scale));
-        run_frame(d->gp.dsp);g_dbg.gp.cycles=d->gp.dsp->core.cycle_count;
+        bool handled_gp=false;
+        if(g_dsp_native.enabled && g_dsp_native.params_loaded) {
+            DspMemView view;
+            dsp_build_mem_view(d->gp.dsp,&view);
+            const uint32_t *pram=d->gp.dsp->core.mapped_pram?d->gp.dsp->core.mapped_pram:d->gp.dsp->core.pram;
+            if(dsp_native_run_gp_frame(&g_dsp_native,pram,DSP_PRAM_SIZE,&view)) {
+                handled_gp=true;
+                d->gp.dsp->executed_frames++;
+                g_dbg.gp.cycles=0;
+                /* Auto-clear guest GP doorbell when native GP handles the frame. */
+                if(d->ram_ptr) {
+                    uint32_t va=qatomic_read(&d->dsp_doorbell_va);
+                    if(va) {
+                        uint32_t *slot=(uint32_t *)(d->ram_ptr+va);
+                        if(*slot)*slot=0;
+                    }
+                }
+            }
+        }
+        if(!handled_gp) {
+            run_frame(d->gp.dsp);g_dbg.gp.cycles=d->gp.dsp->core.cycle_count;
+        }
         if(d->monitor.point==MCPX_APU_DEBUG_MON_GP ||
            (d->monitor.point==MCPX_APU_DEBUG_MON_GP_OR_EP && !ep_on)) {
             unsigned off=(div%8)*NUM_SAMPLES_PER_FRAME;
@@ -651,8 +699,23 @@ static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PE
         QueryPerformanceCounter(&t1);t2=t1;
     }
     if(ep_run) {
-        run_frame(d->ep.dsp);g_dbg.ep.cycles=d->ep.dsp->core.cycle_count;
-        g_ep_runs++;g_ep_cycles+=g_dbg.ep.cycles;
+        bool handled_ep=false;
+        if(g_dsp_native.enabled && g_dsp_native.params_loaded) {
+            DspMemView view;
+            dsp_build_mem_view(d->ep.dsp,&view);
+            uint32_t *pram=d->ep.dsp->core.mapped_pram?d->ep.dsp->core.mapped_pram:d->ep.dsp->core.pram;
+            if(dsp_native_run_ep_frame(&g_dsp_native,pram,DSP_PRAM_SIZE,&view,
+                                       ep_native_fifo_write,ep_native_snoop,d->ep.dsp)) {
+                handled_ep=true;
+                d->ep.dsp->executed_frames++;
+                g_dbg.ep.cycles=0;
+                g_ep_runs++;
+            }
+        }
+        if(!handled_ep) {
+            run_frame(d->ep.dsp);g_dbg.ep.cycles=d->ep.dsp->core.cycle_count;
+            g_ep_runs++;g_ep_cycles+=g_dbg.ep.cycles;
+        }
         QueryPerformanceCounter(&t2);
     }
     g_dsp_gp_ticks+=t1.QuadPart-t0.QuadPart+apu_test_slow(t2.QuadPart-t0.QuadPart);g_dsp_ep_ticks+=t2.QuadPart-t1.QuadPart;
