@@ -6,7 +6,7 @@ Steps (each stops the build on failure):
   1. versions   VERSION, kit/installer/data/release.json, ma2_release.h, editor/src/app/version.h and
                 editor/res/editor.rc (numbers and strings) agree (a preview's "-preview.N" is in the strings only);
                 Python is the version pinned in deps.lock
-  2. deps       tools/fetch_deps.py --verify --only capstone: Capstone is in kit/ and matches the lock (FFmpeg is
+  2. deps       tools/fetch_deps.py --verify --only capstone / sdl3: Capstone and SDL3.dll are in kit/ and match the lock (FFmpeg is
                 never packed: the installer downloads it on the player's PC, kit/installer/ffmpeg_fetch.py)
   3. editor     editor/build.cmd in a neutral build folder -> kit/editor/MA2 Scenario Editor.exe
   4. stub       installer-exe/build_stub.cmd in the same build folder; report-helper/build_report.cmd -> kit/report/MA2 Report.exe
@@ -168,7 +168,7 @@ def versions():
 
 # Files under kit/ that git does not track but the payload needs: fetched and hash-checked by tools/fetch_deps.py
 # (step 2), or built from editor/ (step 3). Everything else in the payload must be a file git tracks, unchanged.
-NOT_IN_GIT = ('kit/toolkit/vendor/capstone/', 'kit/editor/', 'kit/report/')
+NOT_IN_GIT = ('kit/toolkit/vendor/capstone/', 'kit/defaults/SDL3/', 'kit/editor/', 'kit/report/')
 
 
 def kit_is_git(allow_dirty=False):
@@ -231,7 +231,9 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
 
     step('1 versions'); version = versions()
-    step('2 deps'); run([sys.executable, str(REPO / 'tools' / 'fetch_deps.py'), '--verify', '--only', 'capstone'], REPO)
+    step('2 deps')
+    for dep in ('capstone', 'sdl3'):                  # sdl3: 1.2.2, SDL3.dll beside the game (PlayStation pads)
+        run([sys.executable, str(REPO / 'tools' / 'fetch_deps.py'), '--verify', '--only', dep], REPO)
 
     step('3 editor')
     if a.skip_editor and (REPO / 'kit' / 'editor' / EDITOR_EXE).is_file():

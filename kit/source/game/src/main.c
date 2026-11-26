@@ -284,6 +284,7 @@ static void configure_pc(void)
     pc_setting(ini, "Input", "MouseSensitivity", "RECOMP_MOUSE_SENSITIVITY", 100, 10, 500, FALSE);
     pc_setting(ini, "Input", "InvertY", "RECOMP_INVERT_Y", 0, 0, 1, FALSE);
     pc_setting(ini, "Input", "InvertFlight", "RECOMP_INVERT_FLIGHT", 0, 0, 1, FALSE);
+    pc_setting(ini, "Input", "ButtonPrompts", "RECOMP_BUTTON_PROMPTS", 0, 0, 2, FALSE);   /* 1.2.2: 0 Automatic, 1 Xbox, 2 PlayStation */
     if (!getenv("RECOMP_KEYBOARD_LAYOUT")) {
         GetPrivateProfileStringA("Input", "KeyboardLayout", "pc", layout, sizeof(layout), ini);
         ma2_normalise_layout(layout);

@@ -1,6 +1,7 @@
 #include "pc_settings.h"
 #include "platform/pc_frontend.h"
 #include "ma2_startup_policy.h"
+#include "pc_prompt_style.h"
 #include <windows.h>
 #include <string>
 #include <unordered_map>
@@ -82,7 +83,15 @@ static void replace(std::wstring &text,const wchar_t *phrase,const std::wstring 
         lower.replace(from,needle.size(),value);from+=value.size();
     }
 }
-static void replace_bare_buttons(std::wstring &text)
+/* 1.2.2: PlayStation names, by position (Cross = A, Circle = B, Square = X, Triangle = Y). */
+static const wchar_t *ps_name(PcBinding action)
+{
+    switch(action){case PC_A:return L"Cross";case PC_B:return L"Circle";case PC_X:return L"Square";case PC_Y:return L"Triangle";
+    case PC_WHITE:return L"R1";case PC_BLACK:return L"L1";case PC_MOUSE_FIRE:case PC_RIGHT_TRIGGER:return L"R2";
+    case PC_MOUSE_ALT_FIRE:case PC_LEFT_TRIGGER:return L"L2";case PC_START:return L"Options";default:return L"";}
+}
+/* "Press A to continue": the key the player binds (keyboard), or with ps the PlayStation button's name. */
+static void replace_bare_buttons(std::wstring &text,bool ps=false)
 {
     std::wstring lower=text;
     for(auto &c:lower)c=(wchar_t)towlower(c);
@@ -109,7 +118,7 @@ static void replace_bare_buttons(std::wstring &text)
             // Full button prose is handled by the existing tokens below.
             if(next>button+1 && lower.compare(next,6,L"button")==0 &&
                 (next+6==lower.size() || !word_char(lower[next+6])))break;
-            std::wstring label=button_label(action,lower.substr(next));
+            std::wstring label=ps?std::wstring(ps_name(action)):button_label(action,lower.substr(next));
             text.replace(button,1,label);lower.replace(button,1,label);
             from=button+label.size();
             button=from;
@@ -122,7 +131,7 @@ static void replace_bare_buttons(std::wstring &text)
             size_t end=lower.find_first_of(L".!?;\r\n",button);
             if(cancel!=std::wstring::npos && (end==std::wstring::npos || cancel<end) &&
                 (cancel+15==lower.size() || !word_char(lower[cancel+15]))) {
-                std::wstring value=button_label(PC_B,lower.substr(cancel+6));
+                std::wstring value=ps?std::wstring(ps_name(PC_B)):button_label(PC_B,lower.substr(cancel+6));
                 text.replace(cancel+4,1,value);lower.replace(cancel+4,1,value);
             }
         }
@@ -139,17 +148,19 @@ extern "C" uint32_t ma2_pc_prompt_text(uint32_t original)
     struct PromptCache {
         unsigned revision;
         HKL layout;
+        int style;
         std::unordered_map<std::wstring,uint32_t> results;
     };
     static thread_local PromptCache cache={};
     unsigned revision=pc_input_revision();
     HKL layout=GetKeyboardLayout(0);
-    if(cache.revision!=revision || cache.layout!=layout) {
-        cache.results.clear();cache.revision=revision;cache.layout=layout;
+    int style=pc_prompt_style(0);   /* 1.2.2: keyboard, Xbox or PlayStation names */
+    if(cache.revision!=revision || cache.layout!=layout || cache.style!=style) {
+        cache.results.clear();cache.revision=revision;cache.layout=layout;cache.style=style;
     }
     auto previous=cache.results.find(text);
     if(previous!=cache.results.end())return previous->second?previous->second:original;
-    bool pad=pc_input_device()==PC_INPUT_GAMEPAD;
+    bool pad=style!=PC_PROMPTS_KEYBOARD,ps=style==PC_PROMPTS_PLAYSTATION;
     /* Add Guest (split screen): the new player joins on a controller, never on the keyboard, so the
      * dialog keeps the game's own text, "Press START on the new player's controller." (owner 11-23:
      * START, not a pad brand's name for it). Every other prompt is rewritten as before. */
@@ -166,6 +177,7 @@ extern "C" uint32_t ma2_pc_prompt_text(uint32_t original)
         replace(text,L"Pull the Left trigger",L"Press "+key_name(PC_MOUSE_ALT_FIRE),true,true);
         replace(text,L"Pull Left trigger",L"Press "+key_name(PC_MOUSE_ALT_FIRE),true,true);
     }
+    if(ps)replace_bare_buttons(text,true);
     struct Token {const wchar_t *text;PcBinding action;const wchar_t *pad;};
     static const Token tokens[]={
         {L"the White button",PC_WHITE,L"RB"},{L"White button",PC_WHITE,L"RB"},
@@ -179,7 +191,7 @@ extern "C" uint32_t ma2_pc_prompt_text(uint32_t original)
         {L"the START button",PC_START,L"Menu"},{L"START button",PC_START,L"Menu"},
         {L"Press START",PC_START,L"Menu"}};
     for(const auto &t:tokens) {
-        std::wstring label=pad?t.pad:key_name(t.action);
+        std::wstring label=ps?ps_name(t.action):pad?t.pad:key_name(t.action);
         if(!wcscmp(t.text,L"Press START"))label=L"Press "+label;
         replace(text,t.text,label,true,!wcscmp(t.text,L"Press START"),
             !pad && (t.action==PC_A || t.action==PC_B || t.action==PC_START)?t.action:PC_BINDING_COUNT);
@@ -222,12 +234,15 @@ extern "C" uint32_t ma2_pc_localized(uint32_t id,uint32_t original)
     if(id>=0x00F00000 && id<0x01000000)return ma2_scn_text(id,original);
     if(id>=0x70020000 && id<0x70030000)return ma2_bots_localized(id,original);
     if(id>=0x70000000 && id<0x70001000)return ma2_pc_page_text(id);
-    bool pad=pc_input_device()==PC_INPUT_GAMEPAD;
-    if(id==94)return ma2_pc_wide(pad?L"Press Menu to start":L"Press Enter or click to start");
+    int style=pc_prompt_style(0);
+    bool pad=style!=PC_PROMPTS_KEYBOARD;
+    if(id==94)return ma2_pc_wide(style==PC_PROMPTS_PLAYSTATION?L"Press Options to start":pad?L"Press Menu to start":L"Press Enter or click to start");
     if(id>=0x70010000&&id<0x70010006) {
         static const wchar_t *pad_names[]={L"A",L"B",L"X",L"Y",L"RB",L"LB"};
+        static const wchar_t *ps_names[]={L"Cross",L"Circle",L"Square",L"Triangle",L"R1",L"L1"};   /* 1.2.2 */
         static const PcBinding binding[]={PC_A,PC_B,PC_X,PC_Y,PC_WHITE,PC_BLACK};
         unsigned n=id-0x70010000;
+        if(style==PC_PROMPTS_PLAYSTATION)return ma2_pc_wide(ps_names[n]);
         if(pad)return ma2_pc_wide(pad_names[n]);
         std::wstring label=n==0?L"Enter":n==1?L"Esc":key_name(binding[n]);
         int key=pc_binding_get(binding[n],defaults[binding[n]]);

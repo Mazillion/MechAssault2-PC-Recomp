@@ -17,7 +17,8 @@ int pc_frontend_message(void *window, unsigned message, uintptr_t wparam, intptr
 int pc_frontend_captured(void);
 void pc_frontend_capture(int captured);
 enum PcSetting { PC_VSYNC, PC_FRAME_LIMIT, PC_ASPECT, PC_FILTER, PC_VOLUME,
-    PC_MOUSE_AIM, PC_MOUSE_SENSITIVITY, PC_INVERT_Y, PC_KEYBOARD, PC_RENDER_SCALE, PC_SHOW_FPS, PC_DRAW_DISTANCE, PC_TEXTURE_QUALITY, PC_FMV_QUALITY, PC_INVERT_FLIGHT, PC_SHADER_PRELOAD, PC_SETTING_COUNT };
+    PC_MOUSE_AIM, PC_MOUSE_SENSITIVITY, PC_INVERT_Y, PC_KEYBOARD, PC_RENDER_SCALE, PC_SHOW_FPS, PC_DRAW_DISTANCE, PC_TEXTURE_QUALITY, PC_FMV_QUALITY, PC_INVERT_FLIGHT, PC_SHADER_PRELOAD,
+    PC_BUTTON_PROMPTS /* 1.2.2: 0 Automatic, 1 Xbox, 2 PlayStation (pc_prompt_style.h) */, PC_SETTING_COUNT };
 int pc_setting_get(enum PcSetting setting, int fallback);
 void pc_setting_set(enum PcSetting setting, int value);
 void pc_display_size(unsigned width, unsigned height);

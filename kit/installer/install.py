@@ -73,6 +73,7 @@ FFMPEG = 'ffmpeg-9.0.2-full_build-shared'
 # xbe_parser prints the disc's certificate keys and the studio's build path: never logged (logs get posted)
 SECRET_LINE = re.compile(r'^\s*(LAN Key|Signature Key|Alternate Signature Keys?|Debug Path)\s*:', re.I)
 FFMPEG_DLLS = ['avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'swresample-7.dll', 'swscale-10.dll']
+SDL3_DLL = 'SDL3.dll'   # 1.2.2: from kit/defaults/SDL3 (tools/deps.lock.json "sdl3"), beside the game; the game runs without it (XInput only)
 GB = 1024 ** 3
 # Microsoft's Build Tools bootstrappers: VS 2026 (the PC release's compiler, MSVC 19.5x), then VS 2022.
 BUILD_TOOLS_URLS = ['https://aka.ms/vs/18/stable/vs_buildtools.exe', 'https://aka.ms/vs/17/release/vs_buildtools.exe']
@@ -2934,6 +2935,9 @@ class Installer:
         ff = self.ffmpeg_dir() / 'bin'
         for n in FFMPEG_DLLS:
             self.place(ff / n, self.dest / n)
+        sdl = KIT / 'defaults' / 'SDL3' / SDL3_DLL           # 1.2.2: PlayStation and other controllers XInput does not see
+        if sdl.is_file(): self.place(sdl, self.dest / SDL3_DLL)
+        else: self.log('  (%s is not part of this installer: the game reads Xbox controllers only)' % SDL3_DLL)
         crt = [] if wine_host.use_clang() else sorted((self.vs / 'VC' / 'Redist' / 'MSVC').glob('*/x64/Microsoft.VC*.CRT'))
         if wine_host.use_clang():
             self.log('  C runtime: linked into the game (LLVM build)')
