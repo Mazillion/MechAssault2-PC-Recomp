@@ -373,6 +373,13 @@ static void xi_mirror_check(const XINPUT_STATE state[XI_HOST_SLOTS], const BOOL 
         }
         if (s->mirror || !s->press_tick || s->press_checked || now - s->press_tick < XI_MIRROR_MS) continue;
         s->press_checked = TRUE;
+        if (xi_split_mode()) {   /* a split-screen guest's pad is another player, never a copy */
+            int p, guest = 0;
+            AcquireSRWLockShared(&xi_split_lock);
+            for (p = 1; p < SPLIT_PORTS; p++) if (xi_split_port[p] == j) guest = 1;
+            ReleaseSRWLockShared(&xi_split_lock);
+            if (guest) { s->mirror_score = 0; continue; }
+        }
         for (i = 0; i < XI_XINPUT_SLOTS; i++) {
             const XiSlot *x = &xi_slot[i];
             DWORD gap = x->press_tick > s->press_tick ? x->press_tick - s->press_tick : s->press_tick - x->press_tick;

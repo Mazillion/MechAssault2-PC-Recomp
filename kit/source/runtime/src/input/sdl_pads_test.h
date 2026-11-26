@@ -219,7 +219,7 @@ static void sdlt_announce(void)
 static void sdlt_pump_locked(void)
 {
     LONGLONG now = sdlp_us();
-    if (sdlt_file && now - sdlt_file_check >= 100000) {
+    if (sdlt_file && now - sdlt_file_check >= 10000) {
         FILE *f;
         sdlt_file_check = now;
         if (!fopen_s(&f, sdlt_file, "rb") && f) {
