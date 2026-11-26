@@ -36,6 +36,11 @@ typedef struct DspNativeCtx {
     uint64_t ep_cached_hash;
     bool     ep_hash_matched;
 
+    /* Set when a native frame met DSP memory it cannot handle exactly (a DMA
+     * descriptor of an unknown form, ...). That frame is finished as well as it
+     * can be, then native GP stays off for the session: the interpreter runs. */
+    bool     gp_fault;
+
     DspDualBiquadState biquad_state[DSP_PARAMS_MAX_STAGES];
     DspCombState       comb_state[DSP_PARAMS_MAX_STAGES];
     DspXtalkState      xtalk_state[DSP_PARAMS_MAX_STAGES];

@@ -216,6 +216,32 @@ bool dsp_native_service_gp_doorbell(const DspParamSet *ps, DspMemView *mem)
     return true;
 }
 
+/* The XRAM offset of a stage's flags word (bit 0 = initialised), by kind. */
+static uint32_t gp_stage_flags_off(const DspGpStage *st)
+{
+    switch (st->kind) {
+    case DSP_STAGE_SPLITTER:    return st->u.splitter.flags_off;
+    case DSP_STAGE_DUAL_BIQUAD: return st->u.dual_biquad.flags_off;
+    case DSP_STAGE_COMB_DELAY:  return st->u.comb_delay.flags_off;
+    case DSP_STAGE_MIX2TO1:     return st->u.mix2to1.flags_off;
+    case DSP_STAGE_FDN_REVERB:  return st->u.fdn_reverb.flags_xram_off;
+    case DSP_STAGE_XTALK:       return st->u.xtalk.flags_xram_off;
+    case DSP_STAGE_DECIMATOR:   return st->u.decimator.flags_off;
+    default:                    return UINT32_MAX;
+    }
+}
+
+/* Latch a native GP fault: this frame completes (its effects already ran, so it
+ * cannot be handed to the interpreter without running them twice); from the next
+ * frame on the interpreter runs for the rest of the session. One log line. */
+static void gp_fault(DspNativeCtx *ctx, const char *what)
+{
+    if (!ctx->gp_fault) {
+        ctx->gp_fault = true;
+        fprintf(stderr, "[APU-NATIVE] native GP stopped (%s); the interpreter runs from here\n", what);
+    }
+}
+
 static void gp_dma_output_ring(DspNativeCtx *ctx, const DspParamSet *ps, DspMemView *mem)
 {
     if (!mem || !mem->scratch_rw || ps->gp_ring_stride_bytes == 0u) {
@@ -253,6 +279,10 @@ bool dsp_native_run_gp_frame(DspNativeCtx *ctx,
         }
     }
 
+    if (ctx->gp_fault) {
+        return false;
+    }
+
     const DspParamSet *ps = &ctx->params;
     if (!dsp_native_service_gp_doorbell(ps, mem)) {
         /* A program load (or a command form not handled natively): the
@@ -260,6 +290,20 @@ bool dsp_native_run_gp_frame(DspNativeCtx *ctx,
          * X/Y memory, so the native filter state restarts from zero too. */
         dsp_native_reset_gp(ctx);
         return false;
+    }
+
+    /* An effect whose "initialised" flag (bit 0 of its flags word) is clear runs
+     * its one-time init this frame. The interpreter runs such a frame, so the init
+     * is the program's own; native continues next frame from the same memory
+     * (every native block keeps its state in DSP memory). The doorbell service
+     * above leaves the command block consumed, so the interpreted frame sees no
+     * command, exactly as after the SuperExec's own service. */
+    for (uint32_t i = 0u; i < ps->gp_num_stages; i++) {
+        uint32_t fo = gp_stage_flags_off(&ps->stages[i]);
+        if (fo != UINT32_MAX &&
+            (dsp_mem_read_x(mem, ps->stages[i].xram_base + fo) & 1u) == 0u) {
+            return false;
+        }
     }
 
     for (uint32_t i = 0u; i < ps->gp_num_stages; i++) {
@@ -285,13 +329,26 @@ bool dsp_native_run_gp_frame(DspNativeCtx *ctx,
             break;
         case DSP_STAGE_DECIMATOR:
             dsp_block_decimator(mem, st, &ctx->decim_state[i], DSP_NATIVE_FRAME_SAMPLES);
+            if (ctx->decim_state[i].fault) {
+                gp_fault(ctx, "decimator output DMA");
+            }
             break;
         default:
             return false;
         }
     }
 
-    gp_dma_output_ring(ctx, ps, mem);
+    /* The SuperExec's first per-frame DMA after the effects: the GP->EP output
+     * ring, a circular chain whose descriptors keep their ring offsets in X
+     * memory, run from X memory exactly as the DSP DMA engine does (so the ring
+     * position is the interpreter's, also across an interpreter<->native switch). */
+    if (ps->gp_commit.ring_dma_desc_xram != 0u) {
+        if (!gp_run_simple_dma(mem, ps->gp_commit.ring_dma_desc_xram)) {
+            gp_fault(ctx, "output ring DMA");
+        }
+    } else {
+        gp_dma_output_ring(ctx, ps, mem);
+    }
     /* The SuperExec's second per-frame DMA after the effects (a block of
      * mixbins copied to scratch), run from the descriptor in X memory. */
     if (ps->gp_commit.post_dma_desc_xram != 0u) {

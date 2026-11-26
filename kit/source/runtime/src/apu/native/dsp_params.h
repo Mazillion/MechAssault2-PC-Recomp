@@ -18,7 +18,7 @@
 #include <stdbool.h>
 
 #define DSP_PARAMS_MAGIC        0x5053444Eu /* "NDSP" little-endian */
-#define DSP_PARAMS_VERSION      5u
+#define DSP_PARAMS_VERSION      7u
 #define DSP_PARAMS_MAX_STAGES   24u
 #define DSP_PARAMS_MAX_OUTS     8u
 #define DSP_PARAMS_MAX_LINES    16u
@@ -63,6 +63,9 @@ typedef struct DspGpCommitParams {
     uint32_t dma_desc_ctrl;    /* structure: SuperExec commit DMA control word */
     uint32_t post_dma_desc_xram; /* location: XRAM address of the SuperExec's second
                                   * post-effects DMA descriptor (0 = none) */
+    uint32_t ring_dma_desc_xram; /* location: XRAM address of the SuperExec's first
+                                  * post-effects DMA descriptor: the GP->EP output
+                                  * ring chain (0 = none: C ring writer) */
 } DspGpCommitParams;
 
 typedef struct DspSplitterParams {
@@ -87,6 +90,9 @@ typedef struct DspDualBiquadParams {
     uint32_t stage2_scale;  /* structure: DSP56K SR scaling mode for stage 2 */
     uint32_t out_scale;     /* structure: DSP56K SR scaling mode for final output */
     uint32_t mix_bit;       /* structure: flags bit selecting accumulate vs overwrite */
+    uint32_t hist_ptr_off;  /* location: XRAM offset of the YRAM address of the DF1
+                             * history (stage 1 x1,x2,y1,y2 then stage 2) */
+    uint32_t save_off;      /* location: XRAM offset of the saved previous output sample */
 } DspDualBiquadParams;
 
 typedef struct DspCombDelayParams {
@@ -127,6 +133,11 @@ typedef struct DspXtalkParams {
     uint32_t out_addrs_off;  /* location: XRAM offset of output buffer pointer array */
     uint32_t flags_xram_off; /* location: XRAM offset of stage flags word */
     uint32_t enable_bit;     /* structure: flags bit enabling crosstalk filtering */
+    uint32_t z_r_rel;        /* structure: distance from a pair's L filter state to its R state */
+    uint32_t pair_dl_off[2]; /* location: XRAM offset of each pair's L delay line */
+    uint32_t pair_dr_off[2]; /* location: XRAM offset of each pair's R delay line */
+    uint32_t pair_z_off[2];  /* location: XRAM offset of each pair's L filter state */
+    uint32_t pair_pos_off[2];/* location: XRAM offset of each pair's delay-line position */
 } DspXtalkParams;
 
 typedef struct DspDecimatorParams {
@@ -138,6 +149,8 @@ typedef struct DspDecimatorParams {
     uint32_t phase_off;      /* location: XRAM offset of persistent phase counter */
     uint32_t post_mul_count; /* structure: number of post-multiply adds from PRAM loop */
     uint32_t ring_bytes;     /* structure: scratch output ring length in bytes */
+    uint32_t desc_off;       /* location: XRAM offset of the output DMA descriptor */
+    uint32_t count_slot;     /* location: word of that descriptor holding the sample count */
 } DspDecimatorParams;
 
 typedef enum DspReverbOpKind {

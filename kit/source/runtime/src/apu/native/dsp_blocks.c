@@ -131,8 +131,26 @@ void dsp_block_dual_biquad(DspMemView *mem, const DspGpStage *st,
         bq2[k] = dsp_mem_read_x(mem, base + p->bq2_off + k) & DSP56_MASK24;
     }
 
+    /* The DF1 history lives where the program keeps it: Y memory at the address in
+     * X:(base+hist_ptr_off), stage 1 x1,x2,y1,y2 then stage 2 x1,x2,y1,y2. Native
+     * and interpreted frames therefore share one state and can follow each other. */
+    uint32_t yh = dsp_mem_read_x(mem, base + p->hist_ptr_off) & 0xFFFFu;
+    DspDualBiquadState *h = state;
+    h->x1_z1 = dsp_mem_read_y(mem, yh + 0u);
+    h->x1_z2 = dsp_mem_read_y(mem, yh + 1u);
+    h->y1_z1 = dsp_mem_read_y(mem, yh + 2u);
+    h->y1_z2 = dsp_mem_read_y(mem, yh + 3u);
+    h->x2_z1 = dsp_mem_read_y(mem, yh + 4u);
+    h->x2_z2 = dsp_mem_read_y(mem, yh + 5u);
+    h->y2_z1 = dsp_mem_read_y(mem, yh + 6u);
+    h->y2_z2 = dsp_mem_read_y(mem, yh + 7u);
+    uint32_t saved = dsp_mem_read_x(mem, base + p->save_off);
+
     for (uint32_t i = 0u; i < nsamples; i++) {
         uint32_t x0 = dsp_mem_read_x(mem, in_addr + i);
+        /* The program saves the output buffer's previous sample before it uses the
+         * buffer as stage scratch (it adds it back when accumulating). */
+        saved = dsp_mem_read_x(mem, out_addr + i);
         uint32_t y1 = 0u;
         run_df1_biquad(x0, bq1,
                        &state->x1_z1, &state->x1_z2,
@@ -160,6 +178,17 @@ void dsp_block_dual_biquad(DspMemView *mem, const DspGpStage *st,
         uint32_t out = dsp56_read24(acc2, p->out_scale);
         dsp_mem_write_x(mem, out_addr + i, out);
     }
+    if (nsamples > 0u) {
+        dsp_mem_write_x(mem, base + p->save_off, saved);
+    }
+    dsp_mem_write_y(mem, yh + 0u, h->x1_z1);
+    dsp_mem_write_y(mem, yh + 1u, h->x1_z2);
+    dsp_mem_write_y(mem, yh + 2u, h->y1_z1);
+    dsp_mem_write_y(mem, yh + 3u, h->y1_z2);
+    dsp_mem_write_y(mem, yh + 4u, h->x2_z1);
+    dsp_mem_write_y(mem, yh + 5u, h->x2_z2);
+    dsp_mem_write_y(mem, yh + 6u, h->y2_z1);
+    dsp_mem_write_y(mem, yh + 7u, h->y2_z2);
 }
 
 void dsp_block_comb_delay(DspMemView *mem, const DspGpStage *st,
@@ -257,18 +286,26 @@ void dsp_block_xtalk(DspMemView *mem, const DspGpStage *st,
         uint32_t in_r_addr  = dsp_mem_read_x(mem, base + p->in_addrs_off + pair * 2u + 1u);
         uint32_t out_l_addr = dsp_mem_read_x(mem, base + p->out_addrs_off + pair * 2u);
         uint32_t out_r_addr = dsp_mem_read_x(mem, base + p->out_addrs_off + pair * 2u + 1u);
-        uint32_t pos = state->pos[pair];
-        uint32_t fl  = state->iir_l[pair];
-        uint32_t fr  = state->iir_r[pair];
+        /* Delay lines, filter states and position live where the program keeps
+         * them (X memory), so native and interpreted frames share one state. */
+        uint32_t dl    = base + p->pair_dl_off[pair];
+        uint32_t dr    = base + p->pair_dr_off[pair];
+        uint32_t zl    = base + p->pair_z_off[pair];
+        uint32_t zr    = zl + p->z_r_rel;
+        uint32_t pos_a = base + p->pair_pos_off[pair];
+        uint32_t pos = dsp_mem_read_x(mem, pos_a);
+        uint32_t fl  = dsp_mem_read_x(mem, zl);
+        uint32_t fr  = dsp_mem_read_x(mem, zr);
+        (void)state;
 
         for (uint32_t i = 0u; i < nsamples; i++) {
             /* 1-pole IIR on delayed post-crossfeed channels (L->R and R->L). */
             dsp56_acc_t acc_r = dsp56_add(dsp56_mul(iir_a1, fl, false),
-                                          dsp56_mul(iir_b0, state->delay_l[pair][pos], false));
+                                          dsp56_mul(iir_b0, dsp_mem_read_x(mem, dl + pos), false));
             fl = dsp56_read24(acc_r, DSP56_SCALE_NONE);
 
             dsp56_acc_t acc_l = dsp56_add(dsp56_mul(iir_a1, fr, false),
-                                          dsp56_mul(iir_b0, state->delay_r[pair][pos], false));
+                                          dsp56_mul(iir_b0, dsp_mem_read_x(mem, dr + pos), false));
             fr = dsp56_read24(acc_l, DSP56_SCALE_NONE);
 
             uint32_t xl = dsp_mem_read_x(mem, in_l_addr + i);
@@ -277,8 +314,8 @@ void dsp_block_xtalk(DspMemView *mem, const DspGpStage *st,
             acc_l = dsp56_add(acc_l, dsp56_from_w24(xl));
             acc_r = dsp56_add(acc_r, dsp56_from_w24(xr));
 
-            state->delay_l[pair][pos] = dsp56_read24(acc_l, DSP56_SCALE_NONE);
-            state->delay_r[pair][pos] = dsp56_read24(acc_r, DSP56_SCALE_NONE);
+            dsp_mem_write_x(mem, dl + pos, dsp56_read24(acc_l, DSP56_SCALE_NONE));
+            dsp_mem_write_x(mem, dr + pos, dsp56_read24(acc_r, DSP56_SCALE_NONE));
 
             if (!enabled) {
                 acc_l = dsp56_from_w24(xl);
@@ -293,14 +330,16 @@ void dsp_block_xtalk(DspMemView *mem, const DspGpStage *st,
             dsp_mem_write_x(mem, out_l_addr + i, dsp56_read24(acc_l, DSP56_SCALE_NONE));
             dsp_mem_write_x(mem, out_r_addr + i, dsp56_read24(acc_r, DSP56_SCALE_NONE));
 
-            pos++;
+            /* The program's "n3 + 1; if >= len then 0" (a stray position past the
+             * line is stepped the same way; every access is bounds-checked). */
+            pos = (pos + 1u) & DSP56_MASK24;
             if (pos >= dlen) {
                 pos = 0u;
             }
         }
-        state->pos[pair]   = pos;
-        state->iir_l[pair] = fl;
-        state->iir_r[pair] = fr;
+        dsp_mem_write_x(mem, pos_a, pos);
+        dsp_mem_write_x(mem, zl, fl);
+        dsp_mem_write_x(mem, zr, fr);
     }
 }
 
@@ -352,6 +391,18 @@ void dsp_block_decimator(DspMemView *mem, const DspGpStage *st,
         phase++;
     }
     dsp_mem_write_x(mem, base + p->phase_off, phase);
+    (void)dma_buf;
+
+    /* As the program does every frame: the sample count goes into its output DMA
+     * descriptor in X memory and that descriptor is run (a circular scratch
+     * chain; the DMA engine writes the ring offset back into the descriptor). */
+    if (p->desc_off != 0u) {
+        dsp_mem_write_x(mem, base + p->desc_off + p->count_slot, out_count);
+        if (!dsp_dma_run_chain(mem, base + p->desc_off, 4u)) {
+            state->fault = true;
+        }
+        return;
+    }
 
     if (out_count > 0u && mem->scratch_rw && p->ring_bytes >= 4u) {
         uint32_t bytes = out_count * 4u;

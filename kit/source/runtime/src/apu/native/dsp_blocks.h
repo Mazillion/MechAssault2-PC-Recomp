@@ -30,6 +30,7 @@ typedef struct DspMemView {
 typedef struct DspDecimState {
     uint32_t phase;
     uint32_t ring_pos;
+    bool     fault;    /* its DMA descriptor had a form the DMA runner refuses */
 } DspDecimState;
 
 typedef struct DspCombState {

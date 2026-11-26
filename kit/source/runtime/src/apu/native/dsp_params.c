@@ -71,6 +71,7 @@ static void read_gp_commit(ByteReader *r, DspGpCommitParams *c)
     c->dma_desc_xram    = br_u32(r);
     c->dma_desc_ctrl    = br_u32(r);
     c->post_dma_desc_xram = br_u32(r);
+    c->ring_dma_desc_xram = br_u32(r);
 }
 
 static void read_stage(ByteReader *r, DspGpStage *st)
@@ -105,6 +106,8 @@ static void read_stage(ByteReader *r, DspGpStage *st)
         st->u.dual_biquad.stage2_scale  = br_u32(r);
         st->u.dual_biquad.out_scale     = br_u32(r);
         st->u.dual_biquad.mix_bit       = br_u32(r);
+        st->u.dual_biquad.hist_ptr_off  = br_u32(r);
+        st->u.dual_biquad.save_off      = br_u32(r);
         break;
 
     case DSP_STAGE_COMB_DELAY:
@@ -289,6 +292,11 @@ static void read_stage(ByteReader *r, DspGpStage *st)
         st->u.xtalk.out_addrs_off  = br_u32(r);
         st->u.xtalk.flags_xram_off = br_u32(r);
         st->u.xtalk.enable_bit     = br_u32(r);
+        st->u.xtalk.z_r_rel        = br_u32(r);
+        br_u32_array(r, st->u.xtalk.pair_dl_off, 2u);
+        br_u32_array(r, st->u.xtalk.pair_dr_off, 2u);
+        br_u32_array(r, st->u.xtalk.pair_z_off, 2u);
+        br_u32_array(r, st->u.xtalk.pair_pos_off, 2u);
         break;
 
     case DSP_STAGE_DECIMATOR:
@@ -300,6 +308,8 @@ static void read_stage(ByteReader *r, DspGpStage *st)
         st->u.decimator.phase_off      = br_u32(r);
         st->u.decimator.post_mul_count = br_u32(r);
         st->u.decimator.ring_bytes     = br_u32(r);
+        st->u.decimator.desc_off       = br_u32(r);
+        st->u.decimator.count_slot     = br_u32(r);
         break;
 
     default:
@@ -372,7 +382,11 @@ bool dsp_params_validate(const DspParamSet *ps)
         case DSP_STAGE_DUAL_BIQUAD:
         case DSP_STAGE_COMB_DELAY:
         case DSP_STAGE_MIX2TO1:
+            break;
         case DSP_STAGE_DECIMATOR:
+            if (st->u.decimator.desc_off == 0u || st->u.decimator.count_slot > 7u) {
+                return false;
+            }
             break;
         case DSP_STAGE_XTALK:
             if (st->u.xtalk.num_pairs == 0u || st->u.xtalk.num_pairs > 2u) {
@@ -380,6 +394,12 @@ bool dsp_params_validate(const DspParamSet *ps)
             }
             if (st->u.xtalk.delay_len == 0u || st->u.xtalk.delay_len > 64u) {
                 return false;
+            }
+            for (uint32_t k = 0u; k < st->u.xtalk.num_pairs; k++) {
+                if (st->u.xtalk.pair_dl_off[k] == 0u || st->u.xtalk.pair_dr_off[k] == 0u ||
+                    st->u.xtalk.pair_z_off[k] == 0u || st->u.xtalk.pair_pos_off[k] == 0u) {
+                    return false;
+                }
             }
             break;
         case DSP_STAGE_FDN_REVERB: {

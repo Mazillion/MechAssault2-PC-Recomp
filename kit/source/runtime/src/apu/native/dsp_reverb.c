@@ -325,10 +325,14 @@ static void rev_step_crossfade(DspMemView *m, uint32_t r5, const DspFdnReverbPar
                 m->xram[tmp_s + k] = st[p->st_stereo_delay_off];
             }
         } else if (active_mask & (1u << p->xfade_bits[4])) {
+            /* Last stage: the program's reset routine stops the ramp and clears
+             * phase AND mask before the shared "phase = 0; mask <<= 1" tail, so
+             * the shift sees 0 and the sequence ends (mask stays 0). Shifting the
+             * old mask instead kept the sequence running past the last stage and
+             * walked the target descriptor off the table. */
             st[p->ramp_step_off]   = DSP56_MASK24;
             st[p->xfade_phase_off] = 0u;
-            st[p->xfade_mask_off]  = dsp56_read24(dsp56_asl(dsp56_from_w24(active_mask), 1),
-                                                  DSP56_SCALE_NONE);
+            st[p->xfade_mask_off]  = 0u;
             return;
         } else {
             st[p->xfade_rd_off] = (st[p->xfade_rd_off] + p->desc_stride) & DSP56_MASK24;

@@ -59,6 +59,10 @@ class TestDspExtract(unittest.TestCase):
         self.assertEqual(dsp_extract._dsp56_imm8(0x061F90), 31)
         self.assertEqual(dsp_extract._dsp56_imm6(0x015080), 16)
         self.assertEqual(dsp_extract._dsp56_bit5(0x0CC482), 2)
+        # lua (r5+aa),r0: 7-bit offset split over bits 13-11 and 7-4
+        self.assertEqual(dsp_extract._dsp56_lua_off(0x040590), 9)
+        self.assertEqual(dsp_extract._dsp56_lua_off(0x040D80), 24)
+        self.assertEqual(dsp_extract._dsp56_lua_off(0x041D10), 49)
 
     def test_superexec_commit_and_ring_decode_synthetic(self) -> None:
         se = [0] * 0x100
@@ -74,6 +78,7 @@ class TestDspExtract(unittest.TestCase):
         se[0x8D] = 0x448200  # src_scratch_slot=2
         se[0x8F] = 0x638300  # word_count_slot=3
         se[0xE2] = 0x0059E0  # dma_desc_ctrl=0x59E0
+        se[0x44:0x47] = [0x56F400, 0x000025, 0x0BF080]  # move #$25,a; jsr (output ring DMA)
         se[0x48:0x4B] = [0x56F400, 0x00001E, 0x0BF080]  # move #$1e,a; jsr (post-FX DMA)
         se[0xA1] = 0x008000  # ring_base
         se[0xBC] = 0x000800  # ring_stride
@@ -82,7 +87,7 @@ class TestDspExtract(unittest.TestCase):
         commit = dsp_extract._decode_superexec_commit(se)
         self.assertEqual(
             commit,
-            (0x0800, 0, 6, 4, 0, 1, 0x0080, 0, 2, 3, 0x000C, 0x59E0, 0x001E),
+            (0x0800, 0, 6, 4, 0, 1, 0x0080, 0, 2, 3, 0x000C, 0x59E0, 0x001E, 0x0025),
         )
         rbase, rstride, rbins = dsp_extract._decode_superexec_ring(se)
         self.assertEqual((rbase, rstride, rbins), (0x8000, 0x800, [0, 2, 1, 4, 5, 3]))

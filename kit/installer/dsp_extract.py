@@ -27,7 +27,7 @@ except ImportError:
     from inspect_mgf import Mgf
 
 NDSP_MAGIC = 0x5053444E
-NDSP_VERSION = 5
+NDSP_VERSION = 7
 
 # Reverb graph opcodes matching DspReverbOpKind in dsp_params.h.
 REV_OP_ADD = 1
@@ -234,6 +234,12 @@ def _dsp56_short_addr(word: int) -> int:
     return (word >> 8) & 0x3F
 
 
+def _dsp56_lua_off(word: int) -> int:
+    """Decode the 7-bit signed offset of LUA (Rn+aa),Rd (0000 0100 00aa aRRR aaaa dddd)."""
+    v = (((word >> 11) & 0x7) << 4) | ((word >> 4) & 0xF)
+    return v - 0x80 if v & 0x40 else v
+
+
 def _dsp56_lea_off(word: int) -> int:
     """Decode 4-bit offset from LEA (Rn+imm),Rd (0x0405xx)."""
     return (word >> 4) & 0xF
@@ -242,14 +248,17 @@ def _dsp56_lea_off(word: int) -> int:
 def _decode_superexec_commit(se: list[int]) -> tuple[int, ...]:
     """Decode GP SuperExec doorbell commit copy rules from SuperExec PRAM.
 
-    Returns 13-tuple matching DspGpCommitParams in dsp_params.h:
+    Returns 14-tuple matching DspGpCommitParams in dsp_params.h:
       (hdr_scratch_off, hdr_xram_base, hdr_words, cmd_slot,
        pram_load_bit, commit_bit, dst_xram_base, dst_off_slot,
        src_scratch_slot, word_count_slot, dma_desc_xram, dma_desc_ctrl,
-       post_dma_desc_xram)
+       post_dma_desc_xram, ring_dma_desc_xram)
 
     post_dma_desc_xram is the descriptor of the SuperExec main loop's second
     DMA after the effects call ("move #desc,a" + "jsr dma_run"); 0 if the
+    image does not have that instruction pair there.
+    ring_dma_desc_xram is the first DMA after the effects call (the GP->EP
+    output ring chain, circular, offsets written back to X memory); 0 if the
     image does not have that instruction pair there.
     """
     if len(se) <= 0xE2:
@@ -269,6 +278,9 @@ def _decode_superexec_commit(se: list[int]) -> tuple[int, ...]:
     post_dma_desc_xram = 0
     if (se[0x48] & 0x00FFFFFF) == 0x56F400 and (se[0x4A] & 0x00FFFFFF) == 0x0BF080:
         post_dma_desc_xram = se[0x49] & 0x00FFFFFF
+    ring_dma_desc_xram = 0
+    if (se[0x44] & 0x00FFFFFF) == 0x56F400 and (se[0x46] & 0x00FFFFFF) == 0x0BF080:
+        ring_dma_desc_xram = se[0x45] & 0x00FFFFFF
     return (
         hdr_scratch_off,
         hdr_xram_base,
@@ -283,6 +295,7 @@ def _decode_superexec_commit(se: list[int]) -> tuple[int, ...]:
         dma_desc_xram,
         dma_desc_ctrl,
         post_dma_desc_xram,
+        ring_dma_desc_xram,
     )
 
 
@@ -836,8 +849,13 @@ def pack_stage(kind: int, fx: dict) -> bytes:
         bq2_off = _dsp56_lea_off(pw[0x32])
         pre_shift = (pw[0x2D] >> 1) & 0x3F
         mix_bit = _dsp56_bit5(pw[0x4B])
+        # The program keeps both stages' DF1 history in Y memory at the address held
+        # in X:(base+hist_ptr_off) ("move x:(r5+n),r4"), and the output buffer's
+        # previous sample (for accumulate) in X:(base+save_off).
+        hist_ptr_off = pw[0x17] & 0x00FFFFFF
+        save_off = _dsp56_short_off(pw[0x1F])
         out += struct.pack(
-            "<12I",
+            "<14I",
             flags_off,
             in_addr_off,
             out_addr_off,
@@ -850,6 +868,8 @@ def pack_stage(kind: int, fx: dict) -> bytes:
             2,
             0,
             mix_bit,
+            hist_ptr_off,
+            save_off,
         )
 
     elif kind == STAGE_COMB_DELAY:
@@ -934,8 +954,17 @@ def pack_stage(kind: int, fx: dict) -> bytes:
         out_addrs_off = pw[0x26] & 0x00FFFFFF
         enable_bit = _dsp56_bit5(pw[0x5D])
         delay_len = _dsp56_imm6(pw[0x6B]) if len(pw) > 0x6B else 11
+        # Per pair the program keeps everything in X memory (r5 = base): the two
+        # delay lines ("add #d,a" -> r3/r4), the two 1-pole filter states
+        # ("lua (r5+z),r0", second state at r0+z_r_rel) and the line position (n3,
+        # "move x:(r5+pos),n3"). Pair 0 is the subroutine at p:0x21, pair 1 at p:0x35.
+        z_r_rel = _dsp56_short_off(pw[0x51])
+        pair_dl = [_dsp56_imm6(pw[0x2A]), _dsp56_imm6(pw[0x3E])]
+        pair_dr = [_dsp56_imm6(pw[0x2D]), _dsp56_imm6(pw[0x41])]
+        pair_z = [_dsp56_lua_off(pw[0x32]), _dsp56_lua_off(pw[0x46])]
+        pair_pos = [pw[0x30] & 0x00FFFFFF, pw[0x44] & 0x00FFFFFF]
         out += struct.pack(
-            "<10I",
+            "<19I",
             2,
             delay_len,
             iir_a1_init,
@@ -946,6 +975,11 @@ def pack_stage(kind: int, fx: dict) -> bytes:
             out_addrs_off,
             flags_off,
             enable_bit,
+            z_r_rel,
+            *pair_dl,
+            *pair_dr,
+            *pair_z,
+            *pair_pos,
         )
 
     elif kind == STAGE_DECIMATOR:
@@ -956,8 +990,13 @@ def pack_stage(kind: int, fx: dict) -> bytes:
         ratio_off = _dsp56_short_off(pw[0x14])
         gain_off = _dsp56_short_off(pw[0x15])
         post_mul_count = _dsp56_imm8(pw[0x20])
+        # Output DMA descriptor at X:(base+desc_off) ("lua (r5+n),r0"); each frame
+        # the program writes the sample count to desc+count_slot and runs it (a
+        # circular scratch chain, offset written back by the DMA engine).
+        desc_off = _dsp56_lua_off(pw[0x28])
+        count_slot = _dsp56_short_off(pw[0x29])
         out += struct.pack(
-            "<8I",
+            "<10I",
             flags_off,
             in_addr_off,
             out_addr_off,
@@ -966,6 +1005,8 @@ def pack_stage(kind: int, fx: dict) -> bytes:
             phase_off,
             post_mul_count,
             fx["scratch_bytes"],
+            desc_off,
+            count_slot,
         )
 
     else:
@@ -1050,7 +1091,7 @@ def build_ndsp_blob(
     out += bytes.fromhex(fx_hash)
     out += bytes.fromhex(ep_hash)
     out += struct.pack(
-        "<3I6I13I",
+        "<3I6I14I",
         len(stage_blobs),
         ring_base,
         ring_stride,
