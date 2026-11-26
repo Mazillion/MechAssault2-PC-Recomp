@@ -1435,6 +1435,11 @@ static int row_count(){return page==0?13:page==1?(report_helper_ok()?7:6):page==
 static float row_top(){return page==0?90.f:99.f;}
 static float row_step(){return page==0?23.f:28.f;}
 static bool valid_row(int row){if(page==5)return report_row_valid(row);return row>=0&&row<row_count()&&!(page==3&&row<8&&binding_page*8+row>=PC_BINDING_COUNT);}
+/* 1.2.2 (report MSSHSS): the retail Audio form keeps its three volumes as SFX +0x84, Music +0x88, Voice +0x8C
+ * (sub_002202E8 applies +0x84/+0x88/+0x8C as 0x1FFFD SFX, 0x1FFFF Music, 0x1FFFE Voice; wiki AudioMgr), while our rows are Effects, Speech, Music.
+ * 1.1.x-1.2.1 used row-1 as the slot, so the Speech row moved the music and the Music row moved speech. */
+static int volume_slot(int row){static const int slots[4]={0,0,2,1};return row>=1&&row<=3?slots[row]:0;}
+
 static std::wstring row_text(int row)
 {
     wchar_t text[256];text[0]=0;
@@ -1463,7 +1468,7 @@ static std::wstring row_text(int row)
     else if(page==1)switch(row){
     case 0:lv(MA2_T_MASTER_VOLUME,fmt(MA2_T_PERCENT_VALUE,pc_setting_get(PC_VOLUME,100)));break;
     case 1:case 2:case 3:lv(row==1?MA2_T_EFFECTS_VOLUME:row==2?MA2_T_SPEECH_VOLUME:MA2_T_MUSIC_VOLUME,
-        fmt(MA2_T_PERCENT_VALUE,(int)(page_object?(guest(page_object+0x84+(row-1)*4)*100+32767)/65535:100)));break;
+        fmt(MA2_T_PERCENT_VALUE,(int)(page_object?(guest(page_object+0x84+volume_slot(row)*4)*100+32767)/65535:100)));break;
     case 4:{const int chosen=ma2_lang_chosen();   // 1.2.2: the game's language; the game loads it at start, so a change waits for a restart
         lv(MA2_T_LANGUAGE,std::wstring(ma2_text((Ma2PcText)(MA2_T_LANG_EN+chosen)))+(chosen!=ma2_lang()?ma2_text(MA2_T_LANGUAGE_RESTART):L""));break;}
     case 5:wcscpy_s(text,ma2_text(report_helper_ok()?MA2_T_REPORT_PROBLEM_ROW:MA2_T_BACK));break;
@@ -1818,7 +1823,8 @@ static int activate(int direction,bool confirm)
         else if(selection==4)ma2_lang_choose((ma2_lang_chosen()+direction+MA2_PC_LANG_COUNT)%MA2_PC_LANG_COUNT);   // 1.2.2: saved now, used at the next start
         else if(selection==5&&report_helper_ok()){if(confirm)report_enter(1);}
         else if(selection==(report_helper_ok()?6:5))return 2;
-        else if(selection<4){int &value=*(int *)(g_xbox_mem_offset+page_object+0x84+(selection-1)*4);value=std::clamp(value+direction*3277,0,65535);ma2_gui_volume(page_object,selection-1,value);}}
+        else if(selection<4){const int slot=volume_slot(selection);int &value=*(int *)(g_xbox_mem_offset+page_object+0x84+slot*4);value=std::clamp(value+direction*3277,0,65535);ma2_gui_volume(page_object,slot,value);
+            static const char *const row_names[4]={"","effects","speech","music"};fprintf(stderr,"[PC-MENU] volume row=%s value=%d%%\n",row_names[selection],(value*100+32767)/65535);}}
     else if(page==2)switch(selection){
     case 0:if(pc_setting_get(PC_KEYBOARD,1)&&!gamepad_connected())break;/* never leave the player with no input device */toggle(PC_KEYBOARD,1);break;case 1:toggle(PC_MOUSE_AIM,1);break;case 2:change(PC_MOUSE_SENSITIVITY,10,500,direction*10);break;case 3:toggle(PC_INVERT_Y,0);break;
     case 4:toggle(PC_INVERT_FLIGHT,0);break;
