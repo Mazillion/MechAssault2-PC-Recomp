@@ -27,6 +27,7 @@
 #include <xinput.h>
 #include "xinput_feedback.h"
 #include "xinput_test_shim.h"
+#include "sdl_pads.h"
 #pragma comment(lib, "xinput.lib")
 
 static BOOL  g_controller_connected[XBOX_MAX_CONTROLLERS] = { FALSE };
@@ -51,30 +52,44 @@ static DWORD g_last_packet[XBOX_MAX_CONTROLLERS] = { 0 };
  * connected slot is polled on every call. */
 #define XI_PROBE_MS 1000
 #define XI_TRIGGER_PRESS 30
+/* 1.2.2: host slots 0-3 are XInput's, exactly as before; 4-7 are pads XInput does not see (PlayStation,
+ * Switch, generic), read through SDL3 (sdl_pads.c). Every rule below treats them alike. */
+#define XI_XINPUT_SLOTS 4
+#define XI_HOST_SLOTS (XI_XINPUT_SLOTS + SDLP_SLOTS)
 typedef struct {
     BOOL connected;
     BOOL probed;            /* next_probe is valid */
     DWORD next_probe;       /* GetTickCount deadline for the next probe of an empty slot */
     WORD prev_buttons;
     BYTE prev_lt, prev_rt;
+    /* 1.2.2, the mirror filter (xi_mirror_check): the last button press, and whether this SDL pad is the same
+     * physical pad as an XInput one. */
+    WORD press_mask;
+    DWORD press_tick;
+    BOOL press_checked;
+    int mirror_score;
+    BOOL mirror;
 } XiSlot;
-static XiSlot xi_slot[4];
+static XiSlot xi_slot[XI_HOST_SLOTS];
 static SRWLOCK xi_lock = SRWLOCK_INIT;
 static volatile LONG xi_active_slot = 0;
 static volatile LONG xi_switch_epoch = 0;
 
 static DWORD xi_get(DWORD slot, XINPUT_STATE *state)
 {
+    if (slot >= XI_XINPUT_SLOTS) return sdlp_get_state(slot - XI_XINPUT_SLOTS, state);
     if (xs_enabled()) return xs_get_state(slot, state);
     return XInputGetState(slot, state);
 }
 static DWORD WINAPI xi_set(DWORD slot, XINPUT_VIBRATION *vibration)
 {
+    if (slot >= XI_XINPUT_SLOTS) return sdlp_set_state(slot - XI_XINPUT_SLOTS, vibration);
     if (xs_enabled()) return xs_set_state(slot, vibration);
     return XInputSetState(slot, vibration);
 }
 static DWORD xi_caps(DWORD slot, DWORD flags, XINPUT_CAPABILITIES *caps)
 {
+    if (slot >= XI_XINPUT_SLOTS) return sdlp_get_caps(slot - XI_XINPUT_SLOTS, flags, caps);
     if (xs_enabled()) return xs_get_caps(slot, flags, caps);
     return XInputGetCapabilities(slot, flags, caps);
 }
@@ -152,7 +167,7 @@ static void xi_split_assign_locked(int port, int slot, int dialog_replay)
         int on_pad = pc_input_p1_device() == PC_INPUT_GAMEPAD && xi_slot[active].connected;
         xi_split_p1 = split_p1_lock_for(xi_slot[active].connected ? (int)active : SPLIT_NO_SLOT, on_pad, slot);
     }
-    xi_split_port[port] = slot >= 0 && slot < 4 ? slot : SPLIT_NO_SLOT;
+    xi_split_port[port] = slot >= 0 && slot < XI_HOST_SLOTS ? slot : SPLIT_NO_SLOT;
     if (slot >= 0) {
         xi_split_hold[port] = 1;   /* the join press itself is not a menu press */
         xi_split_replay_tick[port] = dialog_replay ? (GetTickCount() | 1u) : 0;
@@ -249,14 +264,14 @@ static void xi_split_port_filter(DWORD port, XINPUT_STATE *state)
 }
 /* Join detection, from xi_poll_active (xi_lock held exclusively): returns the joining slot that the
  * hop must not take, or SPLIT_NO_SLOT. */
-static int xi_split_poll_join(const XINPUT_STATE state[4], const BOOL fresh[4], DWORD active, DWORD now)
+static int xi_split_poll_join(const XINPUT_STATE state[XI_HOST_SLOTS], const BOOL fresh[XI_HOST_SLOTS], DWORD active, DWORD now)
 {
     int pending = (int)InterlockedCompareExchange(&xi_split_join, 0, 0);
-    unsigned short pressed[4] = { 0, 0, 0, 0 };
+    unsigned short pressed[SPLIT_HOST_SLOTS] = { 0 };
     unsigned connected = 0;
     int i, slot, p1, dialog;
     if (pending != SPLIT_NO_SLOT || !xi_split_recent(&xi_split_window_tick)) return pending;
-    for (i = 0; i < 4; i++) if (fresh[i]) {
+    for (i = 0; i < XI_HOST_SLOTS; i++) if (fresh[i]) {
         connected |= 1u << i;
         pressed[i] = (unsigned short)(state[i].Gamepad.wButtons & ~xi_slot[i].prev_buttons);
     }
@@ -296,10 +311,87 @@ static DWORD xi_host_slot(DWORD guest_port)
     if (xi_split_mode()) return xi_split_slot(guest_port);
     return guest_port == 0 ? xbox_InputActiveSlot() : guest_port;
 }
+/* 1.2.2 (Button prompts): the kind of pad in a host slot, 0 = none, 1 = Xbox, 2 = PlayStation, 3 = other.
+ * XInput slots hold Xbox pads (or pads that pass for one: Steam Input, DS4Windows); SDL says what the rest are. */
+int xbox_InputSlotPadType(int slot)
+{
+    int connected;
+    if (slot < 0 || slot >= XI_HOST_SLOTS) return 0;
+    if (slot >= XI_XINPUT_SLOTS) return sdlp_pad_type((DWORD)(slot - XI_XINPUT_SLOTS));
+    AcquireSRWLockShared(&xi_lock);
+    connected = xi_slot[slot].connected;
+    ReleaseSRWLockShared(&xi_lock);
+    return connected ? 1 : 0;
+}
+static DWORD xi_host_slot(DWORD guest_port);
+/* The kind of pad that drives guest port `port` (0 = player 1), or 0 when no pad does. */
+int xbox_InputPortPadType(int port)
+{
+    DWORD slot;
+    if (port < 0 || port >= XBOX_MAX_CONTROLLERS) return 0;
+    slot = xi_host_slot((DWORD)port);
+    return slot == XI_NO_SLOT ? 0 : xbox_InputSlotPadType((int)slot);
+}
+
 static DWORD WINAPI xi_send_mapped(DWORD guest_port, XINPUT_VIBRATION *vibration)
 {
     DWORD slot = xi_host_slot(guest_port);
     return slot == XI_NO_SLOT ? ERROR_DEVICE_NOT_CONNECTED : xi_set(slot, vibration);
+}
+
+/* ---- 1.2.2: one pad read twice -----------------------------------------------------------------------
+ * DS4Windows (and tools like it) shows a PlayStation pad to XInput as an Xbox pad, while SDL3 still sees the
+ * real pad. Both would drive the game. When an SDL pad's button presses match an XInput pad's (the same
+ * buttons, within XI_MIRROR_MS) three times in a row, the SDL pad is a mirror: it is ignored and the XInput
+ * copy plays (Button prompts can still be set to PlayStation). The filter lets go when no XInput pad is left
+ * (the tool was closed) or the SDL pad is unplugged. XInput slots are never filtered. xi_lock held. */
+#define XI_MIRROR_MS 60
+#define XI_MIRROR_PRESSES 3
+static BOOL xi_usable(int slot) { return xi_slot[slot].connected && !xi_slot[slot].mirror; }
+static void xi_mirror_check(const XINPUT_STATE state[XI_HOST_SLOTS], const BOOL fresh[XI_HOST_SLOTS], DWORD now)
+{
+    int i, j, any_xinput = 0;
+    for (i = 0; i < XI_HOST_SLOTS; i++) {
+        WORD down;
+        if (!xi_slot[i].connected) {
+            xi_slot[i].mirror = FALSE; xi_slot[i].mirror_score = 0; xi_slot[i].press_tick = 0;
+            continue;
+        }
+        if (i < XI_XINPUT_SLOTS) any_xinput = 1;
+        if (!fresh[i]) continue;
+        down = (WORD)(state[i].Gamepad.wButtons & ~xi_slot[i].prev_buttons);
+        if (down) { xi_slot[i].press_mask = down; xi_slot[i].press_tick = now | 1u; xi_slot[i].press_checked = FALSE; }
+    }
+    for (j = XI_XINPUT_SLOTS; j < XI_HOST_SLOTS; j++) {
+        XiSlot *s = &xi_slot[j];
+        int match = 0;
+        if (!s->connected) continue;
+        if (s->mirror && !any_xinput) {
+            s->mirror = FALSE; s->mirror_score = 0;
+            fprintf(stderr, "[PC-INPUT] host slot %d is no longer a copy of an XInput pad (no XInput pad left): it plays again\n", j);
+            continue;
+        }
+        if (s->mirror || !s->press_tick || s->press_checked || now - s->press_tick < XI_MIRROR_MS) continue;
+        s->press_checked = TRUE;
+        if (xi_split_mode()) {   /* a split-screen guest's pad is another player, never a copy */
+            int p, guest = 0;
+            AcquireSRWLockShared(&xi_split_lock);
+            for (p = 1; p < SPLIT_PORTS; p++) if (xi_split_port[p] == j) guest = 1;
+            ReleaseSRWLockShared(&xi_split_lock);
+            if (guest) { s->mirror_score = 0; continue; }
+        }
+        for (i = 0; i < XI_XINPUT_SLOTS; i++) {
+            const XiSlot *x = &xi_slot[i];
+            DWORD gap = x->press_tick > s->press_tick ? x->press_tick - s->press_tick : s->press_tick - x->press_tick;
+            if (x->connected && x->press_tick && x->press_mask == s->press_mask && gap <= XI_MIRROR_MS) match = 1;
+        }
+        s->mirror_score = match ? s->mirror_score + 1 : 0;
+        if (s->mirror_score >= XI_MIRROR_PRESSES) {
+            s->mirror = TRUE;
+            fprintf(stderr, "[PC-INPUT] host slot %d presses every button an XInput pad presses (DS4Windows or a similar tool): "
+                    "ignored, the XInput copy plays\n", j);
+        }
+    }
 }
 
 /* Returns ERROR_SUCCESS and the active slot's state, or ERROR_DEVICE_NOT_CONNECTED
@@ -307,8 +399,8 @@ static DWORD WINAPI xi_send_mapped(DWORD guest_port, XINPUT_VIBRATION *vibration
  * previous poll and is gone now (the caller pauses the game). */
 static DWORD xi_poll_active(XINPUT_STATE *out, BOOL *lost)
 {
-    XINPUT_STATE state[4];
-    BOOL fresh[4] = { FALSE, FALSE, FALSE, FALSE };
+    XINPUT_STATE state[XI_HOST_SLOTS];
+    BOOL fresh[XI_HOST_SLOTS] = { FALSE };
     DWORD now = GetTickCount(), previous_active, active;
     BOOL was_connected, stop_old;
     DWORD result;
@@ -318,9 +410,10 @@ static DWORD xi_poll_active(XINPUT_STATE *out, BOOL *lost)
     AcquireSRWLockExclusive(&xi_lock);
     previous_active = active = (DWORD)xi_active_slot;
     was_connected = xi_slot[active].connected;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < XI_HOST_SLOTS; i++) {
         XiSlot *s = &xi_slot[i];
-        if (!s->connected && s->probed && (LONG)(now - s->next_probe) < 0) continue;
+        /* An empty XInput slot is costly to probe; an empty SDL slot is not (SDL looks for pads itself). */
+        if (i < XI_XINPUT_SLOTS && !s->connected && s->probed && (LONG)(now - s->next_probe) < 0) continue;
         if (xi_get((DWORD)i, &state[i]) == ERROR_SUCCESS) {
             if (!s->connected) {
                 /* A pad that just appeared has no "new press": remember what it already holds. */
@@ -338,13 +431,15 @@ static DWORD xi_poll_active(XINPUT_STATE *out, BOOL *lost)
             s->next_probe = now + XI_PROBE_MS;
         }
     }
+    xi_mirror_check(state, fresh, now);
+    for (i = XI_XINPUT_SLOTS; i < XI_HOST_SLOTS; i++) if (xi_slot[i].mirror) fresh[i] = FALSE;   /* a mirror never joins or hops */
     if (split) split_pending = xi_split_poll_join(state, fresh, active, now);   /* a join press never hops */
-    if (!xi_slot[active].connected) {
-        for (i = 0; i < 4; i++) if (xi_slot[i].connected && (!split || xi_split_hop_ok(i, split_pending))) { active = (DWORD)i; break; }
+    if (!xi_usable((int)active)) {
+        for (i = 0; i < XI_HOST_SLOTS; i++) if (xi_usable(i) && (!split || xi_split_hop_ok(i, split_pending))) { active = (DWORD)i; break; }
     } else {
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < XI_HOST_SLOTS; i++) {
             const XINPUT_GAMEPAD *g;
-            if ((DWORD)i == active || !xi_slot[i].connected || !fresh[i]) continue;
+            if ((DWORD)i == active || !xi_usable(i) || !fresh[i]) continue;
             if (split && !xi_split_hop_ok(i, split_pending)) continue;   /* a guest's or a joining pad */
             g = &state[i].Gamepad;
             if ((g->wButtons & ~xi_slot[i].prev_buttons) ||
@@ -355,7 +450,7 @@ static DWORD xi_poll_active(XINPUT_STATE *out, BOOL *lost)
             }
         }
     }
-    for (i = 0; i < 4; i++) if (fresh[i]) {
+    for (i = 0; i < XI_HOST_SLOTS; i++) if (fresh[i]) {
         xi_slot[i].prev_buttons = state[i].Gamepad.wButtons;
         xi_slot[i].prev_lt = state[i].Gamepad.bLeftTrigger;
         xi_slot[i].prev_rt = state[i].Gamepad.bRightTrigger;
@@ -365,11 +460,12 @@ static DWORD xi_poll_active(XINPUT_STATE *out, BOOL *lost)
         InterlockedIncrement(&xi_switch_epoch);
         fprintf(stderr, "[PC-INPUT] active controller slot %lu -> %lu (%s)\n",
                 (unsigned long)previous_active, (unsigned long)active,
+                xi_slot[previous_active].mirror ? "previous pad is a copy" :
                 xi_slot[previous_active].connected ? "button pressed" : "previous pad gone");
     }
     stop_old = active != previous_active && xi_slot[previous_active].connected;
     if (lost && was_connected && !xi_slot[previous_active].connected) *lost = TRUE;
-    if (xi_slot[active].connected) { *out = state[active]; result = ERROR_SUCCESS; }
+    if (xi_usable((int)active)) { *out = state[active]; result = ERROR_SUCCESS; }
     else result = ERROR_DEVICE_NOT_CONNECTED;
     ReleaseSRWLockExclusive(&xi_lock);
     if (stop_old) {
@@ -886,6 +982,7 @@ void xbox_InputAcknowledge(const XBOX_INPUT_STATE *state)
 void xbox_InputInit(void)
 {
     ensure_feedback_policy();
+    sdlp_available();   /* 1.2.2: start SDL3 (its own thread) so PlayStation pads are ready by the first poll */
     for (DWORD i = 0; i < XBOX_MAX_CONTROLLERS; i++) {
         XINPUT_STATE state;
         DWORD result = xi_get(i, &state);

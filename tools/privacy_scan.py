@@ -18,7 +18,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 THIRD_PARTY_EMAILS = {'aquynh@gmail.com', 'erikd@mega-nerd.com', 'jseward@acm.org', 'info@indiantypefoundry.com',
-                      'post@carrois.com'}
+                      'post@carrois.com', 'slouken@libsdl.org'}   # slouken: SDL's zlib notice (Licenses/SDL3-LICENSE.txt, 1.2.2)
 GAME_EXT = {'.xbe', '.iso', '.xiso', '.mgf', '.xwb', '.xsb', '.xgs', '.bik', '.wma', '.xmv', '.ggf', '.wdf', '.mgfont',
             '.tif', '.dds', '.pack'}
 SKIP_DIRS = {'.git', 'dist', '__pycache__'}

@@ -69,8 +69,9 @@ int main(void)
         const int none_in[SPLIT_PORTS] = { SPLIT_NO_SLOT, SPLIT_NO_SLOT, SPLIT_NO_SLOT, SPLIT_NO_SLOT };
         const int one_in[SPLIT_PORTS] = { SPLIT_NO_SLOT, 1, SPLIT_NO_SLOT, SPLIT_NO_SLOT };
         const int full[SPLIT_PORTS] = { SPLIT_NO_SLOT, 1, 2, 3 };
-        unsigned short none[4] = { 0, 0, 0, 0 }, start1[4] = { 0, SPLIT_PAD_START, 0, 0 }, start0[4] = { SPLIT_PAD_START, 0, 0, 0 };
-        unsigned short a1[4] = { 0, SPLIT_PAD_A, 0, 0 }, start2[4] = { 0, 0, SPLIT_PAD_START, 0 };
+        unsigned short none[SPLIT_HOST_SLOTS] = { 0 }, start1[SPLIT_HOST_SLOTS] = { 0, SPLIT_PAD_START }, start0[SPLIT_HOST_SLOTS] = { SPLIT_PAD_START };
+        unsigned short a1[SPLIT_HOST_SLOTS] = { 0, SPLIT_PAD_A }, start2[SPLIT_HOST_SLOTS] = { 0, 0, SPLIT_PAD_START };
+        unsigned short start5[SPLIT_HOST_SLOTS] = { 0, 0, 0, 0, 0, SPLIT_PAD_START };   /* 1.2.2: an SDL3 pad (host slot 5) */
         int p1pad = split_p1_pad(SPLIT_P1_NONE, 0, 1), p1kbm = split_p1_pad(SPLIT_P1_NONE, 0, 0);
         check(p1pad == 0 && p1kbm == SPLIT_NO_SLOT, "player 1's pad: the active pad only while player 1 uses a pad");
         check(split_p1_pad(SPLIT_P1_KBM, 0, 1) == SPLIT_NO_SLOT, "locked to the keyboard: no pad is player 1's");
@@ -85,6 +86,10 @@ int main(void)
         check(split_join_slot(0x7, start2, p1pad, one_in, 0) == SPLIT_NO_SLOT, "1.2.0: a third pad never joins (two players)");
         check(split_join_slot(0xF, start0, SPLIT_P1_KBM == -1 ? SPLIT_NO_SLOT : 0, full, 0) == SPLIT_NO_SLOT, "4 players: no free port, no join");
         check(split_join_slot(0x1, start1, SPLIT_NO_SLOT, none_in, 0) == SPLIT_NO_SLOT, "a slot with no pad never joins");
+        check(split_join_slot(0x21, start5, p1pad, none_in, 0) == 5, "1.2.2: START on a PlayStation pad (SDL slot 5) joins, Xbox pad 0 is player 1");
+        check(split_join_slot(0x21, start0, 5, none_in, 0) == 0, "1.2.2: player 1 on the PlayStation pad, START on the Xbox pad joins");
+        check(split_join_slot(0x21, start5, 5, none_in, 0) == SPLIT_NO_SLOT, "1.2.2: START on player 1's own PlayStation pad never joins");
+        check(split_hop_allowed(5, one_in, SPLIT_NO_SLOT) && !split_hop_allowed(1, one_in, SPLIT_NO_SLOT), "1.2.2: the hop may take an SDL pad, never a guest's");
         check(split_next_port(none_in, 0x1) == 1 && split_next_port(one_in, 0x3) == SPLIT_NO_SLOT && split_next_port(full, 0xF) == SPLIT_NO_SLOT,
               "1.2.0: the guest takes port 1, no further port");
         /* ---- input: who drives which port ---- */

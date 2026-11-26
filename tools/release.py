@@ -1085,6 +1085,8 @@ def st_deps(g):
     if miss:
         return {'status': 'FAIL', 'summary': 'config needs %s (an extracted copy, checked against the lock)' % miss}
     args = [sys.executable, 'tools/fetch_deps.py', '--from', 'capstone=%s' % g.cfg['capstone']]
+    if g.cfg.get('sdl3') and Path(g.cfg['sdl3']).is_dir():           # 1.2.2: an extracted SDL3 x64 zip (else it is downloaded and hash-checked)
+        args += ['--from', 'sdl3=%s' % g.cfg['sdl3']]
     if g.cfg.get('ffmpeg') and Path(g.cfg['ffmpeg']).is_dir():
         args += ['--from', 'ffmpeg=%s' % g.cfg['ffmpeg']]
     code, secs = run_logged(args, g.logs / 'deps.txt', cwd=g.clone)
@@ -1999,6 +2001,8 @@ def cmd_preview(a):
         if run_logged(cmd, out / 'logs' / 'stamp.txt', cwd=clone)[0]:
             raise SystemExit('stamp commit failed')
     args = [sys.executable, 'tools/fetch_deps.py', '--from', 'capstone=%s' % cfg['capstone']]
+    if cfg.get('sdl3') and Path(cfg['sdl3']).is_dir():               # 1.2.2: an extracted SDL3 x64 zip (else it is downloaded and hash-checked)
+        args += ['--from', 'sdl3=%s' % cfg['sdl3']]
     if run_logged(args, out / 'logs' / 'deps.txt', cwd=clone)[0]:
         raise SystemExit('fetch_deps failed (%s)' % (out / 'logs' / 'deps.txt'))
     code, secs = run_logged([sys.executable, 'tools/build_release.py', '--build-dir', cfg['build_dir']], out / 'logs' / 'build.txt', cwd=clone)

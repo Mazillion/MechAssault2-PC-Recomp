@@ -27,6 +27,8 @@ extern "C" ptrdiff_t g_xbox_mem_offset;
 // button press, with empty slots probed once a second. The settings page and the Editor button read it too.
 extern "C" DWORD xbox_InputPollHostState(XINPUT_STATE *state);
 extern "C" BOOL xbox_InputAnyPadConnected(void);
+extern "C" int xbox_InputPortPadType(int port);
+#include "pc_prompt_style.h"
 static uint32_t &guest(uint32_t address){return *(uint32_t *)(g_xbox_mem_offset+address);}
 static char ini_path[MAX_PATH];
 static std::atomic<DWORD> menu_time;
@@ -276,7 +278,11 @@ static void draw_editor_hint(ImDrawList *list,const float b[4],bool pad){
     const char *label="Editor";ImVec2 ls=font->CalcTextSizeA(size,FLT_MAX,0,label);
     float key_w=pad?h*.68f:font->CalcTextSizeA(size,FLT_MAX,0,"E").x,gap=h*.45f,total=key_w+gap+ls.x;
     float x=(b[0]+b[2]-total)*.5f,y=(b[1]+b[3]-ls.y)*.5f;
-    if(pad){ImVec2 c(x+key_w*.5f,(b[1]+b[3])*.5f);float r=key_w*.5f;
+    if(pad&&pc_prompt_style(0)==PC_PROMPTS_PLAYSTATION){   // 1.2.2: a PlayStation pad: Triangle, green on a dark button
+        ImVec2 c(x+key_w*.5f,(b[1]+b[3])*.5f);float r=key_w*.5f,t=r*.55f;
+        list->AddCircleFilled(c,r,IM_COL32(30,33,40,255),24);
+        list->AddTriangle(ImVec2(c.x,c.y-t),ImVec2(c.x+t*.87f,c.y+t*.5f),ImVec2(c.x-t*.87f,c.y+t*.5f),IM_COL32(64,200,150,255),std::max(1.5f,r*.14f));}
+    else if(pad){ImVec2 c(x+key_w*.5f,(b[1]+b[3])*.5f);float r=key_w*.5f;
         list->AddCircleFilled(c,r,IM_COL32(206,190,40,255),24);
         ImVec2 ys=font->CalcTextSizeA(size*.8f,FLT_MAX,0,"Y");
         list->AddText(font,size*.8f,ImVec2(c.x-ys.x*.5f,c.y-ys.y*.5f),IM_COL32(15,26,38,255),"Y");}
@@ -420,6 +426,7 @@ static void save_settings(bool apply_window)
     write_int("Input","Keyboard",pc_setting_get(PC_KEYBOARD,1));write_int("Input","MouseAim",pc_setting_get(PC_MOUSE_AIM,1));
     write_int("Input","MouseSensitivity",pc_setting_get(PC_MOUSE_SENSITIVITY,100));write_int("Input","InvertY",pc_setting_get(PC_INVERT_Y,0));
     write_int("Input","InvertFlight",pc_setting_get(PC_INVERT_FLIGHT,0));
+    write_int("Input","ButtonPrompts",pc_setting_get(PC_BUTTON_PROMPTS,0));
     write_int("Input","PauseOnFocusLoss",ma2_pc_ini_get_int("Input","PauseOnFocusLoss",1)!=0);   /* W-10: keep the keys visible */
     write_int("Audio","MuteInBackground",ma2_pc_ini_get_int("Audio","MuteInBackground",1)!=0);
     for(int i=0;i<PC_BINDING_COUNT;i++)write_int("Bindings",binding_names[i],pc_binding_get((PcBinding)i,default_keys[i]));
@@ -588,6 +595,7 @@ static const char *const msg_text_hint_keys="Up/Down: Choose    Enter: Open    T
 static const char *const msg_text_hint_pad="D-pad: Choose    A: Select    LB/RB: Scroll    B: Back";
 static const char *const msg_text_key_keys="M";
 static const char *const msg_text_key_pad="View";
+static const char *const msg_text_key_ps="Touchpad";   // 1.2.2: the same button (Back) on a PlayStation pad
 static const char *const msg_releases_url="https://github.com/Mazillion/MechAssault2-PC-Recomp/releases";
 static const char *const reply_text_answer="Your answer:";
 static const char *const reply_text_type="(type here)";
@@ -1081,7 +1089,8 @@ static void draw_envelope(ImDrawList *list,float width,float height,float sx,flo
     list->AddLine(ImVec2(x0+1*u,y0+1*u),ImVec2((x0+x1)*.5f,y0+s*.55f),c,std::max(1.5f,2*u));
     list->AddLine(ImVec2(x1-1*u,y0+1*u),ImVec2((x0+x1)*.5f,y0+s*.55f),c,std::max(1.5f,2*u));
     ImFont *font=ImGui::GetFont();float ks=std::max(11.f,8.5f*u);
-    const char *key=pc_input_device()==PC_INPUT_GAMEPAD?msg_text_key_pad:msg_text_key_keys;
+    const int style=pc_prompt_style(0);
+    const char *key=style==PC_PROMPTS_PLAYSTATION?msg_text_key_ps:style==PC_PROMPTS_XBOX?msg_text_key_pad:msg_text_key_keys;
     ImVec2 kt=font->CalcTextSizeA(ks,FLT_MAX,0,key);ImVec2 kp((x0+x1-kt.x)*.5f,y1+6*u);
     list->AddRectFilled(ImVec2(kp.x-6*u,kp.y-3*u),ImVec2(kp.x+kt.x+6*u,kp.y+kt.y+3*u),IM_COL32(15,26,38,220),3*u);
     list->AddText(font,ks,kp,hover?C_YELLOW:C_WHITE,key);
@@ -1344,7 +1353,7 @@ static void check_optional_content(){
     if(!texture_installed[std::clamp(pc_setting_get(PC_TEXTURE_QUALITY,0),0,2)])pc_setting_set(PC_TEXTURE_QUALITY,0);
     if(!videos_installed&&pc_setting_get(PC_FMV_QUALITY,0))pc_setting_set(PC_FMV_QUALITY,0);
 }
-static int row_count(){return page==0?13:page==1?(report_helper_ok()?6:5):page==2?9:page==4?4:10;}
+static int row_count(){return page==0?13:page==1?(report_helper_ok()?6:5):page==2?9:page==4?5:10;}
 // Row geometry of the native pages (640x480 units), as laid out by build_pc_assets.py.
 static float row_top(){return page==0?90.f:99.f;}
 static float row_step(){return page==0?23.f:28.f;}
@@ -1396,8 +1405,12 @@ static std::wstring row_text(int row)
     else if(page==4)switch(row){
     case 0:swprintf_s(text,L"Invert right stick Y:  %s",ma2_gui_controller_option(page_object,0)?L"On":L"Off");break;
     case 1:swprintf_s(text,L"Vibration:  %s",ma2_gui_controller_option(page_object,1)?L"On":L"Off");break;
-    case 2:wcscpy_s(text,L"Keyboard and mouse settings...");break;
-    case 3:wcscpy_s(text,L"Back");break;}
+    case 2:{   // 1.2.2: Automatic follows the pad in use (SDL3 tells PlayStation pads apart); Xbox / PlayStation fix the names
+        int v=std::clamp(pc_setting_get(PC_BUTTON_PROMPTS,0),0,2),seen=xbox_InputPortPadType(0);
+        if(v==0&&seen)swprintf_s(text,L"Button prompts:  Automatic (%s)",seen==2?L"PlayStation":L"Xbox");
+        else swprintf_s(text,L"Button prompts:  %s",v==1?L"Xbox":v==2?L"PlayStation":L"Automatic");break;}
+    case 3:wcscpy_s(text,L"Keyboard and mouse settings...");break;
+    case 4:wcscpy_s(text,L"Back");break;}
     if(!*text)return L"";
     return std::wstring(row==selection?L">  ":L"   ")+text;
 }
@@ -1407,7 +1420,9 @@ extern "C" uint32_t ma2_pc_page_text(uint32_t id)
     if(entry==0)return ma2_pc_wide(group==1&&page==5?L"REPORT A PROBLEM":group==0?L"DISPLAY SETTINGS":group==1?L"AUDIO SETTINGS":L"CONTROLS");
     if(entry>=1&&entry<=13)return ma2_pc_wide(row_text(entry-1).c_str());
     if(entry==18)return ma2_pc_wide(L"Distance:  0 = 0.5x     50 = Original     100 = 2x");
-    return ma2_pc_wide(pc_input_device()==PC_INPUT_GAMEPAD?L"D-pad: Navigate / Adjust     A: Select     B: Back":L"Arrows: Navigate / Adjust    Enter: Select    Esc: Back");
+    int style=pc_prompt_style(0);
+    return ma2_pc_wide(style==PC_PROMPTS_PLAYSTATION?L"D-pad: Navigate / Adjust     Cross: Select     Circle: Back":
+                       style==PC_PROMPTS_XBOX?L"D-pad: Navigate / Adjust     A: Select     B: Back":L"Arrows: Navigate / Adjust    Enter: Select    Esc: Back");
 }
 extern "C" void ma2_pc_input_context_update(void)
 {
@@ -1736,8 +1751,9 @@ static int activate(int direction,bool confirm)
     else if(page==3&&confirm){if(selection==8){binding_page=(binding_page+1)%3;selection=0;}else if(selection==9){page=2;selection=4;}else if(binding_page*8+selection<PC_BINDING_COUNT)waiting_binding=binding_page*8+selection;}
     else if(page==4){
         if(selection<2)ma2_gui_controller_set(page_object,selection,!ma2_gui_controller_option(page_object,selection));
-        else if(selection==2&&confirm){page=2;selection=0;}
-        else if(selection==3)return 2;
+        else if(selection==2)pc_setting_set(PC_BUTTON_PROMPTS,(std::clamp(pc_setting_get(PC_BUTTON_PROMPTS,0),0,2)+direction+3)%3);
+        else if(selection==3&&confirm){page=2;selection=0;}
+        else if(selection==4)return 2;
     }
     page_dirty=true;return 0;
 }
@@ -1837,6 +1853,8 @@ extern "C" int ma2_pc_submenu_update(uint32_t object,uint32_t vtable)
     if(page==5){static int blink=-1,shown_state=-1;int b=report_cursor_on();int st=report_state;
         if(st==2&&shown_state!=2)selection=report_outcome.ok?REPORT_BACK:REPORT_SEND;   // the outcome: Back, or Try again
         if(b!=blink||st!=shown_state){blink=b;shown_state=st;page_dirty=true;}}
+    {static int shown_style=-1,shown_pad=-1;int style=pc_prompt_style(0),pad=page==4?xbox_InputPortPadType(0):0;   // 1.2.2: a pad of another kind took over
+     if(style!=shown_style||pad!=shown_pad){shown_style=style;shown_pad=pad;page_dirty=true;}}
     if(page_dirty||last_revision!=pc_input_revision())refresh_page();return 0;
 }
 extern "C" int ma2_pc_video_menu_update(uint32_t object){return ma2_pc_submenu_update(object,0x48B360);}
@@ -2073,11 +2091,12 @@ static void render(void *device_ptr,void *context_ptr,void *window_ptr,unsigned 
 extern "C" void ma2_pc_settings_initialize(const char *ini)
 {
     GetFullPathNameA(ini,MAX_PATH,ini_path,nullptr);output_width=env_int("RECOMP_WINDOW_WIDTH",1280);output_height=env_int("RECOMP_WINDOW_HEIGHT",960);fullscreen=env_int("RECOMP_FULLSCREEN",0)!=0;pc_render_size(output_width,output_height);
-    const char *env_names[PC_SETTING_COUNT]={"RECOMP_VSYNC","RECOMP_FRAME_LIMIT","RECOMP_PRESERVE_ASPECT","RECOMP_SCALE_FILTER","RECOMP_AUDIO_VOLUME","RECOMP_MOUSE_AIM","RECOMP_MOUSE_SENSITIVITY","RECOMP_INVERT_Y","RECOMP_KEYBOARD","RECOMP_RENDER_SCALE","RECOMP_SHOW_FPS","RECOMP_DRAW_DISTANCE","RECOMP_TEXTURE_QUALITY","RECOMP_FMV_QUALITY","RECOMP_INVERT_FLIGHT","RECOMP_SHADER_PRELOAD"};
-    const int values[PC_SETTING_COUNT]={0,144,1,1,100,1,100,0,1,0,0,50,0,0,0,1};for(int i=0;i<PC_SETTING_COUNT;i++)pc_setting_set((PcSetting)i,env_int(env_names[i],values[i]));
+    const char *env_names[PC_SETTING_COUNT]={"RECOMP_VSYNC","RECOMP_FRAME_LIMIT","RECOMP_PRESERVE_ASPECT","RECOMP_SCALE_FILTER","RECOMP_AUDIO_VOLUME","RECOMP_MOUSE_AIM","RECOMP_MOUSE_SENSITIVITY","RECOMP_INVERT_Y","RECOMP_KEYBOARD","RECOMP_RENDER_SCALE","RECOMP_SHOW_FPS","RECOMP_DRAW_DISTANCE","RECOMP_TEXTURE_QUALITY","RECOMP_FMV_QUALITY","RECOMP_INVERT_FLIGHT","RECOMP_SHADER_PRELOAD","RECOMP_BUTTON_PROMPTS"};
+    const int values[PC_SETTING_COUNT]={0,144,1,1,100,1,100,0,1,0,0,50,0,0,0,1,0};for(int i=0;i<PC_SETTING_COUNT;i++)pc_setting_set((PcSetting)i,env_int(env_names[i],values[i]));
     pc_setting_set(PC_DRAW_DISTANCE,std::clamp(pc_setting_get(PC_DRAW_DISTANCE,50),0,100));
     pc_setting_set(PC_TEXTURE_QUALITY,std::clamp(pc_setting_get(PC_TEXTURE_QUALITY,0),0,2));
     pc_setting_set(PC_FMV_QUALITY,std::clamp(pc_setting_get(PC_FMV_QUALITY,0),0,1));
+    pc_setting_set(PC_BUTTON_PROMPTS,std::clamp(pc_setting_get(PC_BUTTON_PROMPTS,0),0,2));
     init_default_keys(nullptr);
     {int f=pc_setting_get(PC_FRAME_LIMIT,144);if(f<=0)pc_setting_set(PC_FRAME_LIMIT,144);else if(f<30)pc_setting_set(PC_FRAME_LIMIT,30);} // a typo in the ini must not run the game at 5 fps; Unlimited (0) is gone (playtest 11-04: high step rates broke VTOL thrust) -> 144
     for(int i=0;i<PC_BINDING_COUNT;i++){int key=GetPrivateProfileIntA("Bindings",binding_names[i],default_keys[i],ini_path);pc_binding_set((PcBinding)i,key>0&&key<256?key:default_keys[i]);}

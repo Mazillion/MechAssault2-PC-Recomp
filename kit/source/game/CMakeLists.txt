@@ -67,6 +67,7 @@ set(GAME_SOURCES
     src/pc_draw_distance.c
     src/pc_gui_bridge.c
     src/pc_prompts.cpp
+    src/pc_prompt_style.c
     src/pc_storage.c
     src/bink_native.c
     # PC release additions (tank fixed step, cinematics, offline bots)
