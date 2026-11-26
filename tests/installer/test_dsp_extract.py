@@ -13,6 +13,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "kit" / "installer"))
 
+import isolate  # noqa: E402,F401  (never the real %LOCALAPPDATA%; first)
 import dsp_extract
 
 
