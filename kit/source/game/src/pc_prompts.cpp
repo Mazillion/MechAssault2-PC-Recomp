@@ -31,6 +31,10 @@ static std::wstring key_name(PcBinding action)
     if(key==VK_MBUTTON)return L"Middle mouse";
     if(key==VK_XBUTTON1)return L"Mouse 4";
     if(key==VK_XBUTTON2)return L"Mouse 5";
+#ifdef PC_VK_WHEEL_UP /* 1.2.2 QTE lane: the mouse wheel as bindable keys (pc_frontend.h) */
+    if(key==PC_VK_WHEEL_UP)return L"Wheel up";
+    if(key==PC_VK_WHEEL_DOWN)return L"Wheel down";
+#endif
     if(key==VK_RETURN)return L"Enter";
     if(key==VK_ESCAPE)return L"Esc";
     wchar_t name[48];UINT scan=ma2_key_name_scan(key);
@@ -273,6 +277,10 @@ extern "C" uint32_t ma2_pc_localized(uint32_t id,uint32_t original)
     return original;
 }
 
+/* The old QTE caption (drawn over the game's sprite). The QTE lane's sprites replace it and remove its only caller
+ * in pc_gui_bridge.c; the same branch defines PC_VK_WHEEL_UP, so this block compiles out once it merges.
+ * Delete the block and Ma2QteCaption (pc_settings.h) after that merge. */
+#ifndef PC_VK_WHEEL_UP
 static const signed char qte_font10_advances[128]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,11,4,4,5,-1,7,10,8,3,4,4,5,7,4,4,4,4,7,7,7,7,7,7,7,7,7,7,4,4,7,-1,7,7,11,8,8,8,8,8,7,9,8,4,6,8,7,9,8,9,8,9,8,8,7,8,8,10,8,8,7,4,4,4,-1,6,-1,7,7,6,7,7,4,7,7,4,4,6,4,10,7,7,7,7,4,6,4,7,6,8,6,6,6,-1,-1,-1,-1,-1};
 /* Private staged candidate. Original font10 advance table is appended by stage_candidate.py. */
 static int qte_advance(const std::wstring &text)
@@ -328,3 +336,4 @@ extern "C" int ma2_pc_qte_caption(unsigned mask,Ma2QteCaption *out)
     if(!out->label){*out={};return 0;}
     return 1;
 }
+#endif /* !PC_VK_WHEEL_UP */

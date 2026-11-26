@@ -29,7 +29,8 @@ uint32_t xbox_HeapAlloc(uint32_t bytes, uint32_t align)
 static int test_style, test_context = PC_INPUT_GAMEPLAY;
 static unsigned test_revision = 1;
 extern "C" {
-int pc_binding_get(enum PcBinding action, int fallback) { (void)action; return fallback; }
+static int test_bound_action = -1, test_bound_key;
+int pc_binding_get(enum PcBinding action, int fallback) { return (int)action == test_bound_action ? test_bound_key : fallback; }
 enum PcInputContext pc_input_context(void) { return (enum PcInputContext)test_context; }
 unsigned pc_input_revision(void) { return test_revision; }
 enum PcInputDevice pc_input_device(void) { return test_style ? PC_INPUT_GAMEPAD : PC_INPUT_KEYBOARD_MOUSE; }
@@ -125,6 +126,13 @@ int main()
         checks++;
         if (guest_string(ma2_pc_localized(0x70010000u + n, 0)) != keys[n]) { failures++; wprintf(L"FAIL footer key %u\n", n); }
     }
+#ifdef PC_VK_WHEEL_UP
+    /* The QTE lane's wheel bindings have names. */
+    test_bound_action = PC_A;
+    test_bound_key = PC_VK_WHEEL_UP; checks++; if (key_name(PC_A) != L"Wheel up") { failures++; wprintf(L"FAIL wheel up\n"); }
+    test_bound_key = PC_VK_WHEEL_DOWN; checks++; if (key_name(PC_A) != L"Wheel down") { failures++; wprintf(L"FAIL wheel down\n"); }
+    test_bound_action = -1;
+#endif
     wprintf(L"prompts_style_test: %d checks, %d failed\n", checks, failures);
 #endif
     return failures ? 1 : 0;
