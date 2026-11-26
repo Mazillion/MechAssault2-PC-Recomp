@@ -3,7 +3,10 @@
 #include "platform/pc_frontend.h"
 #include "ma2_startup_policy.h"
 #include "pc_prompt_style.h"
+#include "pc_prompts_lang.h"
 #include <windows.h>
+#include <cstdio>
+#include <vector>
 #include <string>
 #include <unordered_map>
 #include <mutex>
@@ -134,6 +137,81 @@ static void replace_bare_buttons(std::wstring &text,bool ps=false)
         }
     }
 }
+/* 1.2.2: the other five languages. Their prompt words are learnt once from the player's text.mgf (each text lined
+ * up with its English twin, pc_prompts_lang.cpp); nothing learnt = the game's own words, as in 1.2.1. */
+extern "C" BOOL xbox_translate_path(const char *xbox_path, WCHAR *host_path_buf, DWORD buf_size);
+static const ma2prompt::Lang *local_prompts()
+{
+    static std::once_flag once;
+    static ma2prompt::Table english, local;
+    static ma2prompt::Lang lang;
+    static bool ready = false;
+    std::call_once(once, [] {
+        WCHAR host[MAX_PATH];
+        if (!xbox_translate_path("D:\\text.mgf", host, MAX_PATH)) return;
+        HANDLE h = CreateFileW(host, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return;
+        std::vector<uint8_t> bytes;
+        LARGE_INTEGER size{};
+        if (GetFileSizeEx(h, &size) && size.QuadPart > 64 && size.QuadPart < (64 << 20)) {
+            bytes.resize((size_t)size.QuadPart);
+            DWORD got = 0;
+            if (!ReadFile(h, bytes.data(), (DWORD)bytes.size(), &got, nullptr) || got != bytes.size()) bytes.clear();
+        }
+        CloseHandle(h);
+        std::string folder = ma2_lang_ini_name(ma2_lang());
+        for (auto &c : folder) c = (char)tolower((unsigned char)c);
+        if (bytes.empty() || !ma2prompt::read_text_tables(bytes, "english", english) ||
+            !ma2prompt::read_text_tables(bytes, folder.c_str(), local)) {
+            fprintf(stderr, "[LANG] prompts: text.mgf not readable; the game's own words\n");
+            return;
+        }
+        lang.learn(local, english, ma2_lang() == MA2_PC_LANG_JA);
+        ready = lang.learnt();
+        fprintf(stderr, "[LANG] prompts: %s\n", ready ? lang.summary().c_str() : "nothing learnt; the game's own words");
+    });
+    return ready ? &lang : nullptr;
+}
+static std::wstring local_label(ma2prompt::Control c, const std::wstring &english_following, bool pad)
+{
+    using namespace ma2prompt;
+    if (pad) switch (c) {
+        case WHITE: return L"RB"; case BLACK: return L"LB"; case RT: return L"RT"; case LT: return L"LT";
+        case START: return L"Menu"; default: return std::wstring();   /* A B X Y, sticks, D-pad: the game's words */
+    }
+    switch (c) {
+        case A: return button_label(PC_A, english_following);
+        case B: return button_label(PC_B, english_following);
+        case X: return button_label(PC_X, english_following);
+        case Y: return button_label(PC_Y, english_following);
+        case START: return button_label(PC_START, english_following);
+        case WHITE: return key_name(PC_WHITE);
+        case BLACK: return key_name(PC_BLACK);
+        case RT: return key_name(PC_MOUSE_FIRE);
+        case LT: return key_name(PC_MOUSE_ALT_FIRE);
+        case LCLICK: return key_name(PC_LEFT_THUMB);
+        case RCLICK: return key_name(PC_RIGHT_THUMB);
+        case LSTICK: return key_name(PC_MOVE_FORWARD) + L" / " + key_name(PC_MOVE_LEFT) + L" / " + key_name(PC_MOVE_BACK) + L" / " + key_name(PC_MOVE_RIGHT);
+        case RSTICK: return ma2_text(MA2_T_PROMPT_MOUSE);
+        case DPAD: return ma2_text(MA2_T_PROMPT_ARROWS);
+        default: return std::wstring();
+    }
+}
+/* RECOMP_LANG_TRACE=1: each rewritten prompt, once per input change, as UTF-8 (tests read the log). */
+static void trace_prompt(const std::wstring &was,const std::wstring &now)
+{
+    static int trace=-1;
+    if(trace<0){const char *e=getenv("RECOMP_LANG_TRACE");trace=e && *e && *e!='0';}
+    if(!trace)return;
+    auto utf8=[](const std::wstring &w){
+        std::string s(w.size()*3+1,'\0');
+        int n=WideCharToMultiByte(CP_UTF8,0,w.c_str(),(int)w.size(),&s[0],(int)s.size(),nullptr,nullptr);
+        s.resize(n>0?(size_t)n:0);
+        for(auto &c:s)if(c=='\r'||c=='\n')c=' ';
+        return s;
+    };
+    fprintf(stderr,"[LANG] prompt: %s => %s\n",utf8(was).c_str(),utf8(now).c_str());
+}
 extern "C" uint32_t ma2_pc_prompt_text(uint32_t original)
 {
     if(original<0x10000 || original>=0x04000000)return original;
@@ -158,6 +236,17 @@ extern "C" uint32_t ma2_pc_prompt_text(uint32_t original)
     auto previous=cache.results.find(text);
     if(previous!=cache.results.end())return previous->second?previous->second:original;
     bool pad=style!=PC_PROMPTS_KEYBOARD,ps=style==PC_PROMPTS_PLAYSTATION;
+    if(ma2_lang()!=MA2_PC_LANG_EN) {
+        const ma2prompt::Lang *L=local_prompts();
+        uint32_t result=0;
+        if(L && !L->keep_as_is(text) &&
+           L->rewrite(text,[pad](ma2prompt::Control c,const std::wstring &f){return local_label(c,f,pad);},!pad,nullptr))
+            result=ma2_pc_wide(text.c_str());
+        if(result)trace_prompt(before,text);
+        if(cache.results.size()>=128)cache.results.clear();
+        cache.results.emplace(std::move(before),result);
+        return result?result:original;
+    }
     /* Add Guest (split screen): the new player joins on a controller, never on the keyboard, so the
      * dialog keeps the game's own text, "Press START on the new player's controller." (owner 11-23:
      * START, not a pad brand's name for it). Every other prompt is rewritten as before. */
@@ -217,6 +306,7 @@ extern "C" uint32_t ma2_pc_prompt_text(uint32_t original)
         replace(text,L"right thumbstick",L"mouse");
     }
     uint32_t result=before==text?0:ma2_pc_wide(text.c_str());
+    if(result)trace_prompt(before,text);
     /* Match by text rather than guest address: temporary strings and level
      * reloads reuse addresses. A zero entry means return this caller's own
      * unchanged pointer. Input revisions keep live tutorials responsive. */

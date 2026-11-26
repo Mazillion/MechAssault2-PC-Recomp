@@ -69,6 +69,7 @@ set(GAME_SOURCES
     src/pc_prompts.cpp
     src/pc_prompt_style.c
     src/pc_lang.cpp
+    src/pc_prompts_lang.cpp
     src/pc_storage.c
     src/bink_native.c
     # PC release additions (tank fixed step, cinematics, offline bots)

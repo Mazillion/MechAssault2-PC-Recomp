@@ -153,6 +153,8 @@
 {0, {L"Mouse 4", L"Souris 4", L"Maustaste 4", L"Mouse 4", L"\u30DE\u30A6\u30B9 4", L"Rat\u00F3n 4"}}, /* key_mouse4 */
 {0, {L"Mouse 5", L"Souris 5", L"Maustaste 5", L"Mouse 5", L"\u30DE\u30A6\u30B9 5", L"Rat\u00F3n 5"}}, /* key_mouse5 */
 {0, {L"Key %u", L"Touche %u", L"Taste %u", L"Tasto %u", L"\u30AD\u30FC %u", L"Tecla %u"}}, /* key_unknown */
+{0, {L"mouse", L"souris", L"Maus", L"mouse", L"\u30DE\u30A6\u30B9", L"rat\u00F3n"}}, /* prompt_mouse */
+{0, {L"arrow keys", L"fl\u00E8ches", L"Pfeiltasten", L"frecce", L"\u65B9\u5411\u30AD\u30FC", L"flechas"}}, /* prompt_arrows */
 {0, {L"Enter", L"Entr\u00E9e", L"Enter", L"Invio", L"Enter", L"Intro"}}, /* footer_enter */
 {0, {L"Esc", L"Esc", L"Esc", L"Esc", L"Esc", L"Esc"}}, /* footer_esc */
 {0, {L"LMB", L"CG", L"LMT", L"TS", L"\u5DE6\u30AF\u30EA\u30C3\u30AF", L"BI"}}, /* short_lmb */
@@ -248,3 +250,23 @@
 {0, {L"Oct", L"oct.", L"Okt.", L"ott", L"10\u6708", L"oct."}}, /* month_10 */
 {0, {L"Nov", L"nov.", L"Nov.", L"nov", L"11\u6708", L"nov."}}, /* month_11 */
 {0, {L"Dec", L"d\u00E9c.", L"Dez.", L"dic", L"12\u6708", L"dic."}}, /* month_12 */
+{0, {L"Button prompts", L"Noms des boutons", L"Tastennamen", L"Nomi dei pulsanti", L"\u30DC\u30BF\u30F3\u8868\u793A", L"Nombres de botones"}}, /* prompts_row */
+{0, {L"Automatic (PlayStation)", L"Automatique (PlayStation)", L"Automatisch (PlayStation)", L"Automatico (PlayStation)", L"\u81EA\u52D5 (PlayStation)", L"Autom\u00E1tico (PlayStation)"}}, /* prompts_auto_ps */
+{0, {L"Automatic (Xbox)", L"Automatique (Xbox)", L"Automatisch (Xbox)", L"Automatico (Xbox)", L"\u81EA\u52D5 (Xbox)", L"Autom\u00E1tico (Xbox)"}}, /* prompts_auto_xbox */
+{0, {L"Automatic", L"Automatique", L"Automatisch", L"Automatico", L"\u81EA\u52D5", L"Autom\u00E1tico"}}, /* prompts_auto */
+{0, {L"Xbox", L"Xbox", L"Xbox", L"Xbox", L"Xbox", L"Xbox"}}, /* prompts_xbox */
+{0, {L"PlayStation", L"PlayStation", L"PlayStation", L"PlayStation", L"PlayStation", L"PlayStation"}}, /* prompts_ps */
+{0, {L"Cross", L"Croix", L"Kreuz", L"Croce", L"\u30D0\u30C4", L"Cruz"}}, /* ps_cross */
+{0, {L"Circle", L"Rond", L"Kreis", L"Cerchio", L"\u30DE\u30EB", L"C\u00EDrculo"}}, /* ps_circle */
+{0, {L"Square", L"Carr\u00E9", L"Quadrat", L"Quadrato", L"\u30B7\u30AB\u30AF", L"Cuadrado"}}, /* ps_square */
+{0, {L"Triangle", L"Triangle", L"Dreieck", L"Triangolo", L"\u30B5\u30F3\u30AB\u30AF", L"Tri\u00E1ngulo"}}, /* ps_triangle */
+{0, {L"R1", L"R1", L"R1", L"R1", L"R1", L"R1"}}, /* ps_r1 */
+{0, {L"L1", L"L1", L"L1", L"L1", L"L1", L"L1"}}, /* ps_l1 */
+{0, {L"R2", L"R2", L"R2", L"R2", L"R2", L"R2"}}, /* ps_r2 */
+{0, {L"L2", L"L2", L"L2", L"L2", L"L2", L"L2"}}, /* ps_l2 */
+{0, {L"Options", L"Options", L"Options", L"Options", L"Options", L"Options"}}, /* ps_options */
+{0, {L"Touchpad", L"Pav\u00E9 tactile", L"Touchpad", L"Touchpad", L"\u30BF\u30C3\u30C1\u30D1\u30C3\u30C9", L"Panel t\u00E1ctil"}}, /* ps_touchpad */
+{0, {L"Press Options to start", L"Appuyez sur Options pour commencer", L"Options dr\u00FCcken zum Starten", L"Premi Options per iniziare", L"OPTIONS\u30DC\u30BF\u30F3\u3092\u62BC\u3057\u3066\u30B9\u30BF\u30FC\u30C8", L"Pulsa Options para empezar"}}, /* press_start_ps */
+{0, {L"D-pad: Navigate / Adjust     Cross: Select     Circle: Back", L"Touches dir. : Naviguer / R\u00E9gler     Croix : Choisir     Rond : Retour", L"Steuerkreuz: W\u00E4hlen / \u00C4ndern     Kreuz: Ausw\u00E4hlen     Kreis: Zur\u00FCck", L"Tasti dir.: Scegli / Regola     Croce: Seleziona     Cerchio: Indietro", L"\u65B9\u5411\u30AD\u30FC: \u9078\u629E / \u8ABF\u6574     \u30D0\u30C4: \u6C7A\u5B9A     \u30DE\u30EB: \u3082\u3069\u308B", L"Cruceta: Navegar / Ajustar     Cruz: Elegir     C\u00EDrculo: Volver"}}, /* hint_pad_ps */
+{0, {L"Wheel up", L"Molette haut", L"Mausrad hoch", L"Rotella su", L"\u30DB\u30A4\u30FC\u30EB\u4E0A", L"Rueda arriba"}}, /* key_wheel_up */
+{0, {L"Wheel down", L"Molette bas", L"Mausrad runter", L"Rotella gi\u00F9", L"\u30DB\u30A4\u30FC\u30EB\u4E0B", L"Rueda abajo"}}, /* key_wheel_down */
