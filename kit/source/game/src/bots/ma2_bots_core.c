@@ -5327,7 +5327,13 @@ static void test_key(int vk, int down)
 static void test_tap(int vk)
 {
     HWND h = (HWND)xbox_FramebufferWindowHandle();
-    if (h) { PostMessageA(h, WM_KEYDOWN, (WPARAM)vk, 1); PostMessageA(h, WM_KEYUP, (WPARAM)vk, (LPARAM)3 << 30); }
+    if (h && (vk == PC_VK_WHEEL_UP || vk == PC_VK_WHEEL_DOWN))   /* 1.2.2: a wheel binding: one notch, as the mouse sends it */
+        PostMessageA(h, WM_MOUSEWHEEL, MAKEWPARAM(0, vk == PC_VK_WHEEL_UP ? WHEEL_DELTA : -WHEEL_DELTA), 0);
+    else if (h && (vk == VK_XBUTTON1 || vk == VK_XBUTTON2)) {   /* Mouse 4 / 5: the button messages a mouse sends */
+        WPARAM b = MAKEWPARAM(0, vk == VK_XBUTTON1 ? XBUTTON1 : XBUTTON2);
+        PostMessageA(h, WM_XBUTTONDOWN, b, 0); PostMessageA(h, WM_XBUTTONUP, b, 0);
+    }
+    else if (h) { PostMessageA(h, WM_KEYDOWN, (WPARAM)vk, 1); PostMessageA(h, WM_KEYUP, (WPARAM)vk, (LPARAM)3 << 30); }
 }
 static void test_steer_off(void) { test_key('W', 0); test_key('J', 0); test_key('L', 0); test_key('D', 0); test_key('A', 0); }
 /* Walk the human toward `to`: walk with W, turn with J/L until the bearing is within 12 deg. Which key turns which way is learnt: if the error keeps growing while turning,
@@ -6017,12 +6023,22 @@ void ma2_bot_player_tick(uint32_t player)
                         if (hq != q0_hq) { q0_hq = hq; q0 = w->time; }
                         if (gva_ok(hq, 0xC8) && MEMF(hq + 0xA8) > 0.f && w->time - q0 >= 3.0) MEMF(hq + 0x18) = MEMF(hq + 0xA8);
                     }
-                    if (miss && w->time - cue_t >= 0.12 && w->time - tap_t >= 0.1) {
-                        static const struct { uint8_t bit; int act, def; } km[] = {
-                            { 4, PC_A, VK_SPACE }, { 1, PC_X, 'R' }, { 2, PC_Y, 'Q' }, { 0x40, PC_B, 'F' },
-                            { 0x10, PC_LEFT_TRIGGER, 'C' }, { 0x20, PC_RIGHT_TRIGGER, 'V' } };
-                        for (int k = 0; k < 6; k++) if (miss & km[k].bit) { test_tap(pc_binding_get((enum PcBinding)km[k].act, km[k].def)); tap_t = w->time; break; }
+                    static const struct { uint8_t bit; int act, def; } km[] = {
+                        { 4, PC_A, VK_SPACE }, { 1, PC_X, 'R' }, { 2, PC_Y, 'Q' }, { 0x40, PC_B, 'F' },
+                        { 0x10, PC_LEFT_TRIGGER, 'C' }, { 0x20, PC_RIGHT_TRIGGER, 'V' } };
+                    /* RECOMP_TEST_HIJACK_WRONG=1 (1.2.2 QTE error-state proof): each new cue is first answered with
+                     * a wrong button (one the cue does not ask for), then, 0.8 s later, with the right one. */
+                    static int wrong = -1; static uint8_t wrong_req; static double wrong_t = -1e9;
+                    if (wrong < 0) { const char *v = getenv("RECOMP_TEST_HIJACK_WRONG"); wrong = v && v[0] == '1'; }
+                    if (wrong && req && wrong_req != req && w->time - cue_t >= 0.12) {
+                        wrong_req = req;
+                        for (int k = 0; k < 4; k++) if (!(req & km[k].bit)) {
+                            test_tap(pc_binding_get((enum PcBinding)km[k].act, km[k].def)); wrong_t = tap_t = w->time;
+                            fprintf(stderr, "[TEST-HIJACK] t=%.1f wrong button %02X for cue %02X\n", w->time, km[k].bit, req); break;
+                        }
                     }
+                    if (miss && w->time - cue_t >= 0.12 && w->time - tap_t >= 0.1 && w->time - wrong_t >= 0.8)
+                        for (int k = 0; k < 6; k++) if (miss & km[k].bit) { test_tap(pc_binding_get((enum PcBinding)km[k].act, km[k].def)); tap_t = w->time; break; }
                 }
                 if (w->time - hlog > 1.0) { hlog = w->time; fprintf(stderr, "[TEST-HIJACK] t=%.1f step %d 'Mech %08X %.1f m qte=%d prog=%.2f opp=%.2f\n", w->time, st, t->actor, d, p->qte_active, p->qte_progress, p->qte_opp_progress); }
                 break;

@@ -243,10 +243,55 @@ void xbox_FramebufferWindowFrameStats(uint32_t draws)
 /* Frames presented so far; the hang monitor (main.c, W-07) watches it move. */
 LONG xbox_FramebufferFlipCount(void) { return s_flips; }
 
+/* 1.2.2: the mouse wheel as two bindable keys (PC_VK_WHEEL_UP / PC_VK_WHEEL_DOWN). Each notch queues a
+ * tap -- held for 60 ms, then released for 40 ms -- so a binding sees one press per notch even when the
+ * wheel turns faster than the game polls. At most 8 taps wait; taps not read within 0.4 s are dropped,
+ * so turning the wheel while it is not bound leaves nothing behind. The window thread queues, the input
+ * thread plays the taps out; a tap seen a frame late is harmless (as for keys above). */
+static volatile LONG s_wheel_queue[2];
+static volatile ULONGLONG s_wheel_notch_at[2];
+static ULONGLONG s_wheel_phase_at[2];
+static int s_wheel_held[2];
+static int s_wheel_rest;               /* WHEEL_DELTA remainder of fine-grained wheels */
+
+static void fb_wheel_message(WPARAM w)
+{
+    int i, delta = GET_WHEEL_DELTA_WPARAM(w) + s_wheel_rest;
+    for (; delta >= WHEEL_DELTA || delta <= -WHEEL_DELTA; delta += delta > 0 ? -WHEEL_DELTA : WHEEL_DELTA) {
+        i = delta > 0 ? 0 : 1;
+        if (s_wheel_queue[i] < 8) InterlockedIncrement(&s_wheel_queue[i]);
+        s_wheel_notch_at[i] = GetTickCount64();
+        InterlockedExchange(&s_key_pending[i ? PC_VK_WHEEL_DOWN : PC_VK_WHEEL_UP], 1);
+    }
+    s_wheel_rest = delta;
+}
+
+static void fb_wheel_clear(void)
+{
+    InterlockedExchange(&s_wheel_queue[0], 0); InterlockedExchange(&s_wheel_queue[1], 0);
+    s_wheel_rest = 0;
+}
+
+static int fb_wheel_down(int i)
+{
+    ULONGLONG now = GetTickCount64();
+    if (s_wheel_held[i]) {
+        if (now - s_wheel_phase_at[i] >= 60) { s_wheel_held[i] = 0; s_wheel_phase_at[i] = now; }
+    } else if (s_wheel_queue[i] > 0) {
+        if (now - s_wheel_notch_at[i] > 400 + 100 * (ULONGLONG)s_wheel_queue[i]) InterlockedExchange(&s_wheel_queue[i], 0);
+        else if (now - s_wheel_phase_at[i] >= 40) {
+            InterlockedDecrement(&s_wheel_queue[i]); s_wheel_held[i] = 1; s_wheel_phase_at[i] = now;
+        }
+    }
+    return s_wheel_held[i];
+}
+
 int xbox_FramebufferKeyDown(int vk)
 {
     if ((unsigned)vk > 255)
         return 0;
+    if (vk == PC_VK_WHEEL_UP || vk == PC_VK_WHEEL_DOWN)
+        return fb_wheel_down(vk == PC_VK_WHEEL_DOWN);
     {
         static int latch = -1;
         if (latch < 0) latch = fb_option("RECOMP_INPUT_LATCH", 0);
@@ -274,6 +319,7 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         pc_input_camera_capture(0);
         memset((void *)s_key_down, 0, sizeof s_key_down);
         for (int key=0; key<256; key++) InterlockedExchange(&s_key_pending[key],0);
+        fb_wheel_clear();
         return 0;
     }
     if(m==PC_WINDOW_CAMERA_MESSAGE){fb_capture_mouse(h,w!=0);pc_input_camera_capture(w!=0);return 0;}
@@ -413,6 +459,7 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_KILLFOCUS:
         memset((void *)s_key_down, 0, sizeof s_key_down);
         for (int key = 0; key < 256; key++) InterlockedExchange(&s_key_pending[key], 0);
+        fb_wheel_clear();
         fb_capture_mouse(h, FALSE);
         return 0;
 
@@ -430,6 +477,10 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         s_key_down[key]=1;InterlockedExchange(&s_key_pending[key],1);
         return m==WM_XBUTTONDOWN?TRUE:0;
     }
+    case WM_MOUSEWHEEL:
+        fb_wheel_message(w);
+        return 0;
+
     case WM_LBUTTONUP:
     case WM_RBUTTONUP:
     case WM_MBUTTONUP:

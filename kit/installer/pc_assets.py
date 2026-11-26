@@ -7,7 +7,8 @@ files replaced or added, made the same way as the release's:
      panels and fonts, keyboard/mouse legends in place of the controller button icons; with
      build_pc_assets_bots.py's Bots rows in the Multiplayer New Game form
   2. the Display page's 13th row (Pre-load shaders on loading screens), rows 23 units apart from y=90
-  3. the keyboard/mouse quick-time-event icons, interface/PC/QTE/*.tif (qte_icons.py)
+  3. the quick-time-event sprites for keyboard, mouse and PlayStation, interface/PC/QTE/*.tif (qte_icons.py), the list
+     of keys they cover (qte-glyphs.txt) and their 2x/4x copies for the installed enhanced packs (texture_packs/<n>x)
   4. the hub's Game Demos button as Custom Scenarios (scenario_assets.py)
 
 Every replaced or added file is then checked against data/pc-overlay.json (the release's SHA-256
@@ -73,7 +74,7 @@ def _path_hash(name):
     return crc(('\\' + name.replace('/', '\\').strip('\\').lower()).encode('ascii'))
 
 def add_qte(target, assets):
-    """Add interface/PC/QTE/<icon>.tif: two directory nodes, 24 file nodes and records (the same
+    """Add interface/PC/QTE/<icon>.tif: two directory nodes, one file node and record per sprite (the same
     layout as the release; the original records and payloads are kept as they are)."""
     source = Mgf(target); before = source.read(0, source.size)
     header = list(struct.unpack_from('<11I', before))
@@ -127,6 +128,7 @@ def build(install, log=print):
         next(n for n in Mgf(target).files if n.lower() == DISPLAY)))))))
     disc = Mgf(disc_path)
     add_qte(target, qte_icons.icons(disc))
+    (target.parent / 'qte-glyphs.txt').write_text(qte_icons.glyph_list(), encoding='ascii', newline='\n')
     hub = next(n for n in Mgf(target).files if n.lower() == scenario_assets.NAME)
     replace(target, scenario_assets.NAME, scenario_assets.transform(Mgf(target).file(hub), base))
     expected = json.loads((HERE / 'data' / 'pc-overlay.json').read_text(encoding='utf-8'))
@@ -139,6 +141,7 @@ def build(install, log=print):
     data = target.read_bytes()
     (target.parent / 'cache.version').write_text('PC2-' + sha(data)[:16] + '\n', encoding='ascii')
     log('PC menu overlay built: %d files changed or added, all match the release.' % len(got))
+    qte_icons.write_packs(install, log=log)
 
 def make(disc_common, release_overlay):
     got = overlay_changes(Mgf(disc_common), Mgf(release_overlay))

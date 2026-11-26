@@ -1412,7 +1412,9 @@ def manifest_files(dest):
             out.append(p.name)
     for top in ('Docs', 'Licenses', 'pc_assets'):
         if (dest / top).is_dir():
-            out += sorted(p.relative_to(dest).as_posix() for p in (dest / top).rglob('*') if p.is_file())
+            # 1.2.2: pc_assets/texture_packs (the QTE sprites at 2x/4x) is drawn from the player's own enhanced packs
+            out += sorted(p.relative_to(dest).as_posix() for p in (dest / top).rglob('*')
+                          if p.is_file() and not p.relative_to(dest).as_posix().lower().startswith('pc_assets/texture_packs/'))
     return out
 
 def write_manifest(dest, kit_id=None):
@@ -3212,7 +3214,7 @@ class Installer:
 
     def textures(self, scale):
         if (self.dest / 'game_files' / 'texture_packs' / scale / 'index.json').is_file():
-            self.log('  the %s texture pack is already installed' % scale); return
+            self.log('  the %s texture pack is already installed' % scale); self.qte_pack(scale); return
         engine = getattr(self, 'tex_engine', None) or 'pytorch'
         if engine == 'pytorch':
             try:
@@ -3243,6 +3245,17 @@ class Installer:
         shutil.copy2(pack / 'index.json', target / 'index.json')
         self.install_enhancer_licenses(videos=(self.dest / 'game_files' / 'Movie' / 'Enhanced' / '2x').is_dir(), vulkan=(engine == 'vulkan'))
         self.log('  installed %s' % target)
+        self.qte_pack(scale)
+
+    def qte_pack(self, scale):
+        """1.2.2: the PC QTE sprites drawn at the pack's size, with the pack's own upscaled button bodies (qte_icons.py)."""
+        if not (self.dest / 'pc_assets' / 'common.mgf').is_file(): return     # the assets step draws them once the overlay exists
+        sys.path.insert(0, str(HERE))
+        import qte_icons
+        try:
+            qte_icons.write_pack(self.dest, int(scale[0]), log=lambda s: self.log('  ' + s))
+        except Exception as e:                       # the 1x sprites still show; never fail the textures for this
+            self.log('  (the %s QTE sprites were not made: %s)' % (scale, e))
 
     def videos(self):
         movie = self.dest / 'game_files' / 'Movie'
