@@ -254,12 +254,13 @@ static int qte_range(uint32_t p,unsigned n){return p>=0x10000&&p<0x03FFF000&&n<=
  * Until that is linked in, the same choice as 1.2.1: keys while keyboard prompts are active, else Xbox.
  * RECOMP_QTE_STYLE=0/1/2 forces one (tests). */
 int pc_prompt_style(int player);
-int ma2_qte_prompt_style_default(int player){(void)player;return pc_input_device()==PC_INPUT_GAMEPAD?1:0;}
+int ma2_qte_prompt_style_default(int player){return player>0||pc_input_device()==PC_INPUT_GAMEPAD?1:0;}   /* a guest plays on a pad */
 #pragma comment(linker,"/alternatename:pc_prompt_style=ma2_qte_prompt_style_default")
-static int qte_style(void){
+static int qte_popcount4(unsigned m){return (m&1)+(m>>1&1)+(m>>2&1)+(m>>3&1);}
+static int qte_style(int player){
     static int forced=-2;
     if(forced==-2){const char *v=getenv("RECOMP_QTE_STYLE");forced=v&&v[0]>='0'&&v[0]<='2'&&!v[1]?v[0]-'0':-1;}
-    return forced>=0?forced:pc_prompt_style(0);
+    return forced>=0?forced:pc_prompt_style(player);
 }
 /* The installer's list of key and mouse sprites (pc_assets/qte-glyphs.txt, "K <id>" / "M <id>"). */
 static char qte_glyphs[256][12];static unsigned qte_glyph_count;static int qte_glyphs_loaded;
@@ -436,7 +437,19 @@ int ma2_gui_qte_draw(uint32_t w){
     if(!qte_range(w,0xF4))QTE_EARLY(QTE_WIDGET);
     if(MEM32(w)!=0x48A828)QTE_EARLY(QTE_CLASS);
     if(MEM32(w+0xF0)>3)QTE_EARLY(QTE_STATE);
-    style=qte_style();
+    /* Split screen: each player's HUD (HUD_SS_*_Plyr0/1) carries its own QTE buttons. Two local players
+     * split left/right (sub_0016B7DD): player 1 on the left, the guest on the right, so the widget's
+     * centre picks whose buttons these are (pc_prompt_style: 0 = player 1, 1 = guest). One player (or
+     * 3-4, not offered on PC): player 1, as before. */
+    int qte_player=0;unsigned qte_locals=MEM32(0x50C9AC)&0xF;
+    if(qte_popcount4(qte_locals)==2&&qte_range(esp-4096,4096)){
+        float split[4];widget_rect(w,split);
+        if(qte_box(split)&&split[0]+split[2]*0.5f>0.55f)qte_player=1;   /* centre 0.45-0.55: not a half, player 1 */
+        static int split_logged[2];
+        if(!split_logged[qte_player]){split_logged[qte_player]=1;
+            fprintf(stderr,"[PC-QTE] split locals=%X player=%d centre=%.3g style=%d\n",qte_locals,qte_player,split[0]+split[2]*0.5f,qte_style(qte_player));}
+    }
+    style=qte_style(qte_player);
     if((reason=qte_sprite(MEM8(w+0xEC),MEM32(w+0xF0),style,sprite))!=QTE_OK)QTE_EARLY(reason);
     if(!sprite[0])return 0;                        /* Xbox: the game's own sprite */
     /* Authored QTEs use the complete 32px sprite, never a sub-UV rectangle. */

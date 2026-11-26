@@ -217,6 +217,11 @@ class InstallerAndRuntime(unittest.TestCase):
         for gone in ('qte_font_draw', 'ma2_pc_qte_caption(', 'ArialUnicodeMSBold10'):
             self.assertNotIn(gone, BRIDGE)
         self.assertIn('pc_prompt_style', BRIDGE)
+        # Split screen: the QTE widget's half picks the player (right half = guest), 2 locals only, fail safe.
+        self.assertIn('qte_popcount4(qte_locals)==2', BRIDGE)
+        self.assertIn('split[0]+split[2]*0.5f>0.55f)qte_player=1', BRIDGE)
+        self.assertIn('style=qte_style(qte_player);', BRIDGE)
+        self.assertIn('pc_prompt_style(player)', BRIDGE)
         native = (SRC / 'game' / 'src' / 'pc_native_settings.cpp').read_text(encoding='utf-8')
         self.assertIn('PC_VK_WHEEL_UP:return L"Wheel up"', native)
 
