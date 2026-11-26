@@ -73,7 +73,13 @@ class UpdateNotice(unittest.TestCase):
         self.assertEqual(cpp.count('ma2_update_check_start('), 1)
         # 1.2.0: the line is replaced by Messages (an update message "Version %s is available" with Update now), main menu only
         self.assertNotIn('draw_update_line(', cpp)
-        self.assertIn('msg_text_update_title="Version %s is available"', cpp)
+        # 1.2.2: the title comes from the language table (lang/pc_strings.json); English stays as 1.2.1 had it
+        self.assertIn('#define msg_text_update_title ma2_text8(MA2_T_MSG_UPDATE_TITLE)', cpp)
+        table = json.loads((SRC / 'lang' / 'pc_strings.json').read_text(encoding='utf-8'))['strings']
+        title = next(s for s in table if s['id'] == 'msg_update_title')
+        self.assertEqual(title['en'], 'Version %s is available')
+        for lang in ('en', 'fr', 'de', 'it', 'ja', 'es'):                        # a snprintf format: one %s, nothing else
+            self.assertEqual(re.findall(r'%.', title[lang]), ['%s'], lang)
         self.assertIn('menu_kind==0x481B70', cpp[cpp.index('static bool envelope_visible'):])
 
     def test_default_on_in_the_defaults_ini(self):
