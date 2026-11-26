@@ -70,6 +70,7 @@ static void read_gp_commit(ByteReader *r, DspGpCommitParams *c)
     c->word_count_slot  = br_u32(r);
     c->dma_desc_xram    = br_u32(r);
     c->dma_desc_ctrl    = br_u32(r);
+    c->post_dma_desc_xram = br_u32(r);
 }
 
 static void read_stage(ByteReader *r, DspGpStage *st)

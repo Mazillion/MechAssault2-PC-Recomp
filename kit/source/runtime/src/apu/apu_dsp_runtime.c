@@ -73,12 +73,15 @@ static bool scatter_rw(DSPState *dsp,uint32_t table,uint32_t limit,
     return true;
 }
 
+static void fc_note_gp_scratch_write(uint32_t address,const uint8_t *ptr,size_t length);
+static int fc_active;
 static void scratch_rw(void *opaque,uint8_t *ptr,uint32_t address,size_t length,bool write)
 {
     DSPState *dsp=opaque;MCPXAPUState *d=dsp->owner;
     uint32_t table=qatomic_read(&d->regs[dsp->is_gp?NV_PAPU_GPSADDR:NV_PAPU_EPSADDR]);
     uint32_t limit=qatomic_read(&d->regs[dsp->is_gp?NV_PAPU_GPSMAXSGE:NV_PAPU_EPSMAXSGE]);
     scatter_rw(dsp,table,limit,ptr,address,length,write);
+    if(write && fc_active && dsp->is_gp)fc_note_gp_scratch_write(address,ptr,length);
 }
 
 /* DSP headroom. The title's GP/EP programs sum many mixbins into the final
@@ -99,7 +102,6 @@ static int headroom_state=-1;
 static const void *headroom_ep_core;
 static uint32_t headroom_reads[512];
 static unsigned headroom_read_count;
-static int fc_active;
 static uint32_t fc_ep_in_q23[6][256];
 static uint32_t fc_ep_out_q23[256][2];
 static float fc_ep_out_post_f32[256][2];
@@ -714,14 +716,18 @@ static void fc_update_shadow(DSPState *dsp, uint32_t target)
     for(unsigned i=0;i<DSP_XRAM_SIZE;i++) g_fc.shadow_x[target][i] = xp[i] & 0x00FFFFFFu;
     for(unsigned i=0;i<DSP_YRAM_SIZE;i++) g_fc.shadow_y[target][i] = yp[i] & 0x00FFFFFFu;
     for(unsigned i=0;i<DSP_PRAM_SIZE;i++) g_fc.shadow_p[target][i] = pp[i] & 0x00FFFFFFu;
-    if(target == APUC_TARGET_GP && g_fc.have_gp_scratch_shadow) {
-        MCPXAPUState *d = dsp->owner;
-        uint32_t table = qatomic_read(&d->regs[NV_PAPU_GPSADDR]);
-        uint32_t limit = qatomic_read(&d->regs[NV_PAPU_GPSMAXSGE]);
-        if(table && (limit + 1u) * 4096u >= FC_GP_SCRATCH_BASE + FC_GP_SCRATCH_WORDS * 4u) {
-            scatter_rw(dsp, table, limit, (uint8_t *)g_fc.shadow_gp_scratch,
-                       FC_GP_SCRATCH_BASE, FC_GP_SCRATCH_WORDS * 4u, false);
-        }
+    /* The GP scratch shadow is not re-read here: it holds what the GP saw at the
+     * start of the frame plus the GP's own DMA writes (fc_note_gp_scratch_write),
+     * so a CPU write that lands while the GP frame runs (a doorbell set after the
+     * SuperExec read the header) still shows up as a delta before the next frame. */
+}
+static void fc_note_gp_scratch_write(uint32_t address,const uint8_t *ptr,size_t length)
+{
+    if(!g_fc.have_gp_scratch_shadow)return;
+    for(size_t k=0;k<length;k++) {
+        uint32_t a=address+(uint32_t)k;
+        if(a<FC_GP_SCRATCH_BASE || a>=FC_GP_SCRATCH_BASE+FC_GP_SCRATCH_WORDS*4u)continue;
+        ((uint8_t *)g_fc.shadow_gp_scratch)[a-FC_GP_SCRATCH_BASE]=ptr[k];
     }
 }
 
@@ -1002,14 +1008,10 @@ static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PE
                 handled_gp=true;
                 d->gp.dsp->executed_frames++;
                 g_dbg.gp.cycles=0;
-                /* Auto-clear guest GP doorbell when native GP handles the frame. */
-                if(d->ram_ptr) {
-                    uint32_t va=qatomic_read(&d->dsp_doorbell_va);
-                    if(va) {
-                        uint32_t *slot=(uint32_t *)(d->ram_ptr+va);
-                        if(*slot)*slot=0;
-                    }
-                }
+                /* The native frame services the doorbell itself (command block DMA,
+                 * commit copy, block written back with the command cleared), as the
+                 * SuperExec does. No extra clear here: one could erase a command the
+                 * CPU wrote after the service ran, and that commit would be lost. */
             }
         }
         if(!handled_gp) {

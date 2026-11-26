@@ -27,7 +27,7 @@ except ImportError:
     from inspect_mgf import Mgf
 
 NDSP_MAGIC = 0x5053444E
-NDSP_VERSION = 4
+NDSP_VERSION = 5
 
 # Reverb graph opcodes matching DspReverbOpKind in dsp_params.h.
 REV_OP_ADD = 1
@@ -242,10 +242,15 @@ def _dsp56_lea_off(word: int) -> int:
 def _decode_superexec_commit(se: list[int]) -> tuple[int, ...]:
     """Decode GP SuperExec doorbell commit copy rules from SuperExec PRAM.
 
-    Returns 12-tuple matching DspGpCommitParams in dsp_params.h:
+    Returns 13-tuple matching DspGpCommitParams in dsp_params.h:
       (hdr_scratch_off, hdr_xram_base, hdr_words, cmd_slot,
        pram_load_bit, commit_bit, dst_xram_base, dst_off_slot,
-       src_scratch_slot, word_count_slot, dma_desc_xram, dma_desc_ctrl)
+       src_scratch_slot, word_count_slot, dma_desc_xram, dma_desc_ctrl,
+       post_dma_desc_xram)
+
+    post_dma_desc_xram is the descriptor of the SuperExec main loop's second
+    DMA after the effects call ("move #desc,a" + "jsr dma_run"); 0 if the
+    image does not have that instruction pair there.
     """
     if len(se) <= 0xE2:
         raise ValueError("SuperExec image shorter than expected")
@@ -261,6 +266,9 @@ def _decode_superexec_commit(se: list[int]) -> tuple[int, ...]:
     src_scratch_slot = _dsp56_short_addr(se[0x8D])
     word_count_slot = _dsp56_short_addr(se[0x8F])
     dma_desc_ctrl = se[0xE2] & 0x00FFFFFF
+    post_dma_desc_xram = 0
+    if (se[0x48] & 0x00FFFFFF) == 0x56F400 and (se[0x4A] & 0x00FFFFFF) == 0x0BF080:
+        post_dma_desc_xram = se[0x49] & 0x00FFFFFF
     return (
         hdr_scratch_off,
         hdr_xram_base,
@@ -274,6 +282,7 @@ def _decode_superexec_commit(se: list[int]) -> tuple[int, ...]:
         word_count_slot,
         dma_desc_xram,
         dma_desc_ctrl,
+        post_dma_desc_xram,
     )
 
 
@@ -1041,7 +1050,7 @@ def build_ndsp_blob(
     out += bytes.fromhex(fx_hash)
     out += bytes.fromhex(ep_hash)
     out += struct.pack(
-        "<3I6I12I",
+        "<3I6I13I",
         len(stage_blobs),
         ring_base,
         ring_stride,

@@ -29,75 +29,11 @@ static uint32_t *rev_xptr(DspMemView *m, uint32_t addr)
     return &m->xram[addr & (m->xram_size - 1u)];
 }
 
-/* Circular 24-bit scratch DMA list runner (format=2, 4-byte LE words). */
+/* The program's scratch delay-line DMA chains, run exactly as the DSP DMA engine
+ * would (bounds-checked, capped). */
 static void rev_run_dma_chain(DspMemView *m, uint32_t head_addr)
 {
-    if (!m->scratch_rw) {
-        return;
-    }
-    uint32_t cur = head_addr & DSP56_MASK24;
-    uint8_t io_buf[64];
-
-    while ((cur & 0x4000u) == 0u) {
-        uint32_t idx = cur & 0x3FFFu;
-        uint32_t next_node = m->xram[idx + 0u];
-        uint32_t ctrl      = m->xram[idx + 1u];
-        uint32_t words     = m->xram[idx + 2u];
-        uint32_t dsp_off   = m->xram[idx + 3u];
-        uint32_t scr_off   = m->xram[idx + 4u];
-        uint32_t scr_base  = m->xram[idx + 5u];
-        uint32_t scr_len   = m->xram[idx + 6u] + 1u;
-
-        cur = next_node;
-        bool to_scratch = (ctrl & 0x2u) != 0u;
-        bool writeback  = (ctrl & 0x10u) != 0u;
-        uint32_t *dsp_buf = rev_xptr(m, dsp_off);
-        uint32_t rem_bytes = words * 4u;
-        uint32_t sample_pos = 0u;
-
-        if (scr_off >= scr_len) {
-            scr_off = 0u;
-        }
-
-        while (rem_bytes > 0u) {
-            uint32_t avail = scr_len - scr_off;
-            uint32_t chunk = (rem_bytes < avail) ? rem_bytes : avail;
-            if (chunk > sizeof(io_buf)) {
-                chunk = (uint32_t)sizeof(io_buf);
-            }
-            uint32_t nwords = chunk >> 2;
-
-            if (to_scratch) {
-                for (uint32_t k = 0u; k < nwords; k++) {
-                    uint32_t v = dsp_buf[sample_pos + k] & DSP56_MASK24;
-                    io_buf[k * 4u + 0u] = (uint8_t)(v & 0xFFu);
-                    io_buf[k * 4u + 1u] = (uint8_t)((v >> 8) & 0xFFu);
-                    io_buf[k * 4u + 2u] = (uint8_t)((v >> 16) & 0xFFu);
-                    io_buf[k * 4u + 3u] = 0u;
-                }
-                m->scratch_rw(m->scratch_opaque, io_buf, scr_base + scr_off, chunk, true);
-            } else {
-                m->scratch_rw(m->scratch_opaque, io_buf, scr_base + scr_off, chunk, false);
-                for (uint32_t k = 0u; k < nwords; k++) {
-                    uint32_t v = (uint32_t)io_buf[k * 4u + 0u] |
-                                 ((uint32_t)io_buf[k * 4u + 1u] << 8) |
-                                 ((uint32_t)io_buf[k * 4u + 2u] << 16);
-                    dsp_buf[sample_pos + k] = v & DSP56_MASK24;
-                }
-            }
-
-            sample_pos += nwords;
-            scr_off += chunk;
-            if (scr_off >= scr_len) {
-                scr_off = 0u;
-            }
-            rem_bytes -= chunk;
-        }
-
-        if (writeback) {
-            m->xram[idx + 4u] = scr_off & DSP56_MASK24;
-        }
-    }
+    (void)dsp_dma_run_chain(m, head_addr, 256u);
 }
 
 static void vec16_scale(uint32_t *buf, uint32_t gain)

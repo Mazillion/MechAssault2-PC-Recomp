@@ -74,6 +74,7 @@ class TestDspExtract(unittest.TestCase):
         se[0x8D] = 0x448200  # src_scratch_slot=2
         se[0x8F] = 0x638300  # word_count_slot=3
         se[0xE2] = 0x0059E0  # dma_desc_ctrl=0x59E0
+        se[0x48:0x4B] = [0x56F400, 0x00001E, 0x0BF080]  # move #$1e,a; jsr (post-FX DMA)
         se[0xA1] = 0x008000  # ring_base
         se[0xBC] = 0x000800  # ring_stride
         se[0xCC:0xD2] = [0x1400, 0x1440, 0x1420, 0x1480, 0x14A0, 0x1460]
@@ -81,7 +82,7 @@ class TestDspExtract(unittest.TestCase):
         commit = dsp_extract._decode_superexec_commit(se)
         self.assertEqual(
             commit,
-            (0x0800, 0, 6, 4, 0, 1, 0x0080, 0, 2, 3, 0x000C, 0x59E0),
+            (0x0800, 0, 6, 4, 0, 1, 0x0080, 0, 2, 3, 0x000C, 0x59E0, 0x001E),
         )
         rbase, rstride, rbins = dsp_extract._decode_superexec_ring(se)
         self.assertEqual((rbase, rstride, rbins), (0x8000, 0x800, [0, 2, 1, 4, 5, 3]))

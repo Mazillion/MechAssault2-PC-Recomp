@@ -18,7 +18,7 @@
 #include <stdbool.h>
 
 #define DSP_PARAMS_MAGIC        0x5053444Eu /* "NDSP" little-endian */
-#define DSP_PARAMS_VERSION      4u
+#define DSP_PARAMS_VERSION      5u
 #define DSP_PARAMS_MAX_STAGES   24u
 #define DSP_PARAMS_MAX_OUTS     8u
 #define DSP_PARAMS_MAX_LINES    16u
@@ -61,6 +61,8 @@ typedef struct DspGpCommitParams {
     uint32_t word_count_slot;  /* location: word index of transfer word count in block */
     uint32_t dma_desc_xram;    /* location: XRAM address of SuperExec commit DMA descriptor */
     uint32_t dma_desc_ctrl;    /* structure: SuperExec commit DMA control word */
+    uint32_t post_dma_desc_xram; /* location: XRAM address of the SuperExec's second
+                                  * post-effects DMA descriptor (0 = none) */
 } DspGpCommitParams;
 
 typedef struct DspSplitterParams {

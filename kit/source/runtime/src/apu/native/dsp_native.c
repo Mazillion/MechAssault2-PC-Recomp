@@ -140,16 +140,33 @@ bool dsp_native_ep_matches(DspNativeCtx *ctx, const uint32_t *pram, uint32_t pra
     return ctx->ep_hash_matched;
 }
 
-/* Service the SuperExec doorbell command block in GP scratch before running
- * GP effect stages. Returns false if a PRAM reload bit is set so the caller
- * falls back to the interpreter. */
+/* Run one SuperExec DMA descriptor (or chain) from X memory, as the DSP does. */
+static bool gp_run_simple_dma(DspMemView *mem, uint32_t desc)
+{
+    return dsp_dma_run_chain(mem, desc, 64u);
+}
+
+/* The SuperExec's per-frame doorbell service, done natively. Each frame,
+ * before it calls the effects, the SuperExec:
+ *   1. DMAs the command block (hdr_words words at scratch hdr_scratch_off)
+ *      into X:hdr_xram_base;
+ *   2. if the command word is 0, does nothing else;
+ *   3. on the PRAM-load bit loads a new program: the interpreter runs that
+ *      frame (it also clears the effects' X/Y memory);
+ *   4. on the commit bit builds the commit DMA descriptor at X:dma_desc_xram
+ *      (dst = dst_xram_base + block[dst_off_slot], src = block[src_scratch_slot],
+ *      count = block[word_count_slot]) and runs it;
+ *   5. for any non-zero command clears the command word and DMAs the whole
+ *      command block back to scratch (the doorbell clear the CPU waits on).
+ * Returns false when the interpreter must run this frame. */
 bool dsp_native_service_gp_doorbell(const DspParamSet *ps, DspMemView *mem)
 {
     if (!ps || !mem || !mem->scratch_rw) {
         return true;
     }
     const DspGpCommitParams *c = &ps->gp_commit;
-    if (c->hdr_words == 0u || c->hdr_words > 16u) {
+    if (c->hdr_words == 0u || c->hdr_words > 16u ||
+        c->hdr_xram_base + c->hdr_words > mem->xram_size) {
         return true;
     }
 
@@ -158,9 +175,7 @@ bool dsp_native_service_gp_doorbell(const DspParamSet *ps, DspMemView *mem)
     mem->scratch_rw(mem->scratch_opaque, raw, c->hdr_scratch_off, c->hdr_words * 4u, false);
     for (uint32_t i = 0u; i < c->hdr_words; i++) {
         hdr[i] = rd_le32_u8(raw + i * 4u) & DSP56_MASK24;
-        if (c->hdr_xram_base + i < mem->xram_size) {
-            mem->xram[c->hdr_xram_base + i] = hdr[i];
-        }
+        dsp_mem_write_x(mem, c->hdr_xram_base + i, hdr[i]);
     }
 
     uint32_t cmd = hdr[c->cmd_slot];
@@ -174,43 +189,30 @@ bool dsp_native_service_gp_doorbell(const DspParamSet *ps, DspMemView *mem)
     }
 
     if ((cmd & (1u << c->commit_bit)) != 0u) {
-        uint32_t dst_xram = (c->dst_xram_base + hdr[c->dst_off_slot]) & DSP56_MASK24;
-        uint32_t src_scr  = hdr[c->src_scratch_slot];
-        uint32_t nwords   = hdr[c->word_count_slot];
-
-        if (c->dma_desc_xram + 4u < mem->xram_size) {
-            mem->xram[c->dma_desc_xram + 0u] = (0x4000u | (c->dma_desc_xram & 0x3FFFu)) & DSP56_MASK24;
-            mem->xram[c->dma_desc_xram + 1u] = c->dma_desc_ctrl & DSP56_MASK24;
-            mem->xram[c->dma_desc_xram + 2u] = nwords & DSP56_MASK24;
-            mem->xram[c->dma_desc_xram + 3u] = dst_xram & DSP56_MASK24;
-            mem->xram[c->dma_desc_xram + 4u] = src_scr & DSP56_MASK24;
+        uint32_t d = c->dma_desc_xram;
+        if (d + 6u >= mem->xram_size) {
+            return false;
         }
-
-        uint8_t buf[64u * 4u];
-        uint32_t copied = 0u;
-        while (copied < nwords) {
-            uint32_t chunk = nwords - copied;
-            if (chunk > 64u) {
-                chunk = 64u;
-            }
-            mem->scratch_rw(mem->scratch_opaque, buf, src_scr + copied * 4u, chunk * 4u, false);
-            for (uint32_t k = 0u; k < chunk; k++) {
-                uint32_t addr = dst_xram + copied + k;
-                if (addr < mem->xram_size) {
-                    mem->xram[addr] = rd_le32_u8(buf + k * 4u) & DSP56_MASK24;
-                }
-            }
-            copied += chunk;
+        dsp_mem_write_x(mem, d + 0u, 0x4000u | (d & 0x3FFFu));
+        dsp_mem_write_x(mem, d + 1u, c->dma_desc_ctrl);
+        dsp_mem_write_x(mem, d + 2u, hdr[c->word_count_slot]);
+        dsp_mem_write_x(mem, d + 3u, (c->dst_xram_base + hdr[c->dst_off_slot]) & DSP56_MASK24);
+        dsp_mem_write_x(mem, d + 4u, hdr[c->src_scratch_slot]);
+        if (!gp_run_simple_dma(mem, d)) {
+            return false;
         }
-
-        /* Clear command slot in both XRAM and GP scratch. */
-        if (c->hdr_xram_base + c->cmd_slot < mem->xram_size) {
-            mem->xram[c->hdr_xram_base + c->cmd_slot] = 0u;
-        }
-        uint8_t zero[4] = { 0, 0, 0, 0 };
-        mem->scratch_rw(mem->scratch_opaque, zero,
-                        c->hdr_scratch_off + c->cmd_slot * 4u, 4u, true);
     }
+
+    /* Clear the command word and write the whole block back, as the SuperExec does. */
+    dsp_mem_write_x(mem, c->hdr_xram_base + c->cmd_slot, 0u);
+    for (uint32_t i = 0u; i < c->hdr_words; i++) {
+        uint32_t v = dsp_mem_read_x(mem, c->hdr_xram_base + i);
+        raw[i * 4u + 0u] = (uint8_t)(v & 0xFFu);
+        raw[i * 4u + 1u] = (uint8_t)((v >> 8) & 0xFFu);
+        raw[i * 4u + 2u] = (uint8_t)((v >> 16) & 0xFFu);
+        raw[i * 4u + 3u] = 0u;
+    }
+    mem->scratch_rw(mem->scratch_opaque, raw, c->hdr_scratch_off, c->hdr_words * 4u, true);
     return true;
 }
 
@@ -253,7 +255,10 @@ bool dsp_native_run_gp_frame(DspNativeCtx *ctx,
 
     const DspParamSet *ps = &ctx->params;
     if (!dsp_native_service_gp_doorbell(ps, mem)) {
-        ctx->gp_hash_matched = false;
+        /* A program load (or a command form not handled natively): the
+         * interpreter runs this frame. A program load also clears the effects'
+         * X/Y memory, so the native filter state restarts from zero too. */
+        dsp_native_reset_gp(ctx);
         return false;
     }
 
@@ -287,6 +292,11 @@ bool dsp_native_run_gp_frame(DspNativeCtx *ctx,
     }
 
     gp_dma_output_ring(ctx, ps, mem);
+    /* The SuperExec's second per-frame DMA after the effects (a block of
+     * mixbins copied to scratch), run from the descriptor in X memory. */
+    if (ps->gp_commit.post_dma_desc_xram != 0u) {
+        (void)gp_run_simple_dma(mem, ps->gp_commit.post_dma_desc_xram);
+    }
     return true;
 }
 

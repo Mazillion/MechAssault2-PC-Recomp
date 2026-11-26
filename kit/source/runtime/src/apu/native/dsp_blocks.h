@@ -95,6 +95,11 @@ static inline void dsp_mem_write_y(DspMemView *m, uint32_t addr, uint32_t val)
     }
 }
 
+/* Run a DSP DMA descriptor chain from X memory the way the DSP DMA engine does
+ * (bounds-checked; at most max_nodes nodes). False if a node has a form the
+ * GP programs do not use, or the cap is hit. */
+bool dsp_dma_run_chain(DspMemView *m, uint32_t head, uint32_t max_nodes);
+
 void dsp_block_splitter(DspMemView *mem, const DspGpStage *st, uint32_t nsamples);
 void dsp_block_mix2to1(DspMemView *mem, const DspGpStage *st, uint32_t nsamples);
 void dsp_block_dual_biquad(DspMemView *mem, const DspGpStage *st,

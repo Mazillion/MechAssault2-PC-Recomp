@@ -369,3 +369,139 @@ void dsp_block_decimator(DspMemView *mem, const DspGpStage *st,
         state->ring_pos = (pos + bytes) % p->ring_bytes;
     }
 }
+
+/* Run a DSP DMA descriptor chain from X memory exactly as the DSP DMA engine does
+ * (dsp/dsp_dma.c dsp_dma_run), for the forms the GP programs use: no interleave,
+ * scratch buffer 0xE (circular) or 0xF (linear), 16-bit or 24-in-32-bit items, X or
+ * Y memory. Every DSP memory access goes through the bounds-checked accessors, and
+ * the chain is capped at max_nodes. Returns false if a node has any other form
+ * (the interpreter itself would stop there) or the cap is hit. */
+bool dsp_dma_run_chain(DspMemView *m, uint32_t head, uint32_t max_nodes)
+{
+    if (!m->scratch_rw) {
+        return false;
+    }
+    uint32_t next = head & DSP56_MASK24;
+    uint32_t nodes = 0u;
+    uint8_t io[64];
+
+    while ((next & 0x4000u) == 0u) {
+        if (++nodes > max_nodes) {
+            return false;
+        }
+        uint32_t node = next & 0x3FFFu;
+        if (node + 6u >= 0x1800u) {
+            return false; /* descriptors in Y/P memory: not used by these programs */
+        }
+        next              = dsp_mem_read_x(m, node + 0u);
+        uint32_t control  = dsp_mem_read_x(m, node + 1u);
+        uint32_t count    = dsp_mem_read_x(m, node + 2u);
+        uint32_t dsp_off  = dsp_mem_read_x(m, node + 3u);
+        uint32_t scr_off  = dsp_mem_read_x(m, node + 4u);
+        uint32_t scr_base = dsp_mem_read_x(m, node + 5u);
+        uint32_t scr_size = dsp_mem_read_x(m, node + 6u) + 1u;
+
+        bool interleave = (control & 1u) != 0u;
+        bool to_scratch = (control & 2u) != 0u;
+        uint32_t unk2   = (control >> 2) & 3u;
+        bool writeback  = ((control >> 4) & 1u) != 0u;
+        uint32_t buf_id = (control >> 5) & 0xFu;
+        uint32_t format = (control >> 10) & 7u;
+        bool unk13      = ((control >> 13) & 1u) != 0u;
+        uint32_t item;
+        if (format == 1u) {
+            item = 2u;
+        } else if (format == 2u || format == 6u) {
+            item = 4u;
+        } else {
+            return false;
+        }
+        if (interleave || unk2 != 0u || unk13 || (buf_id != 0xEu && buf_id != 0xFu)) {
+            return false;
+        }
+        bool y_space = false;
+        uint32_t addr = dsp_off;
+        if (dsp_off < 0x1800u) {
+            if (dsp_off + count >= 0x1800u) {
+                return false;
+            }
+        } else if (dsp_off < 0x2000u) {
+            if (dsp_off + count >= 0x2000u) {
+                return false;
+            }
+            y_space = true;
+            addr = dsp_off - 0x1800u;
+        } else {
+            return false; /* P memory */
+        }
+
+        if (buf_id == 0xEu && scr_off >= scr_size) {
+            scr_off = 0u;
+        }
+        uint32_t total = count * item;
+        uint32_t done = 0u; /* bytes */
+        while (done < total) {
+            uint32_t chunk = total - done;
+            if (chunk > sizeof(io)) {
+                chunk = (uint32_t)sizeof(io);
+            }
+            if (buf_id == 0xEu) {
+                uint32_t until_wrap = scr_size - scr_off;
+                if (chunk > until_wrap) {
+                    chunk = until_wrap;
+                }
+            }
+            /* keep whole items in each piece (an item split by the wrap point is
+             * handled by the byte loop below through the item buffer) */
+            uint32_t scr_addr = scr_base + (buf_id == 0xEu ? scr_off : scr_off + done);
+            if (to_scratch) {
+                for (uint32_t b = 0u; b < chunk; b++) {
+                    uint32_t byte_i = done + b;
+                    uint32_t ai = byte_i / item;
+                    uint32_t sh = byte_i % item;
+                    uint32_t a = addr + ai;
+                    uint32_t v = y_space ? (a < m->yram_size ? (m->yram[a] & DSP56_MASK24) : 0u)
+                                         : dsp_mem_read_x(m, a);
+                    uint32_t raw = (item == 2u) ? ((v >> 8) & 0xFFFFu) : v;
+                    io[b] = (uint8_t)((raw >> (8u * sh)) & 0xFFu);
+                }
+                m->scratch_rw(m->scratch_opaque, io, scr_addr, chunk, true);
+            } else {
+                m->scratch_rw(m->scratch_opaque, io, scr_addr, chunk, false);
+                for (uint32_t b = 0u; b < chunk; b++) {
+                    uint32_t byte_i = done + b;
+                    uint32_t ai = byte_i / item;
+                    uint32_t sh = byte_i % item;
+                    uint32_t a = addr + ai;
+                    /* assemble the item in place: read-modify-write one byte lane */
+                    uint32_t cur = y_space ? (a < m->yram_size ? m->yram[a] : 0u)
+                                           : dsp_mem_read_x(m, a);
+                    uint32_t rawcur = (item == 2u) ? ((cur >> 8) & 0xFFFFu) : cur;
+                    if (sh == 0u) {
+                        rawcur = 0u; /* first byte of a new item */
+                    }
+                    rawcur |= (uint32_t)io[b] << (8u * sh);
+                    uint32_t v = (item == 2u) ? ((rawcur & 0xFFFFu) << 8) : (rawcur & DSP56_MASK24);
+                    if (y_space) {
+                        dsp_mem_write_y(m, a, v);
+                    } else {
+                        dsp_mem_write_x(m, a, v);
+                    }
+                }
+            }
+            done += chunk;
+            if (buf_id == 0xEu) {
+                scr_off += chunk;
+                if (scr_off >= scr_size) {
+                    scr_off = 0u;
+                }
+            }
+        }
+        if (writeback) {
+            /* the engine writes back the (circular) scratch offset; for buffer 0xF it is
+             * the offset it started from, unchanged */
+            dsp_mem_write_x(m, node + 4u, scr_off & DSP56_MASK24);
+        }
+    }
+    return true;
+}
