@@ -6,7 +6,7 @@ Usage:
 
 Reads the player's own disc images, verifies their SHA-256 digests against known
 layouts, extracts every program-specific parameter by offset/pattern, and writes
-a binary NDSP v2 parameter file for the native DSP building blocks.
+a binary NDSP v3 parameter file for the native DSP building blocks.
 
 If an image has an unknown hash, extraction is skipped cleanly (exit code 0,
 no output file written) so the runtime falls back to the DSP56300 interpreter.
@@ -27,7 +27,17 @@ except ImportError:
     from inspect_mgf import Mgf
 
 NDSP_MAGIC = 0x5053444E
-NDSP_VERSION = 2
+NDSP_VERSION = 3
+
+# Reverb graph opcodes matching DspReverbOpKind in dsp_params.h.
+REV_OP_ADD = 1
+REV_OP_SUM2 = 2
+REV_OP_SCALE = 3
+REV_OP_COPY = 4
+REV_OP_COPY_IN = 5
+REV_OP_LPF1 = 6
+REV_OP_MACR_ACC = 7
+REV_OP_FDN_MAT = 8
 
 # Stage kinds matching kit/source/runtime/src/apu/native/dsp_params.h.
 STAGE_SPLITTER = 1
@@ -228,11 +238,285 @@ def _dsp56_bit5(word: int) -> int:
     return word & 0x1F
 
 
+def _dsp56_sext24(val: int) -> int:
+    val &= 0x00FFFFFF
+    return val - 0x01000000 if (val & 0x00800000) else val
+
+
+def _classify_vec16_helper(pw: tuple[int, ...], target: int) -> str | None:
+    """Classify a DSP56300 vec16_* subroutine by its instruction body."""
+    body: list[int] = []
+    pc = target
+    while pc < len(pw) and len(body) < 16:
+        w = pw[pc]
+        body.append(w)
+        if w == 0x00000C:  # rts
+            break
+        pc += 1
+    if 0x2000A0 in body:  # mpy +x1,x0,a
+        return "scale"
+    if 0x2000A3 in body:  # macr +x1,x0,a
+        return "macr_acc"
+    if 0x2000F2 in body:  # mac +y1,x1,a
+        return "lpf1"
+    if 0x200040 in body:  # add x0,a
+        if 0x565A00 in body:  # move a,x:(r2)+
+            return "sum2"
+        if 0x565900 in body:  # move a,x:(r1)+
+            return "add"
+    if 0x44D800 in body and 0x445900 in body:  # move x:(r0)+,x0; move x0,x:(r1)+
+        return "copy"
+    return None
+
+
+def _decode_reverb_ops(
+    pw: tuple[int, ...],
+    start_pc: int,
+    end_pc: int,
+    work_buf_off: int,
+    work_buf_stride: int,
+    in_ptr_off: int,
+) -> list[tuple[int, int, int, int, int]]:
+    """Decode the reverb per-frame mixing graph into generic ops from PRAM.
+
+    Symbolically tracks r0..r4, n0..n3, a, and x0 across DSP56300 instructions
+    and hardware DOR loops, emitting (kind, src_a, src_b, dst, param_off).
+    """
+    regs: list[tuple[str, int]] = [("none", 0)] * 5
+    nregs = [0] * 4
+    a_off = 0
+    x0_off = 0
+    ops: list[tuple[int, int, int, int, int]] = []
+
+    def advance_reg(idx: int, delta_words: int) -> None:
+        kind, val = regs[idx]
+        if kind == "wbuf":
+            regs[idx] = ("wbuf", val + (delta_words // work_buf_stride))
+        elif kind == "xram":
+            regs[idx] = ("xram", (val + delta_words) & 0x00FFFFFF)
+
+    def walk(lo: int, hi: int) -> None:
+        nonlocal a_off, x0_off
+        pc = lo
+        while pc < hi:
+            w = pw[pc]
+            if 0x0A75D0 <= w <= 0x0A75D4:  # move x:(r5 + imm24), r0..r4
+                r_idx = w - 0x0A75D0
+                imm = pw[pc + 1] & 0x00FFFFFF
+                if imm == in_ptr_off:
+                    regs[r_idx] = ("in", 0)
+                else:
+                    regs[r_idx] = ("wbuf", imm - work_buf_off)
+                pc += 2
+            elif w == 0x0A75C4:  # move x:(r5 + imm24), x0
+                x0_off = pw[pc + 1] & 0x00FFFFFF
+                pc += 2
+            elif w == 0x22AE00:  # move r5, a
+                a_off = 0
+                pc += 1
+            elif w == 0x0140C0:  # add #imm24, a
+                a_off = (a_off + (pw[pc + 1] & 0x00FFFFFF)) & 0x00FFFFFF
+                pc += 2
+            elif 0x21D000 <= w <= 0x21D300 and (w & 0xFF) == 0:  # move a, r0..r3
+                r_idx = (w >> 8) & 0x3
+                regs[r_idx] = ("xram", a_off)
+                pc += 1
+            elif (w & 0xFC00FF) == 0x380000:  # move #imm8, n0..n3
+                n_idx = (w >> 16) - 0x38
+                nregs[n_idx] = (w >> 8) & 0xFF
+                pc += 1
+            elif (w & 0xFF00FF) == 0x220000 and ((w >> 8) & 0x18) == 0x10:
+                # move rS, rD (e.g. 225100 r2->r1, 227100 r3->r1)
+                src_r = (w >> 13) & 0x7
+                dst_r = (w >> 8) & 0x7
+                if src_r < 5 and dst_r < 5:
+                    regs[dst_r] = regs[src_r]
+                pc += 1
+            elif (w & 0xFFF8FF) == 0x44D800:  # move x:(rK)+, x0
+                r_idx = (w >> 8) & 0x7
+                x0_off = regs[r_idx][1]
+                advance_reg(r_idx, 1)
+                pc += 1
+            elif (w & 0xFFF8FF) == 0x44C800:  # move x:(rK)+nK, x0
+                r_idx = (w >> 8) & 0x7
+                advance_reg(r_idx, nregs[r_idx])
+                pc += 1
+            elif (w & 0xFF00FF) == 0x060090:  # dor #imm8, p:end
+                count = (w >> 8) & 0xFF
+                rel_end = _dsp56_sext24(pw[pc + 1])
+                body_start = pc + 2
+                body_end = pc + rel_end + 1
+                body_slice = pw[body_start:body_end]
+                # Detect nested FDN matrix loop (contains macr +x1,x0,a).
+                if 0x2000A3 in body_slice:
+                    src_buf = None
+                    for i in range(body_start, body_end - 1):
+                        if pw[i] == 0x0A75D1:  # move x:(r5 + imm24), r1
+                            src_buf = (pw[i + 1] & 0x00FFFFFF) - work_buf_off
+                            break
+                    if src_buf is None:
+                        raise ValueError("FDN matrix input buffer load not found")
+                    ops.append((REV_OP_FDN_MAT, src_buf, 0, regs[4][1], regs[3][1]))
+                else:
+                    for _ in range(count):
+                        walk(body_start, body_end)
+                pc = body_end
+            elif w == 0x0D1080:  # bsr target
+                rel = _dsp56_sext24(pw[pc + 1])
+                target = pc + rel
+                helper = _classify_vec16_helper(pw, target)
+                if helper == "add":
+                    ops.append((REV_OP_ADD, regs[0][1], 0, regs[1][1], 0))
+                    advance_reg(0, work_buf_stride)
+                    advance_reg(1, work_buf_stride)
+                elif helper == "sum2":
+                    ops.append((REV_OP_SUM2, regs[0][1], regs[1][1], regs[2][1], 0))
+                    advance_reg(0, work_buf_stride)
+                    advance_reg(1, work_buf_stride)
+                    advance_reg(2, work_buf_stride)
+                elif helper == "scale":
+                    ops.append((REV_OP_SCALE, 0, 0, regs[0][1], x0_off))
+                    advance_reg(0, work_buf_stride)
+                elif helper == "copy":
+                    if regs[0][0] == "in":
+                        ops.append((REV_OP_COPY_IN, 0, 0, regs[1][1], 0))
+                    else:
+                        ops.append((REV_OP_COPY, regs[0][1], 0, regs[1][1], 0))
+                        advance_reg(0, work_buf_stride)
+                    advance_reg(1, work_buf_stride)
+                elif helper == "lpf1":
+                    ops.append((REV_OP_LPF1, 0, 0, regs[0][1], regs[1][1]))
+                    advance_reg(0, work_buf_stride)
+                elif helper == "macr_acc":
+                    ops.append((REV_OP_MACR_ACC, regs[0][1], 0, regs[1][1], x0_off))
+                    advance_reg(0, work_buf_stride)
+                    advance_reg(1, work_buf_stride)
+                else:
+                    raise ValueError(f"Unrecognized reverb helper at +0x{target:03X}")
+                pc += 2
+            elif w == 0x000000:  # nop
+                pc += 1
+            else:
+                raise ValueError(f"Unexpected reverb mix opcode 0x{w:06X} at +0x{pc:03X}")
+
+    walk(start_pc, end_pc)
+    return ops
+
+
+def _decode_reverb_output(
+    pw: tuple[int, ...],
+    mix_start: int,
+    out_end: int,
+    work_buf_off: int,
+) -> tuple[list[tuple[int, int, int, int, int, int]], list[tuple[int, int, int]], int]:
+    """Decode output mix pairs and ZOH upsample channel routes from PRAM."""
+    mix_pairs: list[tuple[int, int, int, int, int, int]] = []
+    out_routes: list[tuple[int, int, int]] = []
+    skip_2ch_target: int | None = None
+
+    r_vals: dict[int, int] = {}
+    a_off = 0
+    dst_4ch: int | None = None
+    dst_2ch: int | None = None
+    pc = mix_start
+
+    # Scan mix-pair section until we reach the first ZOH upsample call (bsr to 067C-style helper).
+    while pc < out_end:
+        w = pw[pc]
+        if 0x0A75D0 <= w <= 0x0A75D4:
+            r_vals[w - 0x0A75D0] = pw[pc + 1] & 0x00FFFFFF
+            pc += 2
+        elif w == 0x22AE00:
+            a_off = 0
+            pc += 1
+        elif w == 0x0140C0:
+            a_off = (a_off + (pw[pc + 1] & 0x00FFFFFF)) & 0x00FFFFFF
+            pc += 2
+        elif w == 0x21D000:
+            r_vals[0] = a_off
+            pc += 1
+        elif w == 0x0D104A:  # beq <4ch_branch> -> ends a mix pair header
+            gain_off = r_vals[0]
+            er_buf = r_vals[1] - work_buf_off
+            fdn_buf = r_vals[2] - work_buf_off
+            refl_buf = r_vals[3] - work_buf_off
+            if dst_4ch is None:
+                # First pair uses r4 loaded before beq for both 2ch and 4ch.
+                d_both = r_vals[4] - work_buf_off
+                mix_pairs.append((gain_off, er_buf, fdn_buf, refl_buf, d_both, d_both))
+            else:
+                mix_pairs.append((gain_off, er_buf, fdn_buf, refl_buf, dst_4ch, dst_2ch))
+            # Inspect the 2ch/4ch branch tail immediately following beq.
+            beq_target = pc + _dsp56_sext24(pw[pc + 1])
+            # 2ch path: bsr mix2ch; optional move x:(r5+d2), r4; bra next
+            p2 = pc + 2
+            if pw[p2] == 0x0D1080:
+                p2 += 2
+            dst_2ch = None
+            if pw[p2] == 0x0A75D4:
+                dst_2ch = (pw[p2 + 1] & 0x00FFFFFF) - work_buf_off
+                p2 += 2
+            if pw[p2] == 0x0D10C0:  # bra
+                bra_target = p2 + _dsp56_sext24(pw[p2 + 1])
+            else:
+                bra_target = beq_target
+            # 4ch path at beq_target: bsr mix4ch; optional move x:(r5+d4), r4
+            p4 = beq_target
+            if pw[p4] == 0x0D1080:
+                p4 += 2
+            dst_4ch = None
+            if pw[p4] == 0x0A75D4:
+                dst_4ch = (pw[p4 + 1] & 0x00FFFFFF) - work_buf_off
+                p4 += 2
+            if bra_target > p4:
+                # Final mix pair branches past the 4ch-only output routes.
+                skip_2ch_target = bra_target
+                pc = p4
+                break
+            pc = p4
+        elif w in (0x0A75C6, 0x0A75C7, 0x0A75CE):  # move x:(r5+imm), y0/y1/a
+            pc += 2
+        else:
+            pc += 1
+
+    # Scan upsample + output mixbin accumulate routes from pc to out_end.
+    out_2ch_start = 0
+    cur_src: int | None = None
+    cur_up: int | None = None
+    while pc < out_end:
+        if skip_2ch_target is not None and pc == skip_2ch_target:
+            out_2ch_start = len(out_routes)
+        w = pw[pc]
+        if w == 0x0A75D0:  # move x:(r5 + imm), r0
+            imm = pw[pc + 1] & 0x00FFFFFF
+            if cur_src is None:
+                cur_src = imm - work_buf_off
+            pc += 2
+        elif w == 0x0A75D1:  # move x:(r5 + imm), r1
+            imm = pw[pc + 1] & 0x00FFFFFF
+            if cur_up is None:
+                cur_up = imm - work_buf_off
+            else:
+                out_routes.append((cur_src, cur_up, imm))
+                cur_src = None
+                cur_up = None
+            pc += 2
+        elif w in (0x0140C0, 0x0D1080, 0x0D10C0):
+            pc += 2
+        else:
+            pc += 1
+
+    if not mix_pairs or not out_routes:
+        raise ValueError("Failed to decode reverb output mix/route tables")
+    return mix_pairs, out_routes, out_2ch_start
+
+
 def _extract_reverb_layout(pw: tuple[int, ...]) -> list[int]:
-    """Read all reverb XRAM offsets, counts, strides, and control words from PRAM.
+    """Read all reverb XRAM offsets, counts, strides, and routing ops from PRAM.
 
     Every value is decoded from the decrypted FX PRAM instruction stream by
-    instruction word offset; no layout values are stored as literals here.
+    instruction word offset/pattern; no layout values or buffer indices are
+    stored as literals here.
     """
     if len(pw) <= 0x463:
         raise ValueError("Reverb PRAM image shorter than expected")
@@ -329,21 +613,11 @@ def _extract_reverb_layout(pw: tuple[int, ...]) -> list[int]:
     xfade_er1_tmp_off = (st_er1_rd_off + pw[0x0F4] + pw[0x0F9]) & 0x00FFFFFF
     xfade_stereo_tmp_off = (st_stereo_rd_off + _dsp56_imm6(pw[0x10D])) & 0x00FFFFFF
 
-    diff_fb_off = pw[0x1DD] & 0x00FFFFFF
-    er_gain_off = pw[0x1E6] & 0x00FFFFFF
-    er_to_fdn_gain_off = pw[0x220] & 0x00FFFFFF
-    late_scale_off = pw[0x226] & 0x00FFFFFF
-    stereo_lpf0_off = pw[0x23F] & 0x00FFFFFF
-    stereo_lpf1_off = pw[0x245] & 0x00FFFFFF
-    er_lpf_off = pw[0x24D] & 0x00FFFFFF
-    er_lpf_count = _dsp56_imm8(pw[0x251])
-    lpf_stride = _dsp56_imm8(pw[0x250])
-    fdn_mat_off = pw[0x25B] & 0x00FFFFFF
-    fdn_lpf_off = pw[0x27C] & 0x00FFFFFF
     mix_gain_y0_off = pw[0x297] & 0x00FFFFFF
     mix_gain_y1_off = pw[0x299] & 0x00FFFFFF
-    mix_gain_pair0_off = pw[0x294] & 0x00FFFFFF
-    mix_gain_pair1_off = pw[0x2B1] & 0x00FFFFFF
+
+    ops = _decode_reverb_ops(pw, 0x1CE, 0x28A, work_buf_off, work_buf_stride, in_ptr_off)
+    mix_pairs, out_routes, out_2ch_start = _decode_reverb_output(pw, 0x28A, 0x30A, work_buf_off)
 
     words = [
         flags_xram_off,
@@ -426,23 +700,19 @@ def _extract_reverb_layout(pw: tuple[int, ...]) -> list[int]:
             *xfade_bits,
             xfade_er1_tmp_off,
             xfade_stereo_tmp_off,
-            diff_fb_off,
-            er_gain_off,
-            er_to_fdn_gain_off,
-            late_scale_off,
-            stereo_lpf0_off,
-            stereo_lpf1_off,
-            er_lpf_off,
-            er_lpf_count,
-            lpf_stride,
-            fdn_mat_off,
-            fdn_lpf_off,
             mix_gain_y0_off,
             mix_gain_y1_off,
-            mix_gain_pair0_off,
-            mix_gain_pair1_off,
+            len(ops),
         )
     )
+    for op in ops:
+        words.extend(op)
+    words.append(len(mix_pairs))
+    for mp in mix_pairs:
+        words.extend(mp)
+    words.extend((len(out_routes), out_2ch_start))
+    for rt in out_routes:
+        words.extend(rt)
     return words
 
 
@@ -562,7 +832,7 @@ def build_ndsp_blob(
     dolby_raw: bytes,
     cipher_seed: int,
 ) -> bytes | None:
-    """Verify hashes, extract all parameters, and serialize an NDSP v2 blob.
+    """Verify hashes, extract all parameters, and serialize an NDSP v3 blob.
 
     Returns None when any image hash is unrecognized (clean interpreter fallback).
     """

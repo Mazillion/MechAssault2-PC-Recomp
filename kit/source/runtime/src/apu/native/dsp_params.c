@@ -214,21 +214,48 @@ static void read_stage(ByteReader *r, DspGpStage *st)
         rv->xfade_er1_tmp_off    = br_u32(r);
         rv->xfade_stereo_tmp_off = br_u32(r);
 
-        rv->diff_fb_off        = br_u32(r);
-        rv->er_gain_off        = br_u32(r);
-        rv->er_to_fdn_gain_off = br_u32(r);
-        rv->late_scale_off     = br_u32(r);
-        rv->stereo_lpf0_off    = br_u32(r);
-        rv->stereo_lpf1_off    = br_u32(r);
-        rv->er_lpf_off         = br_u32(r);
-        rv->er_lpf_count       = br_u32(r);
-        rv->lpf_stride         = br_u32(r);
-        rv->fdn_mat_off        = br_u32(r);
-        rv->fdn_lpf_off        = br_u32(r);
-        rv->mix_gain_y0_off    = br_u32(r);
-        rv->mix_gain_y1_off    = br_u32(r);
-        rv->mix_gain_pair0_off = br_u32(r);
-        rv->mix_gain_pair1_off = br_u32(r);
+        rv->mix_gain_y0_off = br_u32(r);
+        rv->mix_gain_y1_off = br_u32(r);
+
+        rv->op_count = br_u32(r);
+        if (rv->op_count > DSP_PARAMS_REV_MAX_OPS) {
+            r->err = true;
+            break;
+        }
+        for (uint32_t j = 0u; j < rv->op_count; j++) {
+            rv->ops[j].kind      = br_u32(r);
+            rv->ops[j].src_a     = br_u32(r);
+            rv->ops[j].src_b     = br_u32(r);
+            rv->ops[j].dst       = br_u32(r);
+            rv->ops[j].param_off = br_u32(r);
+        }
+
+        rv->mix_pair_count = br_u32(r);
+        if (rv->mix_pair_count > DSP_PARAMS_REV_MAX_MIX) {
+            r->err = true;
+            break;
+        }
+        for (uint32_t j = 0u; j < rv->mix_pair_count; j++) {
+            rv->mix_pairs[j].gain_off    = br_u32(r);
+            rv->mix_pairs[j].er_buf      = br_u32(r);
+            rv->mix_pairs[j].fdn_buf     = br_u32(r);
+            rv->mix_pairs[j].refl_buf    = br_u32(r);
+            rv->mix_pairs[j].dst_buf_4ch = br_u32(r);
+            rv->mix_pairs[j].dst_buf_2ch = br_u32(r);
+        }
+
+        rv->out_route_count = br_u32(r);
+        rv->out_2ch_start   = br_u32(r);
+        if (rv->out_route_count > DSP_PARAMS_REV_MAX_OUT ||
+            rv->out_2ch_start > rv->out_route_count) {
+            r->err = true;
+            break;
+        }
+        for (uint32_t j = 0u; j < rv->out_route_count; j++) {
+            rv->out_routes[j].src_buf     = br_u32(r);
+            rv->out_routes[j].up_buf      = br_u32(r);
+            rv->out_routes[j].out_ptr_off = br_u32(r);
+        }
         break;
     }
 
@@ -323,22 +350,66 @@ bool dsp_params_validate(const DspParamSet *ps)
                 return false;
             }
             break;
-        case DSP_STAGE_FDN_REVERB:
-            if (st->u.fdn_reverb.num_lines > DSP_PARAMS_MAX_LINES) {
+        case DSP_STAGE_FDN_REVERB: {
+            const DspFdnReverbParams *rv = &st->u.fdn_reverb;
+            if (rv->num_lines > DSP_PARAMS_MAX_LINES) {
                 return false;
             }
-            if (st->u.fdn_reverb.xram_pool_off + st->u.fdn_reverb.xram_word_count > ps->xram_pool_count) {
+            if (rv->xram_pool_off + rv->xram_word_count > ps->xram_pool_count) {
                 return false;
             }
-            if (st->u.fdn_reverb.work_buf_count == 0u ||
-                st->u.fdn_reverb.work_buf_count > DSP_PARAMS_REV_MAX_WBUF) {
+            if (rv->work_buf_count == 0u ||
+                rv->work_buf_count > DSP_PARAMS_REV_MAX_WBUF) {
                 return false;
             }
-            if (st->u.fdn_reverb.wr_buf_run_count > DSP_PARAMS_REV_WR_RUNS ||
-                st->u.fdn_reverb.desc_stride == 0u) {
+            if (rv->wr_buf_run_count > DSP_PARAMS_REV_WR_RUNS ||
+                rv->desc_stride == 0u) {
                 return false;
+            }
+            if (rv->op_count > DSP_PARAMS_REV_MAX_OPS ||
+                rv->mix_pair_count > DSP_PARAMS_REV_MAX_MIX ||
+                rv->out_route_count > DSP_PARAMS_REV_MAX_OUT ||
+                rv->out_2ch_start > rv->out_route_count) {
+                return false;
+            }
+            for (uint32_t j = 0u; j < rv->op_count; j++) {
+                const DspReverbOp *op = &rv->ops[j];
+                if (op->dst >= rv->work_buf_count) {
+                    return false;
+                }
+                if ((op->kind == DSP_REV_OP_ADD || op->kind == DSP_REV_OP_SUM2 ||
+                     op->kind == DSP_REV_OP_COPY || op->kind == DSP_REV_OP_MACR_ACC) &&
+                    op->src_a >= rv->work_buf_count) {
+                    return false;
+                }
+                if (op->kind == DSP_REV_OP_SUM2 && op->src_b >= rv->work_buf_count) {
+                    return false;
+                }
+                if (op->kind == DSP_REV_OP_FDN_MAT &&
+                    (op->src_a + rv->fdn_count > rv->work_buf_count ||
+                     op->dst + rv->fdn_count > rv->work_buf_count)) {
+                    return false;
+                }
+            }
+            for (uint32_t j = 0u; j < rv->mix_pair_count; j++) {
+                const DspReverbMixPair *mp = &rv->mix_pairs[j];
+                if (mp->er_buf >= rv->work_buf_count ||
+                    mp->fdn_buf >= rv->work_buf_count ||
+                    mp->refl_buf >= rv->work_buf_count ||
+                    mp->dst_buf_4ch >= rv->work_buf_count ||
+                    mp->dst_buf_2ch >= rv->work_buf_count) {
+                    return false;
+                }
+            }
+            for (uint32_t j = 0u; j < rv->out_route_count; j++) {
+                const DspReverbOutRoute *rt = &rv->out_routes[j];
+                if (rt->src_buf >= rv->work_buf_count ||
+                    rt->up_buf >= rv->work_buf_count) {
+                    return false;
+                }
             }
             break;
+        }
         default:
             return false;
         }

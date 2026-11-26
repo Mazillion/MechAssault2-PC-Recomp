@@ -471,7 +471,7 @@ void dsp_block_fdn_reverb(DspMemView *mem, const DspGpStage *st,
         return;
     }
     const DspFdnReverbParams *p = &st->u.fdn_reverb;
-    if (p->work_buf_count < 31u || p->work_buf_count > DSP_PARAMS_REV_MAX_WBUF) {
+    if (p->work_buf_count == 0u || p->work_buf_count > DSP_PARAMS_REV_MAX_WBUF) {
         return;
     }
     uint32_t *xram = mem->xram;
@@ -518,88 +518,74 @@ void dsp_block_fdn_reverb(DspMemView *mem, const DspGpStage *st,
         wbuf[k] = rev_xptr(mem, base[p->work_buf_off + k]);
     }
 
-    /* Early reflections & short diffusers. */
+    /* Execute extracted routing & filter graph over work buffers. */
     uint32_t n_fdn = p->fdn_count;
-    for (uint32_t i = 0u; i < n_fdn; i++) {
-        vec16_add_inplace(wbuf[0], wbuf[1u + i]);
-    }
-    for (uint32_t i = 0u; i < n_fdn; i++) {
-        vec16_macr_acc(wbuf[21u + i], wbuf[1u + i], base[p->diff_fb_off + i]);
-    }
-    for (uint32_t ch = 0u; ch < n_fdn; ch++) {
-        vec16_macr_acc(wbuf[5u + ch * 2u + 0u], wbuf[25u + ch],
-                       base[p->er_gain_off + ch * 2u + 0u]);
-        vec16_macr_acc(wbuf[5u + ch * 2u + 1u], wbuf[25u + ch],
-                       base[p->er_gain_off + ch * 2u + 1u]);
-    }
-
-    vec16_sum2(wbuf[14], wbuf[15], wbuf[9]);
-    vec16_sum2(wbuf[13], wbuf[16], wbuf[10]);
-    vec16_add_inplace(wbuf[17], wbuf[9]);
-    vec16_add_inplace(wbuf[18], wbuf[10]);
-    vec16_add_inplace(wbuf[20], wbuf[9]);
-    vec16_add_inplace(wbuf[19], wbuf[10]);
-
-    vec16_sum2(wbuf[9], wbuf[10], wbuf[11]);
-    vec16_scale(wbuf[11], base[p->er_to_fdn_gain_off]);
-    vec16_scale(wbuf[9],  base[p->late_scale_off]);
-    vec16_scale(wbuf[10], base[p->late_scale_off]);
-
-    vec16_add_inplace(wbuf[29], wbuf[9]);
-    vec16_add_inplace(wbuf[30], wbuf[10]);
-    memcpy(wbuf[29], wbuf[9],  16u * sizeof(uint32_t));
-    memcpy(wbuf[30], wbuf[10], 16u * sizeof(uint32_t));
-
-    vec16_lpf1(wbuf[9],  &base[p->stereo_lpf0_off]);
-    vec16_lpf1(wbuf[10], &base[p->stereo_lpf1_off]);
-    for (uint32_t i = 0u; i < p->er_lpf_count; i++) {
-        vec16_lpf1(wbuf[14u + i * 2u], &base[p->er_lpf_off + i * p->lpf_stride]);
-    }
-
-    /* 4x4 orthogonal FDN matrix (sliding 4-word window over 7 weights). */
-    for (uint32_t ch = 0u; ch < n_fdn; ch++) {
-        const uint32_t *weights = &base[p->fdn_mat_off - ch];
-        for (uint32_t i = 0u; i < 16u; i++) {
-            dsp56_acc_t acc = 0ull;
-            for (uint32_t k = 0u; k < n_fdn; k++) {
-                acc = dsp56_rnd(dsp56_mac(acc, weights[k], wbuf[25u + k][i], false),
-                                DSP56_SCALE_NONE);
+    for (uint32_t op_i = 0u; op_i < p->op_count; op_i++) {
+        const DspReverbOp *op = &p->ops[op_i];
+        switch (op->kind) {
+        case DSP_REV_OP_ADD:
+            vec16_add_inplace(wbuf[op->src_a], wbuf[op->dst]);
+            break;
+        case DSP_REV_OP_SUM2:
+            vec16_sum2(wbuf[op->src_a], wbuf[op->src_b], wbuf[op->dst]);
+            break;
+        case DSP_REV_OP_SCALE:
+            vec16_scale(wbuf[op->dst], base[op->param_off]);
+            break;
+        case DSP_REV_OP_COPY:
+            memcpy(wbuf[op->dst], wbuf[op->src_a], 16u * sizeof(uint32_t));
+            break;
+        case DSP_REV_OP_COPY_IN:
+            memcpy(wbuf[op->dst], in_buf, 16u * sizeof(uint32_t));
+            break;
+        case DSP_REV_OP_LPF1:
+            vec16_lpf1(wbuf[op->dst], &base[op->param_off]);
+            break;
+        case DSP_REV_OP_MACR_ACC:
+            vec16_macr_acc(wbuf[op->src_a], wbuf[op->dst], base[op->param_off]);
+            break;
+        case DSP_REV_OP_FDN_MAT:
+            for (uint32_t ch = 0u; ch < n_fdn; ch++) {
+                const uint32_t *weights = &base[op->param_off - ch];
+                uint32_t *dst_ch = wbuf[op->dst + ch];
+                for (uint32_t i = 0u; i < 16u; i++) {
+                    dsp56_acc_t acc = 0ull;
+                    for (uint32_t k = 0u; k < n_fdn; k++) {
+                        acc = dsp56_rnd(
+                            dsp56_mac(acc, weights[k], wbuf[op->src_a + k][i], false),
+                            DSP56_SCALE_NONE);
+                    }
+                    dst_ch[i] = dsp56_read24(acc, DSP56_SCALE_NONE);
+                }
             }
-            wbuf[5u + ch][i] = dsp56_read24(acc, DSP56_SCALE_NONE);
+            break;
+        default:
+            break;
         }
     }
-
-    for (uint32_t ch = 0u; ch < n_fdn; ch++) {
-        vec16_add_inplace(wbuf[11], wbuf[5u + ch]);
-        vec16_lpf1(wbuf[5u + ch], &base[p->fdn_lpf_off + ch * p->lpf_stride]);
-    }
-
-    memcpy(wbuf[0], in_buf, 16u * sizeof(uint32_t));
 
     /* Output mix & 2:1 ZOH upsample accumulate onto output mixbins. */
     uint32_t out_ch = base[p->out_ch_off];
     uint32_t y0 = base[p->mix_gain_y0_off];
     uint32_t y1 = base[p->mix_gain_y1_off];
     int oshift = (int)p->out_shift;
-    if (out_ch == 4u) {
-        rev_mix_pair_4ch(&base[p->mix_gain_pair0_off], wbuf[1], wbuf[25], wbuf[29], wbuf[21],
-                         y0, y1, oshift);
-        rev_mix_pair_4ch(&base[p->mix_gain_pair1_off], wbuf[3], wbuf[27], wbuf[30], wbuf[23],
-                         y0, y1, oshift);
-    } else {
-        rev_mix_single_2ch(&base[p->mix_gain_pair0_off], wbuf[1], wbuf[25], wbuf[29], wbuf[21],
-                           y0, y1, oshift);
-        rev_mix_single_2ch(&base[p->mix_gain_pair1_off], wbuf[3], wbuf[27], wbuf[30], wbuf[22],
-                           y0, y1, oshift);
+    for (uint32_t mp = 0u; mp < p->mix_pair_count; mp++) {
+        const DspReverbMixPair *m = &p->mix_pairs[mp];
+        if (out_ch == 4u) {
+            rev_mix_pair_4ch(&base[m->gain_off], wbuf[m->er_buf], wbuf[m->fdn_buf],
+                             wbuf[m->refl_buf], wbuf[m->dst_buf_4ch], y0, y1, oshift);
+        } else {
+            rev_mix_single_2ch(&base[m->gain_off], wbuf[m->er_buf], wbuf[m->fdn_buf],
+                               wbuf[m->refl_buf], wbuf[m->dst_buf_2ch], y0, y1, oshift);
+        }
     }
 
-    uint32_t *up = wbuf[27];
-    uint32_t start_idx = (out_ch == 4u) ? 0u : 2u;
-    static const uint32_t out_order[4] = { 2u, 3u, 0u, 1u };
-    for (uint32_t idx = start_idx; idx < 4u; idx++) {
-        uint32_t ch = out_order[idx];
-        uint32_t *dst = rev_xptr(mem, base[p->out_ptr_off + ch]);
-        const uint32_t *src = wbuf[21u + ch];
+    uint32_t start_idx = (out_ch == 4u) ? 0u : p->out_2ch_start;
+    for (uint32_t idx = start_idx; idx < p->out_route_count; idx++) {
+        const DspReverbOutRoute *rt = &p->out_routes[idx];
+        uint32_t *up = wbuf[rt->up_buf];
+        uint32_t *dst = rev_xptr(mem, base[rt->out_ptr_off]);
+        const uint32_t *src = wbuf[rt->src_buf];
         for (uint32_t i = 0u; i < 16u; i++) {
             up[i * 2u + 0u] = src[i];
             up[i * 2u + 1u] = src[i];

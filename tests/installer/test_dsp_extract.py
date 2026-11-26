@@ -56,6 +56,65 @@ class TestDspExtract(unittest.TestCase):
         self.assertEqual(dsp_extract._dsp56_imm6(0x015080), 16)
         self.assertEqual(dsp_extract._dsp56_bit5(0x0CC482), 2)
 
+    def test_reverb_op_list_decode_synthetic(self) -> None:
+        # Synthetic PRAM with tiny vec16 helpers + a short mix sequence:
+        #   helper @0: copy, @5: scale, @10: add, @16: sum2, @22: macr_acc, @28: lpf1
+        pw = [0] * 128
+        # @0: copy (move x:(r0)+,x0; move x0,x:(r1)+; rts)
+        pw[0:3] = [0x44D800, 0x445900, 0x00000C]
+        # @5: scale (mpy +x1,x0,a; rts)
+        pw[5:7] = [0x2000A0, 0x00000C]
+        # @10: add (add x0,a; move a,x:(r1)+; rts)
+        pw[10:13] = [0x200040, 0x565900, 0x00000C]
+        # @16: sum2 (add x0,a; move a,x:(r2)+; rts)
+        pw[16:19] = [0x200040, 0x565A00, 0x00000C]
+        # @22: macr_acc (macr +x1,x0,a; rts)
+        pw[22:24] = [0x2000A3, 0x00000C]
+        # @28: lpf1 (mac +y1,x1,a; rts)
+        pw[28:30] = [0x2000F2, 0x00000C]
+
+        # Mix sequence starting at @40 (work_buf_off=10, work_buf_stride=16, in_ptr_off=5):
+        # 1) sum2: wbuf[2] + wbuf[3] -> wbuf[4]
+        # 2) scale: wbuf[4] *= base[0x50]
+        # 3) dor #2: add wbuf[0] -> wbuf[1], wbuf[2]
+        # 4) lpf1: wbuf[4] with base[0x60]
+        # 5) copy_in: in_buf -> wbuf[0]
+        seq = [
+            0x0A75D0, 12,        # r0 = wbuf[2]
+            0x0A75D1, 13,        # r1 = wbuf[3]
+            0x0A75D2, 14,        # r2 = wbuf[4]
+            0x0D1080, (16 - 46) & 0xFFFFFF,  # bsr @16 (sum2)
+            0x0A75D0, 14,        # r0 = wbuf[4]
+            0x0A75C4, 0x50,      # x0 = base[0x50]
+            0x0D1080, (5 - 52) & 0xFFFFFF,   # bsr @5 (scale)
+            0x0A75D1, 11,        # r1 = wbuf[1]
+            0x060290, 5,         # dor #2, end = pc+5 (4 words in body: r0 load + bsr)
+            0x0A75D0, 10,        # r0 = wbuf[0]
+            0x0D1080, (10 - 60) & 0xFFFFFF,  # bsr @10 (add)
+            0x0A75D0, 14,        # r0 = wbuf[4]
+            0x22AE00,            # move r5, a
+            0x0140C0, 0x60,      # add #0x60, a
+            0x21D100,            # move a, r1
+            0x0D1080, (28 - 68) & 0xFFFFFF,  # bsr @28 (lpf1)
+            0x0A75D0, 5,         # r0 = in_buf
+            0x0A75D1, 10,        # r1 = wbuf[0]
+            0x0D1080, (0 - 74) & 0xFFFFFF,   # bsr @0 (copy_in)
+        ]
+        pw[40 : 40 + len(seq)] = seq
+
+        ops = dsp_extract._decode_reverb_ops(tuple(pw), 40, 40 + len(seq), 10, 16, 5)
+        self.assertEqual(
+            ops,
+            [
+                (dsp_extract.REV_OP_SUM2, 2, 3, 4, 0),
+                (dsp_extract.REV_OP_SCALE, 0, 0, 4, 0x50),
+                (dsp_extract.REV_OP_ADD, 0, 0, 1, 0),
+                (dsp_extract.REV_OP_ADD, 0, 0, 2, 0),
+                (dsp_extract.REV_OP_LPF1, 0, 0, 4, 0x60),
+                (dsp_extract.REV_OP_COPY_IN, 0, 0, 0, 0),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

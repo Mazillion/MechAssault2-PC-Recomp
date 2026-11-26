@@ -15,7 +15,7 @@
 #include <stdbool.h>
 
 #define DSP_PARAMS_MAGIC        0x5053444Eu /* "NDSP" little-endian */
-#define DSP_PARAMS_VERSION      2u
+#define DSP_PARAMS_VERSION      3u
 #define DSP_PARAMS_MAX_STAGES   24u
 #define DSP_PARAMS_MAX_OUTS     8u
 #define DSP_PARAMS_MAX_LINES    16u
@@ -26,6 +26,9 @@
 #define DSP_PARAMS_REV_WR_RUNS  4u
 #define DSP_PARAMS_REV_XF_BITS  5u
 #define DSP_PARAMS_REV_MAX_WBUF 32u
+#define DSP_PARAMS_REV_MAX_OPS  64u
+#define DSP_PARAMS_REV_MAX_MIX  4u
+#define DSP_PARAMS_REV_MAX_OUT  4u
 
 typedef enum DspStageKind {
     DSP_STAGE_NONE        = 0,
@@ -100,6 +103,41 @@ typedef struct DspDecimatorParams {
     uint32_t post_mul_count;
     uint32_t ring_bytes;
 } DspDecimatorParams;
+
+typedef enum DspReverbOpKind {
+    DSP_REV_OP_NOP      = 0,
+    DSP_REV_OP_ADD      = 1,
+    DSP_REV_OP_SUM2     = 2,
+    DSP_REV_OP_SCALE    = 3,
+    DSP_REV_OP_COPY     = 4,
+    DSP_REV_OP_COPY_IN  = 5,
+    DSP_REV_OP_LPF1     = 6,
+    DSP_REV_OP_MACR_ACC = 7,
+    DSP_REV_OP_FDN_MAT  = 8
+} DspReverbOpKind;
+
+typedef struct DspReverbOp {
+    uint32_t kind;
+    uint32_t src_a;
+    uint32_t src_b;
+    uint32_t dst;
+    uint32_t param_off;
+} DspReverbOp;
+
+typedef struct DspReverbMixPair {
+    uint32_t gain_off;
+    uint32_t er_buf;
+    uint32_t fdn_buf;
+    uint32_t refl_buf;
+    uint32_t dst_buf_4ch;
+    uint32_t dst_buf_2ch;
+} DspReverbMixPair;
+
+typedef struct DspReverbOutRoute {
+    uint32_t src_buf;
+    uint32_t up_buf;
+    uint32_t out_ptr_off;
+} DspReverbOutRoute;
 
 typedef struct DspReverbWrBufRun {
     uint32_t xram_off;
@@ -212,22 +250,16 @@ typedef struct DspFdnReverbParams {
     uint32_t xfade_er1_tmp_off;
     uint32_t xfade_stereo_tmp_off;
 
-    /* Per-frame filter, gain & matrix layout offsets */
-    uint32_t diff_fb_off;
-    uint32_t er_gain_off;
-    uint32_t er_to_fdn_gain_off;
-    uint32_t late_scale_off;
-    uint32_t stereo_lpf0_off;
-    uint32_t stereo_lpf1_off;
-    uint32_t er_lpf_off;
-    uint32_t er_lpf_count;
-    uint32_t lpf_stride;
-    uint32_t fdn_mat_off;
-    uint32_t fdn_lpf_off;
+    /* Output mix gain offsets & decoded routing op list */
     uint32_t mix_gain_y0_off;
     uint32_t mix_gain_y1_off;
-    uint32_t mix_gain_pair0_off;
-    uint32_t mix_gain_pair1_off;
+    uint32_t op_count;
+    DspReverbOp ops[DSP_PARAMS_REV_MAX_OPS];
+    uint32_t mix_pair_count;
+    DspReverbMixPair mix_pairs[DSP_PARAMS_REV_MAX_MIX];
+    uint32_t out_route_count;
+    uint32_t out_2ch_start;
+    DspReverbOutRoute out_routes[DSP_PARAMS_REV_MAX_OUT];
 } DspFdnReverbParams;
 
 typedef struct DspGpStage {
