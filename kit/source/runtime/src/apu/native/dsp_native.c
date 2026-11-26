@@ -44,9 +44,12 @@ void dsp_native_init(DspNativeCtx *ctx)
     }
     memset(ctx, 0, sizeof(*ctx));
 
+    /* Native is the sound path (1.2.2); RECOMP_APU_NATIVE_DSP=0 is the kill switch.
+     * Without a matching .ndsp, or after a fault, the interpreter runs anyway. */
     const char *sw = getenv("RECOMP_APU_NATIVE_DSP");
-    ctx->enabled = (sw && *sw && atoi(sw) != 0);
+    ctx->enabled = !(sw && *sw && atoi(sw) == 0);
     if (!ctx->enabled) {
+        fprintf(stderr, "[APU-NATIVE] native sound off (RECOMP_APU_NATIVE_DSP=0); using the interpreter\n");
         return;
     }
 
@@ -372,6 +375,7 @@ bool dsp_native_run_ep_frame(DspNativeCtx *ctx,
     }
     if (!ctx->ep_hash_matched) {
         if (!dsp_native_ep_matches(ctx, pram, pram_words)) {
+            ctx->ep_decline = 1u;
             return false;
         }
     }
@@ -384,13 +388,16 @@ bool dsp_native_run_ep_frame(DspNativeCtx *ctx,
     /* Only handle Stereo (mode==2) and Mono (mode==1) when PL/AC-3 are off.
      * Fall back to the interpreter for boot frames (mode==0), Pro Logic, or AC-3. */
     if (pl_on != 0u || ac3_on != 0u || (mode != 1u && mode != 2u)) {
+        ctx->ep_decline = 2u;
         return false;
     }
 
     if (!mem->scratch_rw || ep->ring_toc_pram_addr >= pram_words ||
         ep->pingpong_pram_addr >= pram_words) {
+        ctx->ep_decline = 3u;
         return false;
     }
+    ctx->ep_decline = 0u;
 
     uint32_t ring_base_words = pram[ep->ring_toc_pram_addr] & DSP56_MASK24;
     uint32_t pp_word_off = pram[ep->pingpong_pram_addr] & DSP56_MASK24;

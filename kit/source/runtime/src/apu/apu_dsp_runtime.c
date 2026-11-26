@@ -470,6 +470,11 @@ void mcpx_apu_dsp_native_init(MCPXAPUState *d)
         mcpx_apu_dsp_reset_program(dsp);
     }
     dsp_native_init(&g_dsp_native);
+    /* 1.x: the kill switch can also come from pc_settings.ini ([Audio] NativeDsp=0, env wins). */
+    if(g_dsp_native.enabled && !pc_switch("RECOMP_APU_NATIVE_DSP","Audio","NativeDsp",1)) {
+        g_dsp_native.enabled=false;
+        fprintf(stderr,"[APU-NATIVE] native sound off ([Audio] NativeDsp=0); using the interpreter\n");
+    }
 }
 
 void mcpx_apu_dsp_finalize(MCPXAPUState *d)
@@ -929,6 +934,23 @@ extern long long g_apu_vp_ticks;
 extern unsigned long long g_apu_vp_voices;
 extern unsigned g_apu_vp_voices_max;
 static volatile long long g_dsp_gp_ticks,g_dsp_ep_ticks;
+static volatile long long g_dsp_gp_frames,g_dsp_gp_native,g_dsp_ep_frames,g_dsp_ep_native; /* [APU-TIME] only */
+/* Native sound and the low thread plan (1.2.2). The low plan keeps the DSP thread at NORMAL priority
+ * with boosts off so the interpreted GP (half a core) never preempts the game. Native GP/EP take
+ * about 20 us per frame, so that reason is gone, but the APU thread still waits for the DSP thread
+ * every frame: at NORMAL priority on a busy 4-CPU PC that wait is the thread's wake-up latency
+ * behind the game threads (up to a quantum), and with native GP the lag guard rarely fires, so it
+ * stayed NORMAL and the mixer starved. While the last GP frame ran natively the DSP thread therefore
+ * runs at the high plan's priority (MMCSS Pro Audio HIGH); when native stops (fault, program change,
+ * kill switch) the plan's own rule applies again, exactly as before. [Audio] NativeHigh /
+ * RECOMP_APU_NATIVE_HIGH=0 turns this off (test A/B). */
+static volatile LONG g_dsp_native_last;      /* 1 while the last GP frame ran natively */
+static int dsp_native_keeps_high(void)
+{
+    static int on=-1;
+    if(on<0)on=pc_switch("RECOMP_APU_NATIVE_HIGH","Audio","NativeHigh",1)!=0;
+    return on && g_dsp_native_last;
+}
 static void dsp_threads_report(double wall_ms);   /* T2-8, below */
 static void apu_time_frame(int threaded)
 {
@@ -945,6 +967,13 @@ static void apu_time_frame(int threaded)
         fprintf(stderr,"[APU-TIME] %.1f s: %llu frames (%.0f%% of real time); VP %.0f ms (%.1f voices/frame, max %u), GP %.0f ms, EP %.0f ms; %s; resyncs=%ld\n",
                 wall/1000.0,frames,frames*0.6666667/wall*100.0,vp*ms,frames?(double)voices/frames:0.0,g_apu_vp_voices_max,
                 gp*ms,ep*ms,threaded?"DSP on its own thread":"DSP inline",(long)g_apu_resyncs);
+        if(g_dsp_native.enabled && g_dsp_native.params_loaded) {
+            static long long gf0,gn0,ef0,en0;
+            fprintf(stderr,"[APU-NATIVE] native GP %lld/%lld frames, EP %lld/%lld (EP fallback reason %u)%s\n",
+                    g_dsp_gp_native-gn0,g_dsp_gp_frames-gf0,g_dsp_ep_native-en0,g_dsp_ep_frames-ef0,
+                    g_dsp_native.ep_decline,g_dsp_native.gp_fault?" GP stopped":"");
+            gf0=g_dsp_gp_frames;gn0=g_dsp_gp_native;ef0=g_dsp_ep_frames;en0=g_dsp_ep_native;
+        }
         dsp_threads_report(wall);
         last=now;vp0=g_apu_vp_ticks;voices0=g_apu_vp_voices;gp0=g_dsp_gp_ticks;ep0=g_dsp_ep_ticks;g_apu_vp_voices_max=0;frames=0;
     }
@@ -1006,6 +1035,7 @@ static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PE
             const uint32_t *pram=d->gp.dsp->core.mapped_pram?d->gp.dsp->core.mapped_pram:d->gp.dsp->core.pram;
             if(dsp_native_run_gp_frame(&g_dsp_native,pram,DSP_PRAM_SIZE,&view)) {
                 handled_gp=true;
+                g_dsp_gp_native++;
                 d->gp.dsp->executed_frames++;
                 g_dbg.gp.cycles=0;
                 /* The native frame services the doorbell itself (command block DMA,
@@ -1014,6 +1044,8 @@ static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PE
                  * CPU wrote after the service ran, and that commit would be lost. */
             }
         }
+        g_dsp_gp_frames++;
+        g_dsp_native_last=handled_gp;
         if(!handled_gp) {
             run_frame(d->gp.dsp);g_dbg.gp.cycles=d->gp.dsp->core.cycle_count;
         }
@@ -1035,11 +1067,13 @@ static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PE
             if(dsp_native_run_ep_frame(&g_dsp_native,pram,DSP_PRAM_SIZE,&view,
                                        ep_native_fifo_write,ep_native_snoop,d->ep.dsp)) {
                 handled_ep=true;
+                g_dsp_ep_native++;
                 d->ep.dsp->executed_frames++;
                 g_dbg.ep.cycles=0;
                 g_ep_runs++;
             }
         }
+        g_dsp_ep_frames++;
         if(!handled_ep) {
             run_frame(d->ep.dsp);g_dbg.ep.cycles=d->ep.dsp->core.cycle_count;
             g_ep_runs++;g_ep_cycles+=g_dbg.ep.cycles;
@@ -1254,7 +1288,7 @@ static DWORD WINAPI dsp_thread_main(LPVOID unused)
     int prio=-1;
     for(;;) {
         WaitForSingleObject(dsp_thread.go,INFINITE);
-        int want=g_dsp_plan==DSP_PLAN_LOW?(int)g_dsp_prio_high:1;
+        int want=g_dsp_plan==DSP_PLAN_LOW?(int)(g_dsp_prio_high||dsp_native_keeps_high()):1;
         if(want!=prio){dsp_thread_set_prio(&mmcss,want);prio=want;InterlockedExchange(&g_dsp_applied_high,want);}
         if(g_dsp_stall_test.n)dsp_test_stall();
         AcquireSRWLockExclusive(&g_dsp_exec);

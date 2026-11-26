@@ -5,7 +5,8 @@
   - the file is in the install manifest (pc_assets is), so Update / Repair put it back like the other pc_assets files;
   - with the test disc (MA2_TEST_GAME_FILES): the step writes a valid NDSP v3 file, the same bytes twice;
   - the runtime: main.c points RECOMP_APU_DSP_PARAMS at the overlay folder's dsp_params.ndsp unless it is set, and
-    native sound stays off unless RECOMP_APU_NATIVE_DSP is set (dsp_native.c);
+    native sound is on unless RECOMP_APU_NATIVE_DSP=0 or [Audio] NativeDsp=0 (the kill switch; dsp_native.c,
+    apu_dsp_runtime.c), and the low thread plan keeps the DSP thread high while native GP runs;
   - the C unit tests tests/game/dsp_native_test.c and tests/game/apu_frame_capture_test.c build and pass (when the MSVC
     x64 tools are found; else they are skipped).
 Nothing here touches the real %LOCALAPPDATA% or C:\\Games. Run with Python 3.13:  python -B test_snd_122.py
@@ -125,9 +126,13 @@ class Runtime(unittest.TestCase):
         self.assertLess(i, j)
         self.assertIn('"%s\\\\dsp_params.ndsp",getenv("RECOMP_GAME_OVERLAY")', main[j:j + 400])
 
-    def test_native_is_off_unless_asked(self):
+    def test_native_is_on_with_a_kill_switch(self):
         c = (RT / 'apu' / 'native' / 'dsp_native.c').read_text(encoding='utf-8')
-        self.assertRegex(c, r'getenv\("RECOMP_APU_NATIVE_DSP"\);\s*ctx->enabled = \(sw && \*sw && atoi\(sw\) != 0\);')
+        self.assertRegex(c, r'getenv\("RECOMP_APU_NATIVE_DSP"\);\s*ctx->enabled = !\(sw && \*sw && atoi\(sw\) == 0\);')
+        r = (RT / 'apu' / 'apu_dsp_runtime.c').read_text(encoding='utf-8')
+        self.assertIn('pc_switch("RECOMP_APU_NATIVE_DSP","Audio","NativeDsp",1)', r)
+        # while native GP runs, the low plan keeps the DSP thread high (the mixer must not wait on its wake-up)
+        self.assertIn('g_dsp_prio_high||dsp_native_keeps_high()', r)
 
     def test_no_program_constants_in_native(self):
         for p in sorted((RT / 'apu' / 'native').glob('*.c')):

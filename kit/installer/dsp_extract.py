@@ -1161,7 +1161,7 @@ def installer_step_stub(game_files_dir: Path, output_dir: Path) -> Path | None:
       2. This writes <install_dir>/dsp_params.ndsp when the disc images match
          the verified SHA-256 digests, or returns None on an unknown disc so
          the runtime stays on the DSP56300 interpreter.
-      3. At runtime, set RECOMP_APU_NATIVE_DSP=1 (default OFF) and optionally
+      3. At runtime native runs by default (RECOMP_APU_NATIVE_DSP=0 turns it off); optionally
          RECOMP_APU_DSP_PARAMS=<path> (defaults to dsp_params.ndsp beside the
          executable).
     """

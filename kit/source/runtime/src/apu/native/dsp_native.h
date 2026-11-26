@@ -2,7 +2,7 @@
  * Native GP/EP DSP runtime integration facade.
  *
  * Selected ONLY when:
- *   1. RECOMP_APU_NATIVE_DSP=1 (default OFF), AND
+ *   1. RECOMP_APU_NATIVE_DSP is not 0 (default ON; 0 = kill switch), AND
  *   2. A valid .ndsp parameter file was loaded (RECOMP_APU_DSP_PARAMS or
  *      default "dsp_params.ndsp"), AND
  *   3. The loaded GP/EP PRAM 64-bit FNV-1a hash matches the parameter set.
@@ -35,6 +35,8 @@ typedef struct DspNativeCtx {
 
     uint64_t ep_cached_hash;
     bool     ep_hash_matched;
+    uint32_t ep_decline;      /* why the last EP frame went to the interpreter (stats only):
+                               * 0 none, 1 program hash, 2 output mode (Pro Logic, AC-3, boot), 3 layout */
 
     /* Set when a native frame met DSP memory it cannot handle exactly (a DMA
      * descriptor of an unknown form, ...). That frame is finished as well as it
@@ -48,7 +50,7 @@ typedef struct DspNativeCtx {
     DspFdnReverbState  reverb_state[DSP_PARAMS_MAX_STAGES];
 } DspNativeCtx;
 
-/* Initialize context, reading RECOMP_APU_NATIVE_DSP (default 0) and
+/* Initialize context, reading RECOMP_APU_NATIVE_DSP (default on; 0 = off) and
  * RECOMP_APU_DSP_PARAMS (default "dsp_params.ndsp"). */
 void dsp_native_init(DspNativeCtx *ctx);
 
