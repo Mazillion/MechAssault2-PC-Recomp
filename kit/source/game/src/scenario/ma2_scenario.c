@@ -51,6 +51,7 @@ void xbox_log_redact(char *text, size_t size);
 #include "recomp/gen/recomp_types.h"
 #include "recomp/gen/recomp_funcs.h"
 #include "ma2_scenario.h"
+#include "../pc_lang.h"   /* 1.2.2: the in-game text in six languages */
 
 #define eax g_eax
 #define ecx g_ecx
@@ -1780,7 +1781,7 @@ static int choose_item(uint32_t menu, uint32_t form, uint32_t action)
 static void auto_give_up(const char *why)
 {
     auto_log("gave up %s; the menus are yours", why);
-    editor_note(L"The test could not start by itself. Pick the scenario from the menu.");
+    editor_note(ma2_text(MA2_T_ED_TEST_NO_START));
     g_auto.state = AUTO_OFF;
     ma2_bots_test_release(1);
 }
@@ -2944,8 +2945,8 @@ static void editor_back_live(DWORD code)
     if (code != 0) {
         wchar_t note[200];
         if (on == LIVE_EDITOR || !testing)
-            swprintf(note, 200, L"The editor closed unexpectedly (code 0x%08lX).\nIt offers your last autosave next time you open it.", code);
-        else swprintf(note, 200, L"The Scenario Editor closed unexpectedly (code 0x%08lX). This test goes on; leaving it returns to the menus.", code);
+            swprintf(note, 200, ma2_text(MA2_T_ED_CRASHED_AUTOSAVE), code);
+        else swprintf(note, 200, ma2_text(MA2_T_ED_CRASHED_TEST), code);
         editor_note(note);
     }
     g_editor_from_hub = 0;
@@ -2954,7 +2955,7 @@ static void editor_back_live(DWORD code)
 static void editor_start(uint32_t object)
 {
     wchar_t exe[MAX_PATH];
-    if (!editor_exe(exe, MAX_PATH)) { editor_note(L"The Scenario Editor is not installed next to the game."); return; }
+    if (!editor_exe(exe, MAX_PATH)) { editor_note(ma2_text(MA2_T_ED_NOT_INSTALLED)); return; }
     const Scn *s = object ? picker_scenario(object) : NULL;   /* 0: from the hub, the editor's start page */
     wchar_t tmp[MAX_PATH];
     if (!GetTempPathW(MAX_PATH, tmp)) tmp[0] = 0;
@@ -2981,7 +2982,7 @@ static void editor_start(uint32_t object)
     wchar_t *slash = wcsrchr(dir, L'\\'); if (slash) *slash = 0;
     if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) {
         logf_("editor: could not start %ls (error %lu)", exe, GetLastError());
-        editor_note(L"The Scenario Editor could not be started.");
+        editor_note(ma2_text(MA2_T_ED_NOT_STARTED));
         live_close();
         return;
     }
@@ -2990,7 +2991,7 @@ static void editor_start(uint32_t object)
     g_editor_hid_game = 0;
     if (!game_hidden()) AllowSetForegroundWindow(pi.dwProcessId);
     if (!g_live) ma2_scn_audio_mute_process(1);   /* live: the sound goes with the window (live_thread) */
-    else editor_note_for(L"Opening the Scenario Editor...", 4000u);
+    else editor_note_for(ma2_text(MA2_T_ED_OPENING), 4000u);
     { static char shown[4 * MAX_PATH * 2]; fprintf(stderr, "[SCN] editor pid %lu: %s\n", pi.dwProcessId, xbox_log_pathw(cmd, shown, sizeof shown)); fflush(stderr); }
     logf_("editor: started pid %lu on %ls", pi.dwProcessId, s ? s->file : L"(start page)");
 }
@@ -3013,7 +3014,7 @@ static void restart_game(const wchar_t *file, int browse)
     ma2_single_instance_release();
     if (!CreateProcessW(self, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) {
         logf_("editor: could not restart the game (error %lu)", GetLastError());
-        editor_note(L"Restart the game to load your changes.");
+        editor_note(ma2_text(MA2_T_ED_RESTART));
         return;
     }
     AllowSetForegroundWindow(pi.dwProcessId);
@@ -3067,7 +3068,7 @@ static void editor_back(void)
     }
     if (code != 0 && code != 2) {
         wchar_t note[200];
-        swprintf(note, 200, L"The editor closed unexpectedly (code 0x%08lX).\nIt offers your last autosave next time you open it.", code);
+        swprintf(note, 200, ma2_text(MA2_T_ED_CRASHED_AUTOSAVE), code);
         editor_note(note);
     }
     if (code == 2 && play[0]) { restart_game(play, 0); return; }
@@ -3115,16 +3116,16 @@ static int editor_frame(uint32_t object, uint32_t vtable)
     }
     if (g_empty_prompt && vtable == HUB_MENU_VT) {   /* Custom Scenarios with no missions (ma2_scn_custom_enter) */
         g_empty_prompt = 0;
-        if (!ma2_scn_editor_available()) editor_note(L"No custom missions yet, and the Scenario Editor is not installed next to the game.");
+        if (!ma2_scn_editor_available()) editor_note(ma2_text(MA2_T_SCN_NO_EDITOR_NONE));
         else if (!g_empty_dialog) {
-            g_empty_dialog = ma2_gui_dialog(ma2_pc_wide(L"CUSTOM SCENARIOS"),
-                ma2_pc_wide(L"No custom missions yet. Open the Scenario Editor to make one?"));
+            g_empty_dialog = ma2_gui_dialog(ma2_pc_wide(ma2_text(MA2_T_SCN_EMPTY_TITLE)),
+                ma2_pc_wide(ma2_text(MA2_T_SCN_EMPTY_QUESTION)));
             /* ma2_gui_dialog labels its confirm button (action 0x466) "Exit game" for the exit prompt;
              * this dialog is the newest on the modal stack (pc_gui_bridge.c dialog_form(0)) */
             uint32_t begin = MEM32(0x5240D0u), end = MEM32(0x5240D4u);
             uint32_t form = end > begin && end - begin <= 4096 ? MEM32(MEM32(end - 4) + 4) : 0;
             uint32_t button = form ? ma2_gui_find(form, 0x466) : 0;
-            if (button) ma2_gui_text(button, ma2_pc_wide(L"Open editor"));
+            if (button) ma2_gui_text(button, ma2_pc_wide(ma2_text(MA2_T_SCN_OPEN_EDITOR)));
         }
     }
     if (g_empty_dialog) {   /* 1 or 3 = confirmed, as the exit dialog (pc_native_settings.cpp) */
@@ -3207,9 +3208,8 @@ void ma2_scn_hub_action(uint32_t action)
 static const wchar_t *ui_text(uint32_t id)
 {
     switch (id - SCN_UI_BASE) {
-    case 0: return L"Custom Scenarios";
-    case 1: return g_nmission ? L"Play missions made with the MechAssault 2 Scenario Editor."
-                              : L"No custom missions yet. Make one with the MechAssault 2 Scenario Editor.";
+    case 0: return ma2_text(MA2_T_SCN_TITLE);
+    case 1: return ma2_text(g_nmission ? MA2_T_SCN_DESC : MA2_T_SCN_DESC_NONE);
     default: return NULL;
     }
 }
@@ -3490,13 +3490,13 @@ static void end_frame(void)
     if (g_end.state == END_HELD) {
         const int won = g_end.held == 2;
         const wchar_t *own = won ? g_end.scn->win_text : g_end.scn->lose_text;
-        const wchar_t *line = own[0] ? own : won ? L"All objectives complete." :
-                              g_end.death ? L"Your 'Mech was destroyed." : L"The mission was lost.";
+        const wchar_t *line = own[0] ? own : won ? ma2_text(MA2_T_SCN_WON) :
+                              g_end.death ? ma2_text(MA2_T_SCN_DESTROYED) : ma2_text(MA2_T_SCN_LOST);
         MEM32(VA_PAUSE_REQ) = 1;
-        g_end.dialog = ma2_gui_dialog(ma2_pc_wide(won ? L"MISSION COMPLETE" : L"MISSION FAILED"), ma2_pc_wide(line));
+        g_end.dialog = ma2_gui_dialog(ma2_pc_wide(ma2_text(won ? MA2_T_SCN_COMPLETE : MA2_T_SCN_FAILED)), ma2_pc_wide(line));
         uint32_t form = end_modal_form();
-        ma2_gui_text(ma2_gui_find(form, 0x466), ma2_pc_wide(won ? L"Continue" : L"Retry"));
-        ma2_gui_text(ma2_gui_find(form, 0x465), ma2_pc_wide(won ? L"Replay" : L"Quit"));   /* the Esc button */
+        ma2_gui_text(ma2_gui_find(form, 0x466), ma2_pc_wide(ma2_text(won ? MA2_T_SCN_CONTINUE : MA2_T_SCN_RETRY)));
+        ma2_gui_text(ma2_gui_find(form, 0x465), ma2_pc_wide(ma2_text(won ? MA2_T_SCN_REPLAY : MA2_T_SCN_QUIT)));   /* the Esc button */
         g_end.shown_at = GetTickCount();
         g_end.state = END_SHOWN;
         logf_("result screen: %s shown (dialog %08X, form %08X)", won ? "MISSION COMPLETE" : "MISSION FAILED", g_end.dialog, form);

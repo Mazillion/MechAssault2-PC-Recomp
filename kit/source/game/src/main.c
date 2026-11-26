@@ -48,6 +48,7 @@ const char *xbox_log_path(const char *path, char *out, size_t size);
 const char *xbox_log_pathw(const wchar_t *path, char *out, size_t size);
 void xbox_log_redact(char *text, size_t size);
 #include "pc_settings.h"
+#include "pc_lang.h"
 #include "pc_storage.h"
 #include "ma2_startup_policy.h"
 #include "ma2_release.h"
@@ -292,6 +293,7 @@ static void configure_pc(void)
     }
     pc_setting(ini, "Audio", "Enabled", "RECOMP_AC97_READY", 1, 0, 1, TRUE);
     pc_setting(ini, "Audio", "Volume", "RECOMP_AUDIO_VOLUME", 100, 0, 100, FALSE);
+    ma2_lang_initialize(ini);   /* 1.2.2: [Language] -> XC_LANGUAGE, before the game starts and before the PC text is used */
     ma2_pc_settings_initialize(ini);
     { char shown[MAX_PATH * 2]; fprintf(stderr, "[LAUNCH] settings=%s\n", xbox_log_path(ini, shown, sizeof shown)); }
     printf("Enter: Start | Space: A/confirm | F: B/back | arrows: menu | WASD: move\n");

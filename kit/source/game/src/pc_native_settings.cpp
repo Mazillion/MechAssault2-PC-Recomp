@@ -1,4 +1,5 @@
 #include "pc_settings.h"
+#include "pc_lang.h"          // 1.2.2: the PC text in six languages
 #include "ma2_startup_policy.h"
 #include "platform/pc_frontend.h"
 #include <windows.h>
@@ -50,7 +51,7 @@ static const char *binding_names[PC_BINDING_COUNT]={"Start","Back","A","B","X","
 // W-05: rows are named by action; the pad button follows in brackets. The labels go through the prompt
 // rewriter (pc_prompts.cpp), so they must not contain "B button", "White button" and the like: those
 // would be replaced by the bound key.
-static const wchar_t *binding_labels[PC_BINDING_COUNT]={L"Pause / objectives (Start)",L"Back button",L"Jump jets / neurohack (A)",L"Pad B",L"Pad X",L"Enter / exit vehicle (Y)",L"White (RB)",L"Black (LB)",L"Next weapon, key (LT)",L"Fire, key (RT)",L"Move left",L"Move right",L"Move backward",L"Move forward",L"Left stick click",L"Right stick click",L"Fire, mouse (RT)",L"Next weapon, mouse (LT)"};
+static const wchar_t *binding_label(int b){return ma2_text((Ma2PcText)(MA2_T_BIND_START+b));}   // PcBinding order
 static int default_keys[PC_BINDING_COUNT]={VK_RETURN,VK_BACK,VK_SPACE,'F','R','Q','1','2','C','V','A','D','S','W',VK_SHIFT,VK_CONTROL,VK_LBUTTON,VK_RBUTTON};
 // Default letter and digit bindings follow the physical keys of the QWERTY layout (W is scan 0x11), so an AZERTY or
 // Dvorak player gets WASD where WASD sits on their keyboard (easy-wins B1.13, D6). Mouse, Enter, Space etc. are fixed.
@@ -263,7 +264,7 @@ static void draw_editor_button(ImDrawList *list,const float b[4],bool hover,bool
         ImVec2 rub[4]={Q(eraser,-r),Q(len,-r),Q(len,r),Q(eraser,r)};
         list->AddConvexPolyFilled(rub,4,col(98,174,206));}
     // caption under the button: yellow when focused (the footer carries the key hint)
-    const char *caption=enabled?"Editor":"Editor not installed";
+    const char *caption=ma2_text8(enabled?MA2_T_ED_BUTTON:MA2_T_ED_BUTTON_MISSING);
     float size=std::max(13.f,h*.22f);ImFont *font=ImGui::GetFont();
     ImVec2 ts=font->CalcTextSizeA(size,FLT_MAX,0,caption);
     ImVec2 at((b[0]+b[2]-ts.x)*.5f,b[3]+h*.12f);
@@ -275,7 +276,7 @@ static void draw_editor_button(ImDrawList *list,const float b[4],bool hover,bool
 static void draw_editor_hint(ImDrawList *list,const float b[4],bool pad){
     const float h=b[3]-b[1],size=h*.66f;ImFont *font=ImGui::GetFont();
     const ImU32 text=IM_COL32(160,190,214,255),shadow=IM_COL32(0,0,0,160);
-    const char *label="Editor";ImVec2 ls=font->CalcTextSizeA(size,FLT_MAX,0,label);
+    const char *label=ma2_text8(MA2_T_ED_BUTTON);ImVec2 ls=font->CalcTextSizeA(size,FLT_MAX,0,label);
     float key_w=pad?h*.68f:font->CalcTextSizeA(size,FLT_MAX,0,"E").x,gap=h*.45f,total=key_w+gap+ls.x;
     float x=(b[0]+b[2]-total)*.5f,y=(b[1]+b[3]-ls.y)*.5f;
     if(pad&&pc_prompt_style(0)==PC_PROMPTS_PLAYSTATION){   // 1.2.2: a PlayStation pad: Triangle, green on a dark button
@@ -288,6 +289,28 @@ static void draw_editor_hint(ImDrawList *list,const float b[4],bool pad){
         list->AddText(font,size*.8f,ImVec2(c.x-ys.x*.5f,c.y-ys.y*.5f),IM_COL32(15,26,38,255),"Y");}
     else {list->AddText(font,size,ImVec2(x+1,y+1),shadow,"E");list->AddText(font,size,ImVec2(x,y),text,"E");}
     list->AddText(font,size,ImVec2(x+key_w+gap+1,y+1),shadow,label);list->AddText(font,size,ImVec2(x+key_w+gap,y),text,label);
+}
+// 1.2.2: the overlay (Messages, the report box, the editor note) draws with ImGui's own font, which has Latin
+// letters only. In Japanese a Japanese system font is merged in for the rest, the first one found of: Yu Gothic
+// and Meiryo (Windows 8.1 and later), MS Gothic (every Windows; Proton ships a replacement of the same name),
+// then the CJK fonts Proton and Linux distributions carry. English and the other languages keep the font as it was.
+static void overlay_fonts(){
+    if(ma2_lang()!=MA2_PC_LANG_JA)return;
+    ImGuiIO &io=ImGui::GetIO();io.Fonts->AddFontDefault();
+    char windows[MAX_PATH]="C:\\Windows";GetWindowsDirectoryA(windows,MAX_PATH);
+    const char *const in_windows[]={"YuGothM.ttc","YuGothR.ttc","meiryo.ttc","msgothic.ttc","msyh.ttc","msyh.ttf","simsun.ttc"};
+    const char *const elsewhere[]={"Z:\\usr\\share\\fonts\\opentype\\noto\\NotoSansCJK-Regular.ttc",
+        "Z:\\usr\\share\\fonts\\noto-cjk\\NotoSansCJK-Regular.ttc","Z:\\usr\\share\\fonts\\google-noto-cjk\\NotoSansCJK-Regular.ttc",
+        "Z:\\usr\\share\\fonts\\opentype\\ipafont-gothic\\ipag.ttf","Z:\\usr\\share\\fonts\\truetype\\fonts-japanese-gothic.ttf"};
+    std::vector<std::string> paths;
+    for(const char *f:in_windows)paths.push_back(std::string(windows)+"\\Fonts\\"+f);
+    for(const char *f:elsewhere)paths.push_back(f);
+    for(const auto &p:paths){
+        if(GetFileAttributesA(p.c_str())==INVALID_FILE_ATTRIBUTES)continue;
+        ImFontConfig cfg;cfg.MergeMode=true;cfg.FontNo=0;
+        if(io.Fonts->AddFontFromFileTTF(p.c_str(),13.f,&cfg)){fprintf(stderr,"[LANG] overlay Japanese font: %s\n",strrchr(p.c_str(),'\\')+1);return;}
+    }
+    fprintf(stderr,"[LANG] no Japanese font found for the overlay; Japanese text there shows as boxes\n");
 }
 static void draw_editor_note(ImDrawList *list,float width,float height,const wchar_t *note){
     char text[400];WideCharToMultiByte(CP_UTF8,0,note,-1,text,sizeof(text),nullptr,nullptr);
@@ -302,8 +325,18 @@ static void draw_editor_note(ImDrawList *list,float width,float height,const wch
 // "Esc: Back" at the end of the settings pages' hint line (keyboard text): its
 // glyphs in 640x480 units (x), and relative to the hint row top (y). It is the
 // clickable part of the line, with a small margin.
-static const float ESC_BACK_X0=392,ESC_BACK_X1=466,ESC_BACK_Y0=3,ESC_BACK_Y1=24;
-static bool esc_back_hit(float x,float y){return x>=ESC_BACK_X0-8&&x<ESC_BACK_X1+8&&y>=(page==0?412:400)&&y<448;}
+static const float ESC_BACK_Y0=3,ESC_BACK_Y1=24;
+static float ESC_BACK_X0=392,ESC_BACK_X1=466;
+// 1.2.2: in the other languages the line's last part (after the last wide gap) is the Esc part; its place is
+// estimated from the text (7.2 units a Latin character, 14 a Japanese one, from x 76 like the English line).
+static void esc_back_measure(){
+    static bool done;if(done||ma2_lang()==MA2_PC_LANG_EN){done=true;return;}done=true;
+    std::wstring t=ma2_text(MA2_T_HINT_KEYS);size_t gap=t.rfind(L"   ");if(gap==std::wstring::npos)return;
+    while(gap<t.size()&&t[gap]==L' ')gap++;
+    float x=76,start=0;for(size_t i=0;i<t.size();i++){if(i==gap)start=x;x+=t[i]>=0x2E80?14.f:7.2f;}
+    ESC_BACK_X0=start-6;ESC_BACK_X1=x+6;
+}
+static bool esc_back_hit(float x,float y){esc_back_measure();return x>=ESC_BACK_X0-8&&x<ESC_BACK_X1+8&&y>=(page==0?412:400)&&y<448;}
 /* Hover glow behind the footer prompt (Esc Back, Enter Select...) under the
  * mouse. The guest thread publishes its box in client pixels every menu frame;
  * render() fades it in and out. */
@@ -437,16 +470,15 @@ static void save_settings(bool apply_window)
 }
 static std::wstring key_name(int key)
 {
-    switch(key){case VK_LBUTTON:return L"Left mouse";case VK_RBUTTON:return L"Right mouse";case VK_MBUTTON:return L"Middle mouse";
-    case VK_XBUTTON1:return L"Mouse 4";case VK_XBUTTON2:return L"Mouse 5";case VK_RETURN:return L"Enter";case VK_ESCAPE:return L"Esc";
-    case PC_VK_WHEEL_UP:return L"Wheel up";case PC_VK_WHEEL_DOWN:return L"Wheel down";}   // 1.2.2: the wheel can be bound
-    wchar_t name[48];UINT scan=ma2_key_name_scan(key);
-    if(!GetKeyNameTextW(scan<<16,name,48))swprintf_s(name,L"Key %d",key);return name;
+    switch(key){case PC_VK_WHEEL_UP:return L"Wheel up";case PC_VK_WHEEL_DOWN:return L"Wheel down";}   // 1.2.2: the wheel can be bound
+    wchar_t name[64];ma2_key_display_name(key,name,64);return name;   // pc_lang.cpp: English exactly as 1.2.1
 }
 static bool gamepad_connected(){
     return xbox_InputAnyPadConnected()!=FALSE;
 }
-static const wchar_t *yesno(PcSetting s,int fallback){return pc_setting_get(s,fallback)?L"On":L"Off";}
+// A table row with printf arguments (the row's placeholders are checked against English by gen_pc_strings.py).
+template<class... A> static std::wstring fmt(Ma2PcText id,A... args){wchar_t b[512];swprintf_s(b,ma2_text(id),args...);return b;}
+static const wchar_t *yesno(PcSetting s,int fallback){return ma2_text(pc_setting_get(s,fallback)?MA2_T_ON:MA2_T_OFF);}
 /* Optional content the installer may not have produced: the Enhancer's 2x/4x texture packs and
  * its 2x cutscene videos. Only installed choices are offered (same paths as the loaders:
  * nv2a_texture_pack.cpp load_index, bink_native.c enhanced_name). Checked when the page opens. */
@@ -473,10 +505,9 @@ static int report_from=1;          // page to go back to (1 = Audio settings), o
 static std::atomic<DWORD> report_pending{0};   // the pause item was chosen at this tick: the Audio submenu opens on the report page
 static std::wstring report_text;   // the player's words (game thread only)
 static int report_preset=-1;       // the ready-made description in the box (-1 = the player's own words)
-static const wchar_t *report_presets[]={L"The game crashed.",L"The game froze or stopped responding.",
-    L"Sound problem (crackling, missing or cutting out).",L"Graphics problem.",L"The game runs slowly or stutters.",
-    L"Controls or controller problem.",L"Bots behaved strangely.",L"Something else went wrong."};
-static const int REPORT_PRESETS=(int)(sizeof report_presets/sizeof *report_presets);
+static const Ma2PcText report_preset_ids[]={MA2_T_REPORT_PRESET_CRASH,MA2_T_REPORT_PRESET_FREEZE,MA2_T_REPORT_PRESET_SOUND,
+    MA2_T_REPORT_PRESET_GRAPHICS,MA2_T_REPORT_PRESET_SLOW,MA2_T_REPORT_PRESET_CONTROLS,MA2_T_REPORT_PRESET_BOTS,MA2_T_REPORT_PRESET_OTHER};
+static const int REPORT_PRESETS=(int)(sizeof report_preset_ids/sizeof *report_preset_ids);
 static const size_t REPORT_MAX_TEXT=1000;
 static const int REPORT_BOX=1,REPORT_SEND=7,REPORT_BACK=8;
 struct ReportOutcome{bool saved=false,ok=false;std::wstring id,cause,message,folder;};
@@ -571,48 +602,47 @@ static void report_send(){
  * 60 days. Reading a reply tells the relay it was seen (--seen), so the installer does not show it again; a reply read or
  * answered in the installer comes back as read / answered here ("state=" lines). */
 // The player-facing words (REPLIES-STRINGS.md). The head line of a reply is ma2_reply_head() in pc_report_replies.h.
-static const char *const msg_text_title="Messages";
-static const char *const msg_text_new_one="1 new message";
-static const char *const msg_text_new_many="%d new messages";
-static const char *const msg_text_none="No messages yet.";
-static const char *const msg_text_close="Close";
-static const char *const msg_text_update_title="Version %s is available";
-static const char *const msg_text_update_now="Update now";
-static const char *const msg_text_update_now_note="The game closes and the installer opens to update it.";
-static const char *const msg_text_update_launcher="The game closes and RecompLauncher opens on this game: press Update there.";
-static const char *const msg_text_update_page="Open the releases page";
-static const char *const msg_text_update_page_note="Get the new installer from the project's releases page.";
-static const char *const msg_text_update_have="This version is installed.";
-static const char *const msg_text_update_failed="The installer could not be started.";
-static const char *const msg_text_no_notes="The list of changes is on the project's releases page.";
-static const char *const msg_text_updated="Updated to %s";
-static const char *const msg_text_whats_new="What's new in %s";
-static const char *const msg_text_answered="You answered this message.";
-static const char *const msg_text_older="Only the newest message of a conversation can be answered.";
-static const char *const msg_text_kind_update="Update";
-static const char *const msg_text_kind_whatsnew="What's new";
-static const char *const msg_text_kind_reply="Reply";
-static const char *const msg_text_hint_keys="Up/Down: Choose    Enter: Open    Tab: Next    PgUp/PgDn: Scroll    Esc: Back";
-static const char *const msg_text_hint_pad="D-pad: Choose    A: Select    LB/RB: Scroll    B: Back";
-static const char *const msg_text_key_keys="M";
-static const char *const msg_text_key_pad="View";
+#define msg_text_title ma2_text8(MA2_T_MSG_TITLE)
+#define msg_text_new_one ma2_text8(MA2_T_MSG_NEW_ONE)
+#define msg_text_new_many ma2_text8(MA2_T_MSG_NEW_MANY)
+#define msg_text_none ma2_text8(MA2_T_MSG_NONE)
+#define msg_text_close ma2_text8(MA2_T_MSG_CLOSE)
+#define msg_text_update_title ma2_text8(MA2_T_MSG_UPDATE_TITLE)
+#define msg_text_update_now ma2_text8(MA2_T_MSG_UPDATE_NOW)
+#define msg_text_update_now_note ma2_text8(MA2_T_MSG_UPDATE_NOW_NOTE)
+#define msg_text_update_launcher ma2_text8(MA2_T_MSG_UPDATE_LAUNCHER)
+#define msg_text_update_page ma2_text8(MA2_T_MSG_UPDATE_PAGE)
+#define msg_text_update_page_note ma2_text8(MA2_T_MSG_UPDATE_PAGE_NOTE)
+#define msg_text_update_have ma2_text8(MA2_T_MSG_UPDATE_HAVE)
+#define msg_text_update_failed ma2_text8(MA2_T_MSG_UPDATE_FAILED)
+#define msg_text_no_notes ma2_text8(MA2_T_MSG_NO_NOTES)
+#define msg_text_updated ma2_text8(MA2_T_MSG_UPDATED)
+#define msg_text_whats_new ma2_text8(MA2_T_MSG_WHATS_NEW)
+#define msg_text_answered ma2_text8(MA2_T_MSG_ANSWERED)
+#define msg_text_older ma2_text8(MA2_T_MSG_OLDER)
+#define msg_text_kind_update ma2_text8(MA2_T_MSG_KIND_UPDATE)
+#define msg_text_kind_whatsnew ma2_text8(MA2_T_MSG_KIND_WHATSNEW)
+#define msg_text_kind_reply ma2_text8(MA2_T_MSG_KIND_REPLY)
+#define msg_text_hint_keys ma2_text8(MA2_T_MSG_HINT_KEYS)
+#define msg_text_hint_pad ma2_text8(MA2_T_MSG_HINT_PAD)
+#define msg_text_key_keys ma2_text8(MA2_T_MSG_KEY_KEYS)
+#define msg_text_key_pad ma2_text8(MA2_T_MSG_KEY_PAD)
 static const char *const msg_text_key_ps="Touchpad";   // 1.2.2: the same button (Back) on a PlayStation pad
 static const char *const msg_releases_url="https://github.com/Mazillion/MechAssault2-PC-Recomp/releases";
-static const char *const reply_text_answer="Your answer:";
-static const char *const reply_text_type="(type here)";
-static const char *const reply_text_pad="(Left / Right picks an answer)";
-static const wchar_t *const reply_presets[]={L"Thanks, that fixed it.",L"It still happens.",L"I tried that, but nothing changed.",
-    L"I'll try that and tell you how it went."};
-static const char *const reply_text_attach="Attach my latest logs";
-static const char *const reply_text_send="Send";
-static const char *const reply_text_private="Please don't type personal details. You're anonymous if you don't.";
-static const char *const reply_text_sending="Sending...";
-static const char *const reply_text_sent="Answer sent.";
-static const char *const reply_text_sent_logs="Answer sent with your latest logs.";
-static const char *const reply_text_failed="Could not send your answer (%s).";
-static const char *const reply_text_empty="Type an answer first.";
-static const char *const reply_text_closed="The developer can't take an answer to this message any more.";
-static const int REPLY_PRESETS=(int)(sizeof reply_presets/sizeof *reply_presets);
+#define reply_text_answer ma2_text8(MA2_T_REPLY_ANSWER)
+#define reply_text_type ma2_text8(MA2_T_REPLY_TYPE)
+#define reply_text_pad ma2_text8(MA2_T_REPLY_PAD)
+static const Ma2PcText reply_preset_ids[]={MA2_T_REPLY_PRESET_FIXED,MA2_T_REPLY_PRESET_STILL,MA2_T_REPLY_PRESET_NOTHING,MA2_T_REPLY_PRESET_TRY};
+#define reply_text_attach ma2_text8(MA2_T_REPLY_ATTACH)
+#define reply_text_send ma2_text8(MA2_T_REPLY_SEND)
+#define reply_text_private ma2_text8(MA2_T_REPLY_PRIVATE)
+#define reply_text_sending ma2_text8(MA2_T_REPLY_SENDING)
+#define reply_text_sent ma2_text8(MA2_T_REPLY_SENT)
+#define reply_text_sent_logs ma2_text8(MA2_T_REPLY_SENT_LOGS)
+#define reply_text_failed ma2_text8(MA2_T_REPLY_FAILED)
+#define reply_text_empty ma2_text8(MA2_T_REPLY_EMPTY)
+#define reply_text_closed ma2_text8(MA2_T_REPLY_CLOSED)
+static const int REPLY_PRESETS=(int)(sizeof reply_preset_ids/sizeof *reply_preset_ids);
 static bool report_cursor_on();
 enum {F_LIST,F_BODY,F_BOX,F_TICK,F_SEND,F_BUTTON,F_CLOSE,F_COUNT};
 enum {REPLY_NONE,REPLY_SENT,REPLY_SENT_LOGS,REPLY_FAILED,REPLY_EMPTY,REPLY_CLOSED};
@@ -637,6 +667,50 @@ static std::string msg_today(){SYSTEMTIME st;GetSystemTime(&st);char d[11];snpri
 static std::string msg_esc(const std::string &s){std::vector<char> b(s.size()*2+2);ma2_msg_escape(s.c_str(),b.data(),b.size());return b.data();}
 static std::string msg_reflow(const std::string &t){std::vector<char> b(t.begin(),t.end());b.push_back(0);ma2_msg_reflow(b.data());return b.data();}
 static std::string msg_unesc(const std::string &s){std::vector<char> b(s.size()+2);ma2_msg_unescape(s.c_str(),b.data(),b.size());return b.data();}
+// 1.2.2: titles are shown in the running language, made again from the message (the stored title is in the
+// language that ran when the message arrived; 1.2.1 stored English). In English this is the same text as before.
+static std::string msg_utf8(const std::wstring &w){int n=WideCharToMultiByte(CP_UTF8,0,w.c_str(),-1,nullptr,0,nullptr,nullptr);
+    std::string s(n>0?n-1:0,'\0');if(n>1)WideCharToMultiByte(CP_UTF8,0,w.c_str(),-1,s.data(),n,nullptr,nullptr);return s;}
+static std::wstring msg_wide(const std::string &s){int n=MultiByteToWideChar(CP_UTF8,0,s.c_str(),-1,nullptr,0);
+    std::wstring w(n>0?n-1:0,L'\0');if(n>1)MultiByteToWideChar(CP_UTF8,0,s.c_str(),-1,w.data(),n);return w;}
+static std::wstring msg_format(const wchar_t *pattern,const std::wstring &value){wchar_t b[256];swprintf_s(b,pattern,value.c_str());return b;}
+// "Nov 26" in the running language (English: as ma2_msg_short_date)
+static std::wstring msg_date_wide(int mo,int d){
+    std::wstring date=ma2_text(MA2_T_DATE_SHORT);
+    size_t at=date.find(L"{M}");if(at!=std::wstring::npos)date.replace(at,3,ma2_text((Ma2PcText)(MA2_T_MONTH_1+mo-1)));
+    at=date.find(L"{D}");if(at!=std::wstring::npos)date.replace(at,3,std::to_wstring(d));
+    return date;
+}
+static std::string msg_date_shown(const std::string &ymd){
+    int y=0,mo=0,d=0;
+    if(sscanf_s(ymd.c_str(),"%4d-%2d-%2d",&y,&mo,&d)!=3||mo<1||mo>12||d<1||d>31){char b[16];ma2_msg_short_date(ymd.c_str(),b,sizeof b);return b;}
+    return msg_utf8(msg_date_wide(mo,d));
+}
+// A stored update or What's new body that is only the "no list of changes" line: in the running language.
+static const std::string &msg_body_shown(const InboxMsg &m){
+    static std::string shown;
+    if(m.kind=="reply")return m.body;
+    const std::wstring stored=msg_wide(m.body);
+    for(int l=0;l<MA2_PC_LANG_COUNT;l++)if(stored==ma2_text_in(MA2_T_MSG_NO_NOTES,l)){shown=msg_text_no_notes;return shown;}
+    return m.body;
+}
+static std::string msg_title_shown(const InboxMsg &m){
+    if(m.kind=="update"&&!m.key.empty())return msg_utf8(msg_format(ma2_text(MA2_T_MSG_UPDATE_TITLE),msg_wide(m.key)));
+    if(m.kind=="whatsnew"&&!m.key.empty()){
+        bool updated=false;const std::wstring v=msg_wide(m.key),stored=msg_wide(m.title);
+        for(int l=0;l<MA2_PC_LANG_COUNT&&!updated;l++)updated=stored==msg_format(ma2_text_in(MA2_T_MSG_UPDATED,l),v);
+        return msg_utf8(msg_format(ma2_text(updated?MA2_T_MSG_UPDATED:MA2_T_MSG_WHATS_NEW),v));
+    }
+    if(m.kind=="reply"){
+        int y=0,mo=0,d=0;size_t slash=m.key.find('/');
+        if(slash!=std::string::npos&&sscanf_s(m.sent.c_str(),"%d-%d-%d",&y,&mo,&d)==3&&mo>=1&&mo<=12&&d>=1&&d<=31){
+            std::wstring date=msg_date_wide(mo,d);
+            wchar_t b[256];swprintf_s(b,ma2_text(MA2_T_REPLY_HEAD),msg_wide(m.key.substr(0,slash)).c_str(),date.c_str());
+            return msg_utf8(b);
+        }
+    }
+    return m.title;
+}
 static bool msg_kept(const InboxMsg &m,int today){int d=ma2_msg_parse_date(m.date.c_str());if(d<0)return false;
     return today-d<(m.kind=="reply"?MA2_MSG_REPLY_DAYS:MA2_MSG_KEEP_DAYS);}
 static void msg_sort(){std::stable_sort(inbox.begin(),inbox.end(),[](const InboxMsg &a,const InboxMsg &b){return a.date>b.date;});}
@@ -928,7 +1002,7 @@ static void inbox_scroll_locked(float d){inbox_scroll=std::clamp(inbox_scroll+d,
 static void reply_preset_step_locked(int direction){
     if(!reply_answer.empty()&&reply_preset<0)return;              // the player's own words stay
     reply_preset=reply_preset<0?(direction>0?0:REPLY_PRESETS-1):(reply_preset+direction+REPLY_PRESETS+1)%(REPLY_PRESETS+1);
-    if(reply_preset==REPLY_PRESETS){reply_preset=-1;reply_answer.clear();}else reply_answer=reply_presets[reply_preset];
+    if(reply_preset==REPLY_PRESETS){reply_preset=-1;reply_answer.clear();}else reply_answer=ma2_text(reply_preset_ids[reply_preset]);
 }
 static void reply_type_locked(uint32_t code){
     if(reply_state!=1||!reply_answering_locked())return;
@@ -1144,8 +1218,8 @@ static void draw_inbox(ImDrawList *list,float width,float height,float sx,float 
         // the light stays inside the list column (the halo would cross the divider and the frame)
         list->PushClipRect(ImVec2(x0+t*2,top-4*u),ImVec2(x0+pad*.5f+lw+7*u,bottom),true);hover_light.item(list,HL_LIST+i,a,b,a,b);list->PopClipRect();
         if(!m.read)list->AddCircleFilled(ImVec2(a.x+7*u,iy+size*.65f),3.5f*u,C_YELLOW,12);
-        list->AddText(font,size,ImVec2(a.x+14*u,iy+3*u),m.read?C_WHITE:C_YELLOW,elide(font,size,m.title,lw-18*u).c_str());
-        char d[16];ma2_msg_short_date(m.date.c_str(),d,sizeof d);
+        list->AddText(font,size,ImVec2(a.x+14*u,iy+3*u),m.read?C_WHITE:C_YELLOW,elide(font,size,msg_title_shown(m),lw-18*u).c_str());
+        const std::string d=msg_date_shown(m.date);
         std::string sub=std::string(m.kind=="update"?msg_text_kind_update:m.kind=="whatsnew"?msg_text_kind_whatsnew:msg_text_kind_reply)+"  "+d;
         list->AddText(font,size*.85f,ImVec2(a.x+14*u,iy+4*u+size*1.25f),C_MUTED,sub.c_str());
         float *hb=inbox_item_hit[inbox_items_shown++];hb[0]=a.x/sx;hb[1]=a.y/sy;hb[2]=b.x/sx;hb[3]=b.y/sy;
@@ -1155,9 +1229,10 @@ static void draw_inbox(ImDrawList *list,float width,float height,float sx,float 
     InboxMsg *m=inbox_cur_locked();
     if(m){
         const float rx=x0+pad*.5f+lw+18*u,rw=x1-pad-rx;float ry=top;
-        ImVec2 ts=font->CalcTextSizeA(size*1.15f,FLT_MAX,rw,m->title.c_str());
-        list->AddText(font,size*1.15f,ImVec2(rx,ry),C_YELLOW,m->title.c_str(),nullptr,rw);ry+=ts.y+4*u;
-        char d[16];ma2_msg_short_date(m->date.c_str(),d,sizeof d);list->AddText(font,size*.85f,ImVec2(rx,ry),C_MUTED,d);ry+=size+6*u;
+        const std::string shown_title=msg_title_shown(*m);
+        ImVec2 ts=font->CalcTextSizeA(size*1.15f,FLT_MAX,rw,shown_title.c_str());
+        list->AddText(font,size*1.15f,ImVec2(rx,ry),C_YELLOW,shown_title.c_str(),nullptr,rw);ry+=ts.y+4*u;
+        const std::string d=msg_date_shown(m->date);list->AddText(font,size*.85f,ImVec2(rx,ry),C_MUTED,d.c_str());ry+=size+6*u;
         // the controls under the text first: their height decides the text area
         const bool answering=m->kind=="reply"&&reply_answering_locked();
         const int act=m->kind=="update"?update_action_locked(*m):-1;
@@ -1187,10 +1262,11 @@ static void draw_inbox(ImDrawList *list,float width,float height,float sx,float 
         // the text by lines; in update notes and What's new each "- " item starts a little lower (a gap between the items)
         const bool items=m->kind=="update"||m->kind=="whatsnew";const float gap=items?size*.45f:0.f;
         std::vector<std::pair<std::string,float>> paras;float body_h=0;
-        for(size_t p0=0;p0<=m->body.size();){size_t e=m->body.find('\n',p0);if(e==std::string::npos)e=m->body.size();
-            std::string line=m->body.substr(p0,e-p0);float lh=line.empty()?size:font->CalcTextSizeA(size,FLT_MAX,rw-8*u,line.c_str()).y;
+        const std::string &body_shown=msg_body_shown(*m);
+        for(size_t p0=0;p0<=body_shown.size();){size_t e=body_shown.find('\n',p0);if(e==std::string::npos)e=body_shown.size();
+            std::string line=body_shown.substr(p0,e-p0);float lh=line.empty()?size:font->CalcTextSizeA(size,FLT_MAX,rw-8*u,line.c_str()).y;
             float before=(!paras.empty()&&line.size()>1&&line[0]=='-'&&line[1]==' ')?gap:0.f;
-            paras.push_back({line,before});body_h+=before+lh;p0=e+1;if(e==m->body.size())break;}
+            paras.push_back({line,before});body_h+=before+lh;p0=e+1;if(e==body_shown.size())break;}
         ImVec2 bs(rw,body_h);
         inbox_scroll_max=std::max(0.f,bs.y-(body_bottom-ry));inbox_scroll=std::clamp(inbox_scroll,0.f,inbox_scroll_max);inbox_scroll_step=size*1.2f;
         if(inbox_focus==F_BODY)list->AddRect(ImVec2(rx-4*u,ry-3*u),ImVec2(x1-pad+2*u,body_bottom+3*u),C_GLOW,3*u,0,t);
@@ -1278,55 +1354,55 @@ static std::wstring report_row_text(int row){
         report_shown_outcome=true;const ReportOutcome &o=report_outcome;
         std::vector<std::wstring> msg=o.message.empty()?std::vector<std::wstring>():report_lines(o.message,58);
         if(o.ok)switch(row){
-            case 0:return L"Report sent.";
-            case 1:return L"Your report number is "+o.id+L".";
-            case 2:return L"It is copied to your clipboard, if you want to share it";
-            case 3:return L"directly with the developer.";
+            case 0:return ma2_text(MA2_T_REPORT_SENT);
+            case 1:return fmt(MA2_T_REPORT_NUMBER,o.id.c_str());
+            case 2:return ma2_text(MA2_T_REPORT_COPIED_1);
+            case 3:return ma2_text(MA2_T_REPORT_COPIED_2);
             case 5:case 6:return (size_t)(row-5)<msg.size()?msg[row-5]:L"";
-            case REPORT_BACK:return marker(row)+L"Back";
+            case REPORT_BACK:return marker(row)+ma2_text(MA2_T_BACK);
             default:return L"";}
-        if(row==REPORT_SEND)return marker(row)+L"Try again";
-        if(row==REPORT_BACK)return marker(row)+L"Back";
+        if(row==REPORT_SEND)return marker(row)+ma2_text(MA2_T_REPORT_TRY_AGAIN);
+        if(row==REPORT_BACK)return marker(row)+ma2_text(MA2_T_BACK);
         // Rows 0-6, one short line each (a row's text box wraps a long line onto the next row).
         const bool unset=o.saved&&o.cause==L"sending is not set up in this version";
         std::vector<std::wstring> lines;
-        lines.push_back(unset?L"Report saved.":o.saved?L"Could not send the report.":L"Could not make the report.");
-        for(auto &l:report_lines(unset?L"Sending is not set up in this version.":L"Reason: "+o.cause+L".",56))lines.push_back(l);
+        lines.push_back(ma2_text(unset?MA2_T_REPORT_SAVED:o.saved?MA2_T_REPORT_NOT_SENT:MA2_T_REPORT_NOT_MADE));
+        for(auto &l:report_lines(unset?std::wstring(ma2_text(MA2_T_REPORT_NOT_SET_UP)):fmt(MA2_T_REPORT_REASON,o.cause.c_str()),56))lines.push_back(l);
         if(o.saved){
-            lines.push_back(L"The report was saved in:");
+            lines.push_back(ma2_text(MA2_T_REPORT_SAVED_IN));
             for(auto &l:report_lines(o.folder.empty()?std::wstring(L"%LOCALAPPDATA%\\MechAssault2\\Diagnostics"):o.folder,56))lines.push_back(l);
-            lines.push_back(L"Attach it to a problem report on the project's GitHub page.");
+            lines.push_back(ma2_text(MA2_T_REPORT_ATTACH));
         }
         for(auto &l:msg)lines.push_back(l);
         return row>=0&&row<7&&(size_t)row<lines.size()?lines[row]:L"";
     }
     switch(row){
-    case 0:return L"What happened?";
+    case 0:return ma2_text(MA2_T_REPORT_WHAT);
     case 1:case 2:case 3:case 4:{
         std::wstring shown=report_text;
-        if(shown.empty()&&!box)shown=pc_input_device()==PC_INPUT_GAMEPAD?L"(optional: Left / Right picks a description)":L"(optional: type here)";
+        if(shown.empty()&&!box)shown=ma2_text(pc_input_device()==PC_INPUT_GAMEPAD?MA2_T_REPORT_OPTIONAL_PAD:MA2_T_REPORT_OPTIONAL_KEYS);
         std::vector<std::wstring> lines=report_lines(shown,62);
         size_t first=lines.size()>4?lines.size()-4:0,i=first+(row-1);
         std::wstring t=i<lines.size()?lines[i]:L"";
         if(box&&report_state==0&&i==lines.size()-1)t+=report_cursor_on()?L"_":L" ";
         return L" "+t;}
-    case 5:return L"Sends logs, settings and PC details to the developer.";
-    case 6:return L"Please don't type personal details. You're anonymous if you don't.";
+    case 5:return ma2_text(MA2_T_REPORT_SENDS);
+    case 6:return ma2_text(MA2_T_REPORT_PRIVATE);
     case REPORT_SEND:
-        if(report_state==1)return L"   Sending...";
-        return marker(row)+(report_can_send==0?L"Save report":L"Send report");
-    case REPORT_BACK:return marker(row)+L"Back";
+        if(report_state==1)return ma2_text(MA2_T_REPORT_SENDING);
+        return marker(row)+ma2_text(report_can_send==0?MA2_T_REPORT_SAVE:MA2_T_REPORT_SEND);
+    case REPORT_BACK:return marker(row)+ma2_text(MA2_T_BACK);
     // 1.1.6 (owner): a report is most useful right after the problem (the logs cover the last 3 sessions, a bot match
     // recording only its last minutes: MA2 Report.exe keeps the newest blocks that fit under the 20 MB report limit).
-    case 9:return report_state==1?L"Collecting the logs and sending them. You can keep playing.":
-                  report_state==0?L"Best sent right after the problem: it covers recent play only.":L"";
+    case 9:return report_state==1?ma2_text(MA2_T_REPORT_COLLECTING):
+                  report_state==0?ma2_text(MA2_T_REPORT_BEST):L"";
     }
     return L"";
 }
 static void report_preset_step(int direction){
     if(!report_text.empty()&&report_preset<0)return;            // the player's own words stay
     report_preset=report_preset<0?(direction>0?0:REPORT_PRESETS-1):(report_preset+direction+REPORT_PRESETS+1)%(REPORT_PRESETS+1);
-    if(report_preset==REPORT_PRESETS){report_preset=-1;report_text.clear();}else report_text=report_presets[report_preset];
+    if(report_preset==REPORT_PRESETS){report_preset=-1;report_text.clear();}else report_text=ma2_text(report_preset_ids[report_preset]);
     page_dirty=true;
 }
 static void report_type(uint32_t code){
@@ -1354,76 +1430,82 @@ static void check_optional_content(){
     if(!texture_installed[std::clamp(pc_setting_get(PC_TEXTURE_QUALITY,0),0,2)])pc_setting_set(PC_TEXTURE_QUALITY,0);
     if(!videos_installed&&pc_setting_get(PC_FMV_QUALITY,0))pc_setting_set(PC_FMV_QUALITY,0);
 }
-static int row_count(){return page==0?13:page==1?(report_helper_ok()?6:5):page==2?9:page==4?5:10;}
+static int row_count(){return page==0?13:page==1?(report_helper_ok()?7:6):page==2?9:page==4?5:10;}
 // Row geometry of the native pages (640x480 units), as laid out by build_pc_assets.py.
 static float row_top(){return page==0?90.f:99.f;}
 static float row_step(){return page==0?23.f:28.f;}
 static bool valid_row(int row){if(page==5)return report_row_valid(row);return row>=0&&row<row_count()&&!(page==3&&row<8&&binding_page*8+row>=PC_BINDING_COUNT);}
 static std::wstring row_text(int row)
 {
-    wchar_t text[180];text[0]=0;
+    wchar_t text[256];text[0]=0;
+    // "Label:  value" (the game's own label words where it has them, e.g. Vibration: and Language)
+    auto lv=[&](Ma2PcText label,const std::wstring &value){std::wstring l=ma2_text(label);while(!l.empty()&&(l.back()==L':'||l.back()==L' '||l.back()==0xFF1A))l.pop_back();
+        swprintf_s(text,ma2_text(MA2_T_LABEL_VALUE),l.c_str(),value.c_str());};
     if(page==0) switch(row){
-    case 0:swprintf_s(text,L"Window mode:  %s",fullscreen?L"Borderless fullscreen":L"Windowed");break;
-    case 1:if(output_width==640&&output_height==480)wcscpy_s(text,L"Resolution:  640x480 (Xbox original)");
-        else swprintf_s(text,L"Resolution:  %d x %d",output_width,output_height);break;
-    case 2:{const wchar_t *values[]={L"Original",L"2x Enhanced",L"4x Enhanced"};
-        swprintf_s(text,L"Textures:  %s%s",values[std::clamp(pc_setting_get(PC_TEXTURE_QUALITY,0),0,2)],
-            texture_installed[1]||texture_installed[2]?L"":L"   (enhanced packs not installed)");break;}
-    case 3:swprintf_s(text,L"VSync:  %s",yesno(PC_VSYNC,0));break;
-    case 4:if(pc_setting_get(PC_FRAME_LIMIT,0))swprintf_s(text,L"Frame limit:  %d FPS",pc_setting_get(PC_FRAME_LIMIT,0));else wcscpy_s(text,L"Frame limit:  Unlimited");break;
-    case 5:swprintf_s(text,L"Aspect ratio:  %s",pc_setting_get(PC_ASPECT,1)?L"Automatic":L"Original 4:3");break;
-    case 6:swprintf_s(text,L"Smooth scaling:  %s",yesno(PC_FILTER,1));break;
-    case 7:swprintf_s(text,L"Draw distance:  %d",pc_setting_get(PC_DRAW_DISTANCE,50));break;
-    case 8:swprintf_s(text,L"Show frame rate:  %s",yesno(PC_SHOW_FPS,0));break;
-    case 9:swprintf_s(text,L"Cutscene videos:  %s%s",pc_setting_get(PC_FMV_QUALITY,0)?L"Enhanced":L"Original",
-        videos_installed?L"":L"   (enhanced not installed)");break;
-    case 10:swprintf_s(text,L"Pre-load shaders on loading screens:  %s",yesno(PC_SHADER_PRELOAD,1));break;
-    case 11:wcscpy_s(text,settings_write_failed?L"Save failed - try again":L"Apply display settings");break;
-    case 12:wcscpy_s(text,L"Restore display defaults");break;
+    case 0:lv(MA2_T_WINDOW_MODE,ma2_text(fullscreen?MA2_T_BORDERLESS:MA2_T_WINDOWED));break;
+    case 1:if(output_width==640&&output_height==480)lv(MA2_T_RESOLUTION,ma2_text(MA2_T_RES_ORIGINAL));
+        else{wchar_t v[32];swprintf_s(v,L"%d x %d",output_width,output_height);lv(MA2_T_RESOLUTION,v);}break;
+    case 2:{const Ma2PcText values[]={MA2_T_TEX_ORIGINAL,MA2_T_TEX_2X,MA2_T_TEX_4X};
+        lv(MA2_T_TEXTURES,std::wstring(ma2_text(values[std::clamp(pc_setting_get(PC_TEXTURE_QUALITY,0),0,2)]))+
+            (texture_installed[1]||texture_installed[2]?L"":ma2_text(MA2_T_TEX_MISSING)));break;}
+    case 3:lv(MA2_T_VSYNC,yesno(PC_VSYNC,0));break;
+    case 4:if(pc_setting_get(PC_FRAME_LIMIT,0))lv(MA2_T_FRAME_LIMIT,fmt(MA2_T_FPS_VALUE,pc_setting_get(PC_FRAME_LIMIT,0)));else lv(MA2_T_FRAME_LIMIT,ma2_text(MA2_T_UNLIMITED));break;
+    case 5:lv(MA2_T_ASPECT,ma2_text(pc_setting_get(PC_ASPECT,1)?MA2_T_AUTOMATIC:MA2_T_ASPECT_43));break;
+    case 6:lv(MA2_T_SMOOTH,yesno(PC_FILTER,1));break;
+    case 7:lv(MA2_T_DRAW_DISTANCE,std::to_wstring(pc_setting_get(PC_DRAW_DISTANCE,50)));break;
+    case 8:lv(MA2_T_SHOW_FPS,yesno(PC_SHOW_FPS,0));break;
+    case 9:lv(MA2_T_CUTSCENES,std::wstring(ma2_text(pc_setting_get(PC_FMV_QUALITY,0)?MA2_T_FMV_ENHANCED:MA2_T_FMV_ORIGINAL))+
+        (videos_installed?L"":ma2_text(MA2_T_FMV_MISSING)));break;
+    case 10:lv(MA2_T_PRELOAD,yesno(PC_SHADER_PRELOAD,1));break;
+    case 11:wcscpy_s(text,ma2_text(settings_write_failed?MA2_T_SAVE_FAILED:MA2_T_APPLY_DISPLAY));break;
+    case 12:wcscpy_s(text,ma2_text(MA2_T_RESTORE_DISPLAY));break;
     }
     else if(page==1)switch(row){
-    case 0:swprintf_s(text,L"Master volume:  %d%%",pc_setting_get(PC_VOLUME,100));break;
-    case 1:case 2:case 3:swprintf_s(text,L"%s volume:  %u%%",row==1?L"Effects":row==2?L"Speech":L"Music",page_object?(guest(page_object+0x84+(row-1)*4)*100+32767)/65535:100);break;
-    case 4:wcscpy_s(text,report_helper_ok()?L"Report a problem...":L"Back");break;
-    case 5:if(report_helper_ok())wcscpy_s(text,L"Back");break;}
+    case 0:lv(MA2_T_MASTER_VOLUME,fmt(MA2_T_PERCENT_VALUE,pc_setting_get(PC_VOLUME,100)));break;
+    case 1:case 2:case 3:lv(row==1?MA2_T_EFFECTS_VOLUME:row==2?MA2_T_SPEECH_VOLUME:MA2_T_MUSIC_VOLUME,
+        fmt(MA2_T_PERCENT_VALUE,(int)(page_object?(guest(page_object+0x84+(row-1)*4)*100+32767)/65535:100)));break;
+    case 4:{const int chosen=ma2_lang_chosen();   // 1.2.2: the game's language; the game loads it at start, so a change waits for a restart
+        lv(MA2_T_LANGUAGE,std::wstring(ma2_text((Ma2PcText)(MA2_T_LANG_EN+chosen)))+(chosen!=ma2_lang()?ma2_text(MA2_T_LANGUAGE_RESTART):L""));break;}
+    case 5:wcscpy_s(text,ma2_text(report_helper_ok()?MA2_T_REPORT_PROBLEM_ROW:MA2_T_BACK));break;
+    case 6:if(report_helper_ok())wcscpy_s(text,ma2_text(MA2_T_BACK));break;}
     else if(page==5)return report_row_text(row);
     else if(page==2)switch(row){
-    case 0:swprintf_s(text,L"Keyboard controls:  %s%s",yesno(PC_KEYBOARD,1),pc_setting_get(PC_KEYBOARD,1)&&!gamepad_connected()?L" (no controller connected)":L"");break;
-    case 1:swprintf_s(text,L"Mouse aiming:  %s",yesno(PC_MOUSE_AIM,1));break;
-    case 2:swprintf_s(text,L"Mouse sensitivity:  %d%%",pc_setting_get(PC_MOUSE_SENSITIVITY,100));break;
-    case 3:swprintf_s(text,L"Invert mouse Y:  %s",yesno(PC_INVERT_Y,0));break;
-    case 4:swprintf_s(text,L"Invert flight controls (VTOL):  %s",yesno(PC_INVERT_FLIGHT,0));break;
-    case 5:wcscpy_s(text,L"Keyboard and mouse bindings...");break;
-    case 6:wcscpy_s(text,L"Restore control defaults");break;
-    case 7:wcscpy_s(text,L"Controller settings...");break;
-    case 8:wcscpy_s(text,L"Back");break;}
+    case 0:lv(MA2_T_KEYBOARD_CONTROLS,std::wstring(yesno(PC_KEYBOARD,1))+(pc_setting_get(PC_KEYBOARD,1)&&!gamepad_connected()?ma2_text(MA2_T_NO_CONTROLLER):L""));break;
+    case 1:lv(MA2_T_MOUSE_AIMING,yesno(PC_MOUSE_AIM,1));break;
+    case 2:lv(MA2_T_MOUSE_SENSITIVITY,fmt(MA2_T_PERCENT_VALUE,pc_setting_get(PC_MOUSE_SENSITIVITY,100)));break;
+    case 3:lv(MA2_T_INVERT_MOUSE,yesno(PC_INVERT_Y,0));break;
+    case 4:lv(MA2_T_INVERT_FLIGHT,yesno(PC_INVERT_FLIGHT,0));break;
+    case 5:wcscpy_s(text,ma2_text(MA2_T_BINDINGS_ROW));break;
+    case 6:wcscpy_s(text,ma2_text(MA2_T_RESTORE_CONTROLS));break;
+    case 7:wcscpy_s(text,ma2_text(MA2_T_CONTROLLER_ROW));break;
+    case 8:wcscpy_s(text,ma2_text(MA2_T_BACK));break;}
     else if(page==3){
         int b=binding_page*8+row;
-        if(row<8&&b<PC_BINDING_COUNT)swprintf_s(text,L"%s:  %s",binding_labels[b],waiting_binding==b?L"Press any key or mouse button...":key_name(pc_binding_get((PcBinding)b,default_keys[b])).c_str());
-        else if(row==8)swprintf_s(text,L"Next page  (%d / 3)",binding_page+1);
-        else if(row==9)wcscpy_s(text,L"Back to controls");
+        if(row<8&&b<PC_BINDING_COUNT)lv((Ma2PcText)(MA2_T_BIND_START+b),waiting_binding==b?ma2_text(MA2_T_PRESS_ANY_KEY):key_name(pc_binding_get((PcBinding)b,default_keys[b])));
+        else if(row==8)wcscpy_s(text,fmt(MA2_T_NEXT_PAGE,binding_page+1).c_str());
+        else if(row==9)wcscpy_s(text,ma2_text(MA2_T_BACK_TO_CONTROLS));
     }
     else if(page==4)switch(row){
-    case 0:swprintf_s(text,L"Invert right stick Y:  %s",ma2_gui_controller_option(page_object,0)?L"On":L"Off");break;
-    case 1:swprintf_s(text,L"Vibration:  %s",ma2_gui_controller_option(page_object,1)?L"On":L"Off");break;
+    case 0:lv(MA2_T_INVERT_STICK,ma2_text(ma2_gui_controller_option(page_object,0)?MA2_T_ON:MA2_T_OFF));break;
+    case 1:lv(MA2_T_VIBRATION,ma2_text(ma2_gui_controller_option(page_object,1)?MA2_T_ON:MA2_T_OFF));break;
     case 2:{   // 1.2.2: Automatic follows the pad in use (SDL3 tells PlayStation pads apart); Xbox / PlayStation fix the names
         int v=std::clamp(pc_setting_get(PC_BUTTON_PROMPTS,0),0,2),seen=xbox_InputPortPadType(0);
         if(v==0&&seen)swprintf_s(text,L"Button prompts:  Automatic (%s)",seen==2?L"PlayStation":L"Xbox");
         else swprintf_s(text,L"Button prompts:  %s",v==1?L"Xbox":v==2?L"PlayStation":L"Automatic");break;}
-    case 3:wcscpy_s(text,L"Keyboard and mouse settings...");break;
-    case 4:wcscpy_s(text,L"Back");break;}
+    case 3:wcscpy_s(text,ma2_text(MA2_T_KEYS_ROW));break;
+    case 4:wcscpy_s(text,ma2_text(MA2_T_BACK));break;}
     if(!*text)return L"";
     return std::wstring(row==selection?L">  ":L"   ")+text;
 }
 extern "C" uint32_t ma2_pc_page_text(uint32_t id)
 {
     unsigned group=(id-0x70000000)/100,entry=(id-0x70000000)%100;
-    if(entry==0)return ma2_pc_wide(group==1&&page==5?L"REPORT A PROBLEM":group==0?L"DISPLAY SETTINGS":group==1?L"AUDIO SETTINGS":L"CONTROLS");
+    if(entry==0)return ma2_pc_wide(group==1&&page==5?ma2_text(MA2_T_TITLE_REPORT):group==0?ma2_text(MA2_T_TITLE_DISPLAY):group==1?ma2_text(MA2_T_TITLE_AUDIO):ma2_text(MA2_T_TITLE_CONTROLS));
     if(entry>=1&&entry<=13)return ma2_pc_wide(row_text(entry-1).c_str());
-    if(entry==18)return ma2_pc_wide(L"Distance:  0 = 0.5x     50 = Original     100 = 2x");
+    if(entry==18)return ma2_pc_wide(ma2_text(MA2_T_DISTANCE_HINT));
     int style=pc_prompt_style(0);
     return ma2_pc_wide(style==PC_PROMPTS_PLAYSTATION?L"D-pad: Navigate / Adjust     Cross: Select     Circle: Back":
-                       style==PC_PROMPTS_XBOX?L"D-pad: Navigate / Adjust     A: Select     B: Back":L"Arrows: Navigate / Adjust    Enter: Select    Esc: Back");
+                       ma2_text(style==PC_PROMPTS_XBOX?MA2_T_HINT_PAD:MA2_T_HINT_KEYS));
 }
 extern "C" void ma2_pc_input_context_update(void)
 {
@@ -1491,7 +1573,7 @@ static void report_pause_item(uint32_t object){
             lowest=video;lowest_y=vy;
         }
         if(done_item!=dev){
-            if(!label)label=ma2_pc_wide(L"Report a Problem");
+            if(!label)label=ma2_pc_wide(ma2_text(MA2_T_REPORT_PAUSE_ITEM));
             // One step (29 lines) under the lowest item: the item's and its highlight bar's y, in the 4:3 (+50) and
             // widescreen (+60) rectangles. Their x and width stay the form's own (the bar is drawn from its
             // authored size: a copied width doubled it). Child 0 is item-relative and stays.
@@ -1559,7 +1641,7 @@ extern "C" void ma2_pc_menu_pulse(uint32_t object,uint32_t vtable)
         // on a pad it keeps "Select" (A types the highlighted key).
         uint32_t kb=0;
         if(!opened&&pc_input_text_captured()&&ma2_gui_keyboard_dialog(&kb)&&kb){
-            static uint32_t done_text;if(!done_text)done_text=ma2_pc_wide(L"Done");
+            static uint32_t done_text;if(!done_text)done_text=ma2_pc_wide(ma2_text(MA2_T_KEYBOARD_DONE));
             ma2_gui_legend_caption(guest(kb+0x23C),0,pc_input_device()==PC_INPUT_GAMEPAD?0:done_text);
         }
     }
@@ -1685,7 +1767,7 @@ extern "C" void ma2_pc_menu_pulse(uint32_t object,uint32_t vtable)
                 PostMessageA(game_window,WM_CLOSE,0,0);
             }}
     } else if(request_exit.exchange(false)) {
-        exit_dialog=ma2_gui_dialog(ma2_pc_wide(L"EXIT GAME"),ma2_pc_wide(L"Exit MechAssault 2 and return to the desktop?"));
+        exit_dialog=ma2_gui_dialog(ma2_pc_wide(ma2_text(MA2_T_EXIT_TITLE)),ma2_pc_wide(ma2_text(MA2_T_EXIT_QUESTION)));
         fprintf(stderr,"[PC-MENU] exit confirmation opened handle=%08X\n",exit_dialog.load());
     }
 }
@@ -1698,7 +1780,7 @@ extern "C" void ma2_pc_modal_pulse(void){
 static void refresh_page()
 {
     if(!page_form)return;
-    ma2_gui_text(ma2_gui_find(page_form,9000),ma2_pc_wide(page==0?L"DISPLAY SETTINGS":page==1?L"AUDIO SETTINGS":page==4?L"CONTROLLER":page==5?L"REPORT A PROBLEM":L"KEYBOARD AND MOUSE"));
+    ma2_gui_text(ma2_gui_find(page_form,9000),ma2_pc_wide(ma2_text(page==0?MA2_T_TITLE_DISPLAY:page==1?MA2_T_TITLE_AUDIO:page==4?MA2_T_TITLE_CONTROLLER:page==5?MA2_T_TITLE_REPORT:MA2_T_TITLE_KEYS)));
     for(int i=0;i<(page==0?13:10);i++)ma2_gui_text(ma2_gui_find(page_form,9100+i),ma2_pc_wide(row_text(i).c_str()));
     if(page==0)ma2_gui_slider(ma2_gui_find(page_form,9302),pc_setting_get(PC_DRAW_DISTANCE,50)/100.f);
     ma2_gui_text(ma2_gui_find(page_form,9200),ma2_pc_page_text(0x70000011));
@@ -1727,8 +1809,9 @@ static int activate(int direction,bool confirm)
     case 11:pc_setting_set(PC_RENDER_SCALE,0);save_settings(true);break;
     case 12:pc_setting_set(PC_SHADER_PRELOAD,1);pc_setting_set(PC_VSYNC,0);pc_setting_set(PC_FRAME_LIMIT,144);pc_setting_set(PC_RENDER_SCALE,0);pc_setting_set(PC_ASPECT,1);pc_setting_set(PC_FILTER,1);pc_setting_set(PC_SHOW_FPS,0);pc_setting_set(PC_DRAW_DISTANCE,50);pc_setting_set(PC_TEXTURE_QUALITY,0);pc_setting_set(PC_FMV_QUALITY,0);break;}
     else if(page==1){if(selection==0)change(PC_VOLUME,0,100,direction*5);
-        else if(selection==4&&report_helper_ok()){if(confirm)report_enter(1);}
-        else if(selection==(report_helper_ok()?5:4))return 2;
+        else if(selection==4)ma2_lang_choose((ma2_lang_chosen()+direction+MA2_PC_LANG_COUNT)%MA2_PC_LANG_COUNT);   // 1.2.2: saved now, used at the next start
+        else if(selection==5&&report_helper_ok()){if(confirm)report_enter(1);}
+        else if(selection==(report_helper_ok()?6:5))return 2;
         else if(selection<4){int &value=*(int *)(g_xbox_mem_offset+page_object+0x84+(selection-1)*4);value=std::clamp(value+direction*3277,0,65535);ma2_gui_volume(page_object,selection-1,value);}}
     else if(page==2)switch(selection){
     case 0:if(pc_setting_get(PC_KEYBOARD,1)&&!gamepad_connected())break;/* never leave the player with no input device */toggle(PC_KEYBOARD,1);break;case 1:toggle(PC_MOUSE_AIM,1);break;case 2:change(PC_MOUSE_SENSITIVITY,10,500,direction*10);break;case 3:toggle(PC_INVERT_Y,0);break;
@@ -1762,7 +1845,7 @@ static int report_leave(){
     fprintf(stderr,"[REPORT] in-game report page closed\n");
     if(report_state==2&&report_shown_outcome)report_state=0;
     if(report_from<0)return 2;
-    page=1;selection=4;page_dirty=true;return 0;
+    page=1;selection=5;page_dirty=true;return 0;
 }
 static int page_key(int key)
 {
@@ -2030,6 +2113,7 @@ static void render(void *device_ptr,void *context_ptr,void *window_ptr,unsigned 
     const bool envelope=envelope_visible();     // 1.2.0: Messages on the main menu
     if(show_fps||glow>0.f||editor_button||editor_note||report_box||envelope||reply_box){
         if(!fps_context_initialized){ImGui::CreateContext();ImGui::GetIO().IniFilename=nullptr;ImGui::GetIO().LogFilename=nullptr;
+            overlay_fonts();
             // The overlay never owns the cursor: menus and mouse aim set it.
             ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_NoMouseCursorChange;fps_context_initialized=true;}
         if(!fps_platform_initialized)fps_platform_initialized=ImGui_ImplWin32_Init(window_ptr);

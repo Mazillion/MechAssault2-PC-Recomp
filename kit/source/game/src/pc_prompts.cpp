@@ -1,4 +1,5 @@
 #include "pc_settings.h"
+#include "pc_lang.h"
 #include "platform/pc_frontend.h"
 #include "ma2_startup_policy.h"
 #include "pc_prompt_style.h"
@@ -26,19 +27,11 @@ extern "C" uint32_t ma2_pc_wide(const wchar_t *text)
 static std::wstring key_name(PcBinding action)
 {
     int key=pc_binding_get(action,defaults[action]);
-    if(key==VK_LBUTTON)return L"Left mouse";
-    if(key==VK_RBUTTON)return L"Right mouse";
-    if(key==VK_MBUTTON)return L"Middle mouse";
-    if(key==VK_XBUTTON1)return L"Mouse 4";
-    if(key==VK_XBUTTON2)return L"Mouse 5";
 #ifdef PC_VK_WHEEL_UP /* 1.2.2 QTE lane: the mouse wheel as bindable keys (pc_frontend.h) */
     if(key==PC_VK_WHEEL_UP)return L"Wheel up";
     if(key==PC_VK_WHEEL_DOWN)return L"Wheel down";
 #endif
-    if(key==VK_RETURN)return L"Enter";
-    if(key==VK_ESCAPE)return L"Esc";
-    wchar_t name[48];UINT scan=ma2_key_name_scan(key);
-    if(!GetKeyNameTextW(scan<<16,name,48))swprintf_s(name,L"Key %u",key);
+    wchar_t name[64];ma2_key_display_name(key,name,64);   // pc_lang.cpp
     return name;
 }
 static bool word_char(wchar_t c)
@@ -240,7 +233,7 @@ extern "C" uint32_t ma2_pc_localized(uint32_t id,uint32_t original)
     if(id>=0x70000000 && id<0x70001000)return ma2_pc_page_text(id);
     int style=pc_prompt_style(0);
     bool pad=style!=PC_PROMPTS_KEYBOARD;
-    if(id==94)return ma2_pc_wide(style==PC_PROMPTS_PLAYSTATION?L"Press Options to start":pad?L"Press Menu to start":L"Press Enter or click to start");
+    if(id==94)return ma2_pc_wide(style==PC_PROMPTS_PLAYSTATION?L"Press Options to start":ma2_text(pad?MA2_T_PRESS_START_PAD:MA2_T_PRESS_START_KEYS));
     if(id>=0x70010000&&id<0x70010006) {
         static const wchar_t *pad_names[]={L"A",L"B",L"X",L"Y",L"RB",L"LB"};
         static const wchar_t *ps_names[]={L"Cross",L"Circle",L"Square",L"Triangle",L"R1",L"L1"};   /* 1.2.2 */
@@ -248,30 +241,36 @@ extern "C" uint32_t ma2_pc_localized(uint32_t id,uint32_t original)
         unsigned n=id-0x70010000;
         if(style==PC_PROMPTS_PLAYSTATION)return ma2_pc_wide(ps_names[n]);
         if(pad)return ma2_pc_wide(pad_names[n]);
-        std::wstring label=n==0?L"Enter":n==1?L"Esc":key_name(binding[n]);
+        std::wstring label=n==0?ma2_text(MA2_T_FOOTER_ENTER):n==1?ma2_text(MA2_T_FOOTER_ESC):key_name(binding[n]);
         int key=pc_binding_get(binding[n],defaults[binding[n]]);
+        Ma2PcText short_name=MA2_T_COUNT;
         if(n>1)switch(key){
-            case VK_LBUTTON:label=L"LMB";break;case VK_RBUTTON:label=L"RMB";break;
-            case VK_MBUTTON:label=L"MMB";break;case VK_XBUTTON1:label=L"M4";break;case VK_XBUTTON2:label=L"M5";break;
-            case VK_BACK:label=L"Bksp";break;case VK_CAPITAL:label=L"Caps";break;
-            case VK_PRIOR:label=L"PgUp";break;case VK_NEXT:label=L"PgDn";break;
-            case VK_INSERT:label=L"Ins";break;case VK_DELETE:label=L"Del";break;
-            case VK_SCROLL:label=L"ScrLk";break;case VK_SNAPSHOT:label=L"PrtSc";break;
+            case VK_LBUTTON:short_name=MA2_T_SHORT_LMB;break;case VK_RBUTTON:short_name=MA2_T_SHORT_RMB;break;
+            case VK_MBUTTON:short_name=MA2_T_SHORT_MMB;break;case VK_XBUTTON1:short_name=MA2_T_SHORT_M4;break;case VK_XBUTTON2:short_name=MA2_T_SHORT_M5;break;
+            case VK_BACK:short_name=MA2_T_SHORT_BKSP;break;case VK_CAPITAL:short_name=MA2_T_SHORT_CAPS;break;
+            case VK_PRIOR:short_name=MA2_T_SHORT_PGUP;break;case VK_NEXT:short_name=MA2_T_SHORT_PGDN;break;
+            case VK_INSERT:short_name=MA2_T_SHORT_INS;break;case VK_DELETE:short_name=MA2_T_SHORT_DEL;break;
+            case VK_SCROLL:short_name=MA2_T_SHORT_SCRLK;break;case VK_SNAPSHOT:short_name=MA2_T_SHORT_PRTSC;break;
         }
+        if(short_name!=MA2_T_COUNT)label=ma2_text(short_name);
         /* W-17: the footer draws the key right before its caption ("1 Player Options"); brackets set it
          * apart. The glyph slot is narrow: "[Enter]" ran into the caption before it ("Back[Enter]", seen live),
          * so only names of up to 4 characters get brackets. */
-        if(label.size()<=4)label=L"["+label+L"]";
+        // 1.2.2: in the other languages the game's own captions are longer (German "Back" and "Cancel"), so the fixed
+        // Enter / Esc legends drop the brackets to keep clear of the next legend; English keeps 1.2.1's look.
+        if(label.size()<=4&&(n>1||ma2_lang()==MA2_PC_LANG_EN))label=L"["+label+L"]";
         return ma2_pc_wide(label.c_str());
     }
-    // W-04: the one working Multiplayer entry is the offline bot match. Compare with the English original so
-    // other languages keep their own text.
-    if(id==0x7CEB&&original&&!wcscmp((const wchar_t*)(g_xbox_mem_offset+original),L"LOCAL XBOX CONSOLE"))return ma2_pc_wide(L"BOT MATCH");
-    if(id==0x92D&&original&&!wcsncmp((const wchar_t*)(g_xbox_mem_offset+original),L"Go head-to-head",15))
-        return ma2_pc_wide(L"Play offline against computer-controlled pilots.");
+    // W-04: the one working Multiplayer entry is the offline bot match. Only the game's own text for these ids is
+    // replaced (in English the 1.2.1 check; in the other languages the disc's text for the same id, 1.2.2).
+    if((id==0x7CEB||id==0x92D)&&original){
+        const wchar_t *was=(const wchar_t*)(g_xbox_mem_offset+original),*own=ma2_lang()==MA2_PC_LANG_EN?nullptr:ma2_game_text(id);
+        if(id==0x7CEB&&(own?!wcscmp(was,own):!wcscmp(was,L"LOCAL XBOX CONSOLE")))return ma2_pc_wide(ma2_text(MA2_T_BOT_MATCH));
+        if(id==0x92D&&(own?!wcscmp(was,own):!wcsncmp(was,L"Go head-to-head",15)))return ma2_pc_wide(ma2_text(MA2_T_BOT_MATCH_DESC));
+    }
     // Playtest 11-17: in a mission or match started by the Scenario Editor's Test, the pause menu's "Quit to Main Hub"
     // (text 0xE) goes back to the editor, so it says so. Retail and Custom Scenarios played from the menu keep the game's text.
-    if(id==0xE&&ma2_scn_editor_test_level())return ma2_pc_wide(L"Return to Editor");
+    if(id==0xE&&ma2_scn_editor_test_level())return ma2_pc_wide(ma2_text(MA2_T_RETURN_EDITOR));
     // Keep the stored/localized message intact. Resolve its prompts when it
     // is measured/drawn so an already-visible tutorial can change devices.
     return original;
