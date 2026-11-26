@@ -143,6 +143,69 @@ class InstallerAndRuntime(unittest.TestCase):
             self.assertIn('pc_assets/common.mgf', files)
             self.assertFalse([f for f in files if 'texture_packs' in f])
 
+    def test_keyboard_layouts_have_sprites(self):
+        """Every key of 18 European layouts maps to a sprite through the runtime's own path
+        (MapVirtualKeyExW unshifted character, capital when there is one, else the character itself).
+        A layout that is not loaded yet is loaded for this process only and unloaded at once; the
+        session's layout list and the user's Preload list must come out unchanged."""
+        if sys.platform != 'win32':
+            self.skipTest('Windows keyboard layouts')
+        import ctypes, winreg
+        from ctypes import wintypes as W
+        self.assertIn('MapVirtualKeyExW((UINT)key,MAPVK_VK_TO_CHAR,layout)', BRIDGE)
+        self.assertIn('GetKeyboardLayout(window?GetWindowThreadProcessId(window,NULL):0)', BRIDGE)
+        u = ctypes.WinDLL('user32', use_last_error=True)
+        u.LoadKeyboardLayoutW.restype = ctypes.c_void_p; u.LoadKeyboardLayoutW.argtypes = [W.LPCWSTR, W.UINT]
+        u.UnloadKeyboardLayout.argtypes = [ctypes.c_void_p]
+        u.MapVirtualKeyExW.argtypes = [W.UINT, W.UINT, ctypes.c_void_p]; u.MapVirtualKeyExW.restype = W.UINT
+        u.CharUpperW.argtypes = [ctypes.c_wchar_p]
+
+        def loaded():
+            n = u.GetKeyboardLayoutList(0, None); a = (ctypes.c_void_p * n)(); u.GetKeyboardLayoutList(n, a)
+            return sorted(x or 0 for x in a)
+
+        def preload():
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Keyboard Layout\Preload') as k:
+                    return [winreg.EnumValue(k, i) for i in range(winreg.QueryInfoKey(k)[1])]
+            except OSError:
+                return None
+        keys = set(G.key_glyphs())
+        named_vk = {0x08, 0x09, 0x0D, 0x1B, 0x20}           # Bksp, Tab, Enter, Esc, Space: named sprites
+        layouts = {'French': '0000040C', 'Belgian French': '0000080C', 'Canadian French': '00001009', 'German': '00000407',
+                   'Swiss German': '00000807', 'Swiss French': '0000100C', 'Spanish': '0000040A', 'Portuguese': '00000816',
+                   'Italian': '00000410', 'UK': '00000809', 'US International': '00020409', 'Swedish': '0000041D',
+                   'Finnish': '0000040B', 'Norwegian': '00000414', 'Danish': '00000406', 'Polish': '00000415',
+                   'Czech': '00000405', 'Turkish Q': '0000041F'}
+        before, pre = loaded(), preload()
+        missing = {}
+        try:
+            for name, klid in layouts.items():
+                h = u.LoadKeyboardLayoutW(klid, 0x80)          # KLF_NOTELLSHELL; not activated
+                if not h:
+                    continue
+                try:
+                    for vk in range(1, 256):
+                        if 0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39 or vk in named_vk or vk == 0x03:
+                            continue                           # letters/digits are their own key; 0x03 is Ctrl+Break
+                        lower = u.MapVirtualKeyExW(vk, 2, h) & 0xFFFF
+                        if not lower:
+                            continue
+                        b = ctypes.create_unicode_buffer(chr(lower)); u.CharUpperW(b)
+                        up = ord(b.value[0]) if b.value else lower
+                        if 'U%04X' % up not in keys and 'U%04X' % lower not in keys:
+                            missing.setdefault(name, []).append('%02X %r' % (vk, chr(lower)))
+                finally:
+                    if (h or 0) not in before:
+                        u.UnloadKeyboardLayout(h)
+        finally:
+            self.assertEqual(loaded(), before, 'keyboard layout list not restored')
+            self.assertEqual(preload(), pre, 'Preload changed')
+        self.assertEqual(missing, {}, 'keys with no sprite ("?")')
+        # the micro sign upper-cases to Greek Mu: the runtime falls back to the character itself
+        self.assertIn(G.char_id('µ'), keys); self.assertNotIn('U039C', keys)
+        self.assertIn('if(lower&&lower!=ch)', BRIDGE)
+
     def test_runtime_sources(self):
         pack = (SRC / 'runtime' / 'src' / 'kernel' / 'nv2a_texture_pack.cpp').read_text(encoding='utf-8')
         self.assertIn('"pc_assets/texture_packs"', pack)

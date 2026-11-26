@@ -274,6 +274,7 @@ static int qte_glyph_known(char kind,const char *id){
     for(unsigned i=0;i<qte_glyph_count;i++)if(qte_glyphs[i][0]==kind&&!strcmp(qte_glyphs[i]+1,id))return 1;
     return 0;
 }
+extern void *xbox_FramebufferWindowHandle(void);
 /* The sprite of a bound key: 'K' + glyph id or 'M' + mouse part. Letters and digits are their own key;
  * punctuation and accented keys show the character the keyboard layout puts on that key (AZERTY etc.). */
 static int qte_key_glyph(int key,char *kind,char id[12]){
@@ -291,13 +292,18 @@ static int qte_key_glyph(int key,char *kind,char id[12]){
     for(unsigned i=0;i<sizeof named/sizeof named[0];i++)if(key==named[i].key){*kind=named[i].kind;strcpy_s(id,12,named[i].id);return qte_glyph_known(*kind,id);}
     if(key>=VK_F1&&key<=VK_F24){sprintf_s(id,12,"F%d",key-VK_F1+1);return qte_glyph_known('K',id);}
     if(key>=VK_NUMPAD0&&key<=VK_NUMPAD9){sprintf_s(id,12,"Num%d",key-VK_NUMPAD0);return qte_glyph_known('K',id);}
-    unsigned ch=0;
+    unsigned ch=0,lower=0;
     if((key>='A'&&key<='Z')||(key>='0'&&key<='9'))ch=(unsigned)key;
     else if(key>0&&key<256){
-        ch=MapVirtualKeyW((UINT)key,MAPVK_VK_TO_CHAR)&0xFFFF;          /* the layout's unshifted character */
-        if(ch){wchar_t up[2]={(wchar_t)ch,0};CharUpperW(up);if(up[0]<0x100&&up[0])ch=up[0];}
+        /* The layout the player types with in the game window (this guest thread has no window: its own
+         * layout can be the system default rather than the one picked for the game). */
+        HWND window=(HWND)xbox_FramebufferWindowHandle();
+        HKL layout=GetKeyboardLayout(window?GetWindowThreadProcessId(window,NULL):0);
+        ch=lower=MapVirtualKeyExW((UINT)key,MAPVK_VK_TO_CHAR,layout)&0xFFFF;  /* the layout's unshifted character */
+        if(ch){wchar_t up[2]={(wchar_t)ch,0};CharUpperW(up);if(up[0])ch=up[0];}   /* keycaps show capitals */
     }
     if(ch){sprintf_s(id,12,"U%04X",ch);if(qte_glyph_known('K',id))return 1;}
+    if(lower&&lower!=ch){sprintf_s(id,12,"U%04X",lower);if(qte_glyph_known('K',id))return 1;}   /* e.g. micro sign, not Greek Mu */
     strcpy_s(id,12,"U003F");return qte_glyph_known('K',id);            /* a key with no sprite: "?" */
 }
 static recomp_func_t qte_method(uint32_t object,unsigned slot){
