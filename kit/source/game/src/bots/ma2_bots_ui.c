@@ -893,7 +893,7 @@ uint32_t ma2_gui_footer_in_form(uint32_t form, float x, float y, float aspect, f
     return valid_widget(form) ? footer_hit(MEM32(form + 0x38), 0, &q) : 0;
 }
 
-/* 1.2.2, languages other than English (pc_native_settings.cpp calls this only there): the legends of
+/* 1.2.2, languages other than English (and, in English, only around a long key name; see KEY_ROOM): the legends of
  * one footer row keep clear of each other. A key name is right-justified in its slot, which was made
  * for a button icon, so a long key name grows left; with the longer captions of the other languages
  * it ran into the caption before it (German pause menu "ZurueckEnter", French mission select
@@ -904,39 +904,58 @@ uint32_t ma2_gui_footer_in_form(uint32_t form, float x, float y, float aspect, f
  * are kept per widget so the shift is applied once and taken back (a pad's short names need none). */
 #define FIT_GAP 12
 #define FIT_RIGHT 600
-static struct { uint32_t w; int32_t x[2]; int32_t dx; } g_fit[48];
+/* 1.2.2, every language: a key name wider than KEY_ROOM (the widest name a default footer key draws:
+ * "Circle", "Cross", "Enter", "[Esc]") is "long", e.g. a wheel binding ("Wheel up", German "Mausrad hoch").
+ * Its slot was made for a button icon (56 units, right-justified), so a long name with a space wrapped onto
+ * a second line and ran over the panel frame on the left. Now the slot grows to the name (same right end,
+ * one line), a long first legend of a row moves right until its key starts where a default (icon-width)
+ * name would (KEY_FIRST), and the legends after it keep clear of it. In English only a long key moves
+ * anything, so the default footers keep 1.2.1's places. */
+#define KEY_ROOM 44
+#define KEY_SPARE 4      /* units of slack so the text never meets its slot's edge */
+#define KEY_FIRST 24     /* a row's first legend sits just inside the frame: its long key starts here, left of the
+                          * slot's right end, where the default names ("[1]", "RB", "R1") start */
+static struct { uint32_t w; int32_t x[2], wd[2]; int32_t dx, grow; } g_fit[48];
 static unsigned g_fit_next;
 static int fit_slot(uint32_t w) {
     unsigned i;
     for (i = 0; i < 48 && g_fit[i].w != w; i++) {}
-    if (i < 48 && SMEM32(w + 0x4C) == g_fit[i].x[0] + g_fit[i].dx) return (int)i;
+    if (i < 48 && SMEM32(w + 0x4C) == g_fit[i].x[0] + g_fit[i].dx - g_fit[i].grow && SMEM32(w + 0x54) == g_fit[i].wd[0] + g_fit[i].grow)
+        return (int)i;
     return -1;   /* never moved, or a reused address holding another widget's place */
 }
 static int32_t fit_home(uint32_t w) { int i = fit_slot(w); return i < 0 ? SMEM32(w + 0x4C) : g_fit[i].x[0]; }
-static void fit_move(uint32_t w, int32_t dx) {
+static int32_t fit_home_width(uint32_t w) { int i = fit_slot(w); return i < 0 ? SMEM32(w + 0x54) : g_fit[i].wd[0]; }
+/* Places a widget dx right of its authored place, grow units wider to the left (its right end stays). */
+static void fit_place(uint32_t w, int32_t dx, int32_t grow) {
     int i = fit_slot(w);
     if (i < 0) {
-        if (!dx) return;
+        if (!dx && !grow) return;
         i = (int)(g_fit_next++ % 48);
-        g_fit[i].w = w; g_fit[i].x[0] = SMEM32(w + 0x4C); g_fit[i].x[1] = SMEM32(w + 0x5C); g_fit[i].dx = 0;
+        g_fit[i].w = w; g_fit[i].x[0] = SMEM32(w + 0x4C); g_fit[i].x[1] = SMEM32(w + 0x5C);
+        g_fit[i].wd[0] = SMEM32(w + 0x54); g_fit[i].wd[1] = SMEM32(w + 0x64); g_fit[i].dx = 0; g_fit[i].grow = 0;
     }
-    if (g_fit[i].dx == dx) return;
-    g_fit[i].dx = dx;
-    SMEM32(w + 0x4C) = g_fit[i].x[0] + dx;
-    SMEM32(w + 0x5C) = g_fit[i].x[1] + dx;
+    if (g_fit[i].dx == dx && g_fit[i].grow == grow) return;
+    g_fit[i].dx = dx; g_fit[i].grow = grow;
+    SMEM32(w + 0x4C) = g_fit[i].x[0] + dx - grow;  SMEM32(w + 0x54) = g_fit[i].wd[0] + grow;
+    SMEM32(w + 0x5C) = g_fit[i].x[1] + dx - grow;  SMEM32(w + 0x64) = g_fit[i].wd[1] + grow;   /* widescreen rectangle */
 }
-typedef struct { uint32_t w; int32_t y, key_left, right; int32_t dx; } FitLegend;
+static void fit_move(uint32_t w, int32_t dx) { fit_place(w, dx, 0); }
+typedef struct { uint32_t w; int32_t y, key_left, short_left, key_right, right; int32_t dx, grow; int is_long; } FitLegend;
 static void fit_collect(uint32_t w, int depth, FitLegend *out, int *n, int *budget) {
     for (; valid_widget(w) && --*budget > 0; w = MEM32(w + 0x18)) {
         uint32_t text = MEM32(w + 0xE8);
         if (text >= 0x70010000u && text < 0x70010006u) {
             if (!(MEM32(w + 0x74) & 2) || *n >= 8) continue;
             float kw = legend_width(w);
-            int32_t x = fit_home(w);
+            int32_t x = fit_home(w), slot = fit_home_width(w);
             FitLegend *l = &out[(*n)++];
             l->w = w; l->y = SMEM32(w + 0x50); l->dx = 0;
-            l->key_left = kw >= 0 ? x + SMEM32(w + 0x54) - (int32_t)kw : x;
-            l->right = x + SMEM32(w + 0x54);
+            l->key_right = l->right = x + slot;   /* right: grows to the captions' drawn end below */
+            l->key_left = kw >= 0 ? l->right - (int32_t)kw : x;
+            l->is_long = kw > KEY_ROOM;
+            l->short_left = l->is_long ? l->right - KEY_ROOM : l->key_left;   /* where a default-width name would start */
+            l->grow = kw >= 0 && (int32_t)kw + KEY_SPARE > slot ? (int32_t)kw + KEY_SPARE - slot : 0;
             for (uint32_t c = MEM32(w + 0x1C); valid_widget(c); c = MEM32(c + 0x18)) {
                 float cw = legend_width(c);
                 int32_t end = fit_home(c) + (cw >= 0 ? (int32_t)cw : SMEM32(c + 0x54));
@@ -947,20 +966,25 @@ static void fit_collect(uint32_t w, int depth, FitLegend *out, int *n, int *budg
         if (depth < 12) fit_collect(MEM32(w + 0x1C), depth + 1, out, n, budget);
     }
 }
-static void fit_form(uint32_t form) {
+static void fit_form(uint32_t form, int english) {
     if (!valid_widget(form)) return;
     FitLegend l[8]; int n = 0, budget = 1500;
     fit_collect(MEM32(form + 0x38), 0, l, &n, &budget);
     for (int i = 1; i < n; i++)   /* left to right, then by row */
-        for (int j = i; j > 0 && (l[j].key_left < l[j - 1].key_left); j--) { FitLegend t = l[j]; l[j] = l[j - 1]; l[j - 1] = t; }
+        for (int j = i; j > 0 && (l[j].short_left < l[j - 1].short_left); j--) { FitLegend t = l[j]; l[j] = l[j - 1]; l[j - 1] = t; }
     for (int i = 0; i < n; i++) {
         if (l[i].dx) continue;   /* already placed as part of an earlier row */
         int row[8], m = 0;
         for (int j = i; j < n; j++) if (l[j].y - l[i].y < 10 && l[i].y - l[j].y < 10) row[m++] = j;
         int first = -1;
+        /* A long key on the row's first legend would run over the frame on the left: the legend moves right
+         * until its key starts where a default (icon-width) name would. */
+        if (l[row[0]].is_long) { l[row[0]].dx = l[row[0]].key_right - KEY_FIRST - l[row[0]].key_left; first = 0; }
         for (int k = 1; k < m; k++) {
             FitLegend *a = &l[row[k - 1]], *b = &l[row[k]];
             int32_t need = a->right + a->dx + FIT_GAP - b->key_left;
+            /* English: only what a long key or a moved legend adds; the authored (1.2.1) spacing stays as it is. */
+            if (english) { int32_t authored = a->right + FIT_GAP - b->short_left; need -= authored > 0 ? authored : 0; }
             b->dx = need > 0 ? need : 0;
             if (b->dx && first < 0) first = k - 1;
         }
@@ -995,17 +1019,17 @@ static void fit_form(uint32_t form) {
     }
     for (int i = 0; i < n; i++) {
         int32_t dx = l[i].dx == 0x7FFFFFFF ? 0 : l[i].dx;
-        fit_move(l[i].w, dx);
+        fit_place(l[i].w, dx, l[i].grow);
         for (uint32_t c = MEM32(l[i].w + 0x1C); valid_widget(c); c = MEM32(c + 0x18)) fit_move(c, dx);
     }
 }
 /* owner: the menu object (its active forms), or 0 for the top modal dialog; form: one form's tree. */
-void ma2_gui_footer_fit(uint32_t owner, uint32_t form) {
-    if (form) { fit_form(form); return; }
+void ma2_gui_footer_fit(uint32_t owner, uint32_t form, int english) {
+    if (form) { fit_form(form, english); return; }
     if (!owner) {
         uint32_t begin = MEM32(0x5240D0), end = MEM32(0x5240D4);
         if (end <= begin || end - begin > 4096) return;
-        fit_form(MEM32(MEM32(end - 4) + 4));
+        fit_form(MEM32(MEM32(end - 4) + 4), english);
         return;
     }
     if (!valid_widget(owner)) return;
@@ -1013,7 +1037,7 @@ void ma2_gui_footer_fit(uint32_t owner, uint32_t form) {
     if (end < begin || end - begin > 1024) return;
     for (uint32_t e = begin; e < end; e += 4) {
         uint32_t f = MEM32(e);
-        if (valid_widget(f) && (MEM32(f + 0x4C) & 3) == 3) fit_form(f);
+        if (valid_widget(f) && (MEM32(f + 0x4C) & 3) == 3) fit_form(f, english);
     }
 }
 static uint32_t legend_find(uint32_t w, int depth, uint32_t text, int *budget) {

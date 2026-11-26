@@ -1637,12 +1637,14 @@ extern "C" void ma2_pc_menu_pulse(uint32_t object,uint32_t vtable)
     if(!opened&&object>=0x10000&&object<0x03FFF000&&!pc_display_movie_active()&&!getenv("RECOMP_NO_BARREL_ARROWS"))ma2_barrel_arrows_pulse(object,pc_display_aspect(4.f/3.f)>4.f/3.f+.01f);
     // Unavailable features (Xbox Live, System Link, guests) are shown disabled (ma2_bots_ui.c menu policy).
     if(object>=0x10000&&object<0x03FFF000)ma2_menu_policy_pulse(object,vtable);
-    // 1.2.2: in the other languages a long key name or caption must not run into the next footer legend
-    // (ma2_bots_ui.c ma2_gui_footer_fit). English keeps 1.2.1's places.
-    if(ma2_lang()!=MA2_PC_LANG_EN&&!opened&&!pc_display_movie_active()){
-        if(object>=0x10000&&object<0x03FFF000)ma2_gui_footer_fit(object,0);
-        if(modal_available())ma2_gui_footer_fit(0,0);
-        uint32_t kb_owner=0;if(ma2_gui_keyboard_dialog(&kb_owner))ma2_gui_footer_fit(0,guest(kb_owner+0x23C));
+    // 1.2.2: a long key name or caption must not run into the next footer legend or over the frame, and a long
+    // key name (a wheel binding) stays on one line (ma2_bots_ui.c ma2_gui_footer_fit). In English only a long
+    // key name moves anything, so the default footers keep 1.2.1's places.
+    if(!opened&&!pc_display_movie_active()){
+        const int english=ma2_lang()==MA2_PC_LANG_EN;
+        if(object>=0x10000&&object<0x03FFF000)ma2_gui_footer_fit(object,0,english);
+        if(modal_available())ma2_gui_footer_fit(0,0,english);
+        uint32_t kb_owner=0;if(ma2_gui_keyboard_dialog(&kb_owner))ma2_gui_footer_fit(0,guest(kb_owner+0x23C),english);
     }
     if(vtable==0x4827B0&&!opened)report_pause_item(object);
     reply_pulse(vtable);                     // 1.2.0: a reply waiting shows on the main menu; the pad while its box is open

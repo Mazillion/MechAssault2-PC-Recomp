@@ -23,7 +23,7 @@ int ma2_barrel_row_hit(uint32_t object,int ws_mode,float nx,float ny);
 int ma2_vbarrel_pointer(uint32_t object,int ws_mode,float nx,float ny,int *step,float box[4],float centre[2]);
 uint32_t ma2_gui_footer_at(uint32_t owner,float x,float y,float aspect,float rect[4]);
 uint32_t ma2_gui_footer_in_form(uint32_t form,float x,float y,float aspect,float rect[4]);
-void ma2_gui_footer_fit(uint32_t owner,uint32_t form);   /* 1.2.2: footer legends keep clear of each other (not English) */
+void ma2_gui_footer_fit(uint32_t owner,uint32_t form,int english);   /* 1.2.2: footer legends keep clear of each other; a long key name fits its slot */
 void ma2_gui_legend_caption(uint32_t form,unsigned key,uint32_t wide);
 void ma2_gui_dump(uint32_t owner,const char *why);
 void ma2_menu_policy_pulse(uint32_t object,uint32_t vtable);
