@@ -1,6 +1,7 @@
 /*
  * Unit tests for portable native DSP56300 arithmetic, parameter loader,
- * generic GP/EP building blocks, and hash-gated runtime fallback.
+ * generic GP/EP building blocks, SuperExec doorbell commits, live XRAM
+ * parameter updates, and immutable-range EP PRAM hash matching.
  */
 
 #include <stdio.h>
@@ -24,6 +25,42 @@ static int g_failures = 0;
         g_failures++; \
     } \
 } while (0)
+
+typedef struct TestScratch {
+    uint8_t buf[0x4000];
+} TestScratch;
+
+static void test_scratch_rw(void *opaque, uint8_t *ptr, uint32_t addr, size_t len, bool write)
+{
+    TestScratch *ts = (TestScratch *)opaque;
+    if (!ts || (uint64_t)addr + len > sizeof(ts->buf)) {
+        if (!write) {
+            memset(ptr, 0, len);
+        }
+        return;
+    }
+    if (write) {
+        memcpy(ts->buf + addr, ptr, len);
+    } else {
+        memcpy(ptr, ts->buf + addr, len);
+    }
+}
+
+static void store_u32_le(uint8_t *dst, uint32_t val)
+{
+    for (unsigned b = 0u; b < 4u; b++) {
+        dst[b] = (uint8_t)((val >> (b * 8u)) & 0xFFu);
+    }
+}
+
+static uint32_t load_u32_le(const uint8_t *src)
+{
+    uint32_t val = 0u;
+    for (unsigned b = 0u; b < 4u; b++) {
+        val |= ((uint32_t)src[b]) << (b * 8u);
+    }
+    return val;
+}
 
 static void test_arith(void)
 {
@@ -67,7 +104,7 @@ static void test_arith(void)
     CHECK(r == 10u, "modulo 11 wrap backward");
 }
 
-static void test_blocks_and_ep(void)
+static void test_blocks_live_xram_and_ep(void)
 {
     uint32_t xram[1024];
     uint32_t yram[512];
@@ -83,31 +120,115 @@ static void test_blocks_and_ep(void)
         dsp_mem_write_x(&mem, 0x1400u + i, 0x200000u);
     }
 
-    /* Test splitter: 1-to-2 with gain 0.5 (0x400000), overwrite mode */
-    DspSplitterParams sp;
-    memset(&sp, 0, sizeof(sp));
-    sp.in_addr = 0x1400u;
-    sp.num_outs = 2u;
-    sp.overwrite = 1u;
-    sp.out_addrs[0] = 0x0100u;
-    sp.out_addrs[1] = 0x0120u;
-    sp.gains[0] = 0x400000u;
-    sp.gains[1] = 0x400000u;
-    dsp_block_splitter(&mem, &sp, DSP_NATIVE_FRAME_SAMPLES);
-    CHECK(dsp_mem_read_x(&mem, 0x0100u) == 0x100000u, "splitter out0 == 0.125");
-    CHECK(dsp_mem_read_x(&mem, 0x0120u) == 0x100000u, "splitter out1 == 0.125");
+    /* Test splitter reading live gains from XRAM */
+    DspGpStage sp_st;
+    memset(&sp_st, 0, sizeof(sp_st));
+    sp_st.kind = DSP_STAGE_SPLITTER;
+    sp_st.xram_base = 0x0080u;
+    sp_st.u.splitter.flags_off     = 4u;
+    sp_st.u.splitter.in_addr_off   = 5u;
+    sp_st.u.splitter.out_addrs_off = 6u;
+    sp_st.u.splitter.num_outs_off  = 14u;
+    sp_st.u.splitter.gains_off     = 15u;
+    sp_st.u.splitter.mix_bit       = 1u;
 
-    /* Test mix2to1: 0.5*out0 + 0.5*out1 -> 0x0140 */
-    DspMix2To1Params mx;
-    memset(&mx, 0, sizeof(mx));
-    mx.in_a_addr = 0x0100u;
-    mx.in_b_addr = 0x0120u;
-    mx.out_addr = 0x0140u;
-    mx.gain_a = 0x400000u;
-    mx.gain_b = 0x400000u;
-    mx.accumulate = 0u;
-    dsp_block_mix2to1(&mem, &mx, DSP_NATIVE_FRAME_SAMPLES);
-    CHECK(dsp_mem_read_x(&mem, 0x0140u) == 0x100000u, "mix2to1 == 0.125");
+    xram[0x0080u + 4u]  = 0u;       /* overwrite mode */
+    xram[0x0080u + 5u]  = 0x1400u;  /* in_addr */
+    xram[0x0080u + 6u]  = 0x0200u;  /* out0 */
+    xram[0x0080u + 7u]  = 0x0220u;  /* out1 */
+    xram[0x0080u + 14u] = 2u;       /* num_outs */
+    xram[0x0080u + 15u] = 0x400000u; /* gain0 = 0.5 */
+    xram[0x0080u + 16u] = 0x400000u; /* gain1 = 0.5 */
+
+    dsp_block_splitter(&mem, &sp_st, DSP_NATIVE_FRAME_SAMPLES);
+    CHECK(dsp_mem_read_x(&mem, 0x0200u) == 0x100000u, "splitter out0 == 0.125");
+    CHECK(dsp_mem_read_x(&mem, 0x0220u) == 0x100000u, "splitter out1 == 0.125");
+
+    /* Live gain update in XRAM takes effect immediately */
+    xram[0x0080u + 15u] = 0x200000u; /* gain0 = 0.25 */
+    dsp_block_splitter(&mem, &sp_st, DSP_NATIVE_FRAME_SAMPLES);
+    CHECK(dsp_mem_read_x(&mem, 0x0200u) == 0x080000u, "splitter live gain update == 0.0625");
+
+    /* Test mix2to1 reading live gains from XRAM */
+    DspGpStage mx_st;
+    memset(&mx_st, 0, sizeof(mx_st));
+    mx_st.kind = DSP_STAGE_MIX2TO1;
+    mx_st.xram_base = 0x0100u;
+    mx_st.u.mix2to1.flags_off  = 4u;
+    mx_st.u.mix2to1.in_a_off   = 5u;
+    mx_st.u.mix2to1.in_b_off   = 6u;
+    mx_st.u.mix2to1.out_off    = 7u;
+    mx_st.u.mix2to1.gain_a_off = 8u;
+    mx_st.u.mix2to1.gain_b_off = 9u;
+    mx_st.u.mix2to1.mix_bit    = 1u;
+
+    xram[0x0100u + 4u] = 0u;
+    xram[0x0100u + 5u] = 0x0200u; /* 0.0625 */
+    xram[0x0100u + 6u] = 0x0220u; /* 0.1250 */
+    xram[0x0100u + 7u] = 0x0240u;
+    xram[0x0100u + 8u] = 0x400000u; /* 0.5 */
+    xram[0x0100u + 9u] = 0x400000u; /* 0.5 */
+    dsp_block_mix2to1(&mem, &mx_st, DSP_NATIVE_FRAME_SAMPLES);
+    CHECK(dsp_mem_read_x(&mem, 0x0240u) == 0x0C0000u, "mix2to1 live == 0.09375");
+
+    /* Test dual biquad reading live coefficients & mid_gain from XRAM */
+    DspGpStage bq_st;
+    DspDualBiquadState bq_state;
+    memset(&bq_st, 0, sizeof(bq_st));
+    memset(&bq_state, 0, sizeof(bq_state));
+    bq_st.kind = DSP_STAGE_DUAL_BIQUAD;
+    bq_st.xram_base = 0x0140u;
+    bq_st.u.dual_biquad.flags_off     = 4u;
+    bq_st.u.dual_biquad.in_addr_off   = 5u;
+    bq_st.u.dual_biquad.out_addr_off  = 6u;
+    bq_st.u.dual_biquad.mid_gain_off  = 7u;
+    bq_st.u.dual_biquad.bq1_off       = 8u;
+    bq_st.u.dual_biquad.bq2_off       = 13u;
+    bq_st.u.dual_biquad.mid_gain_init = 0x400000u;
+    bq_st.u.dual_biquad.pre_shift     = 0u;
+    bq_st.u.dual_biquad.stage1_scale  = DSP56_SCALE_NONE;
+    bq_st.u.dual_biquad.stage2_scale  = DSP56_SCALE_NONE;
+    bq_st.u.dual_biquad.out_scale     = DSP56_SCALE_NONE;
+    bq_st.u.dual_biquad.mix_bit       = 1u;
+
+    xram[0x0140u + 4u] = 0u;
+    xram[0x0140u + 5u] = 0x1400u; /* 0.25 */
+    xram[0x0140u + 6u] = 0x0260u;
+    xram[0x0140u + 8u] = 0x400000u; /* bq1.b0 = 0.5 */
+    xram[0x0140u + 13u] = 0x400000u; /* bq2.b0 = 0.5 */
+    dsp_block_dual_biquad(&mem, &bq_st, &bq_state, DSP_NATIVE_FRAME_SAMPLES);
+    /* 0.25 * 0.5 (bq1) * 0.5 (mid_gain_init) * 0.5 (bq2) = 0.03125 (0x040000) */
+    CHECK(dsp_mem_read_x(&mem, 0x0260u) == 0x040000u, "dual_biquad init mid_gain & bq coeffs");
+
+    /* Mutate bq1.b0 and mid_gain in live XRAM (simulating CommitEffectData) */
+    xram[0x0140u + 7u] = 0x200000u; /* mid_gain = 0.25 */
+    xram[0x0140u + 8u] = 0x200000u; /* bq1.b0 = 0.25 */
+    dsp_block_dual_biquad(&mem, &bq_st, &bq_state, DSP_NATIVE_FRAME_SAMPLES);
+    /* 0.25 * 0.25 * 0.25 * 0.5 = 0.0078125 (0x010000) */
+    CHECK(dsp_mem_read_x(&mem, 0x0260u) == 0x010000u, "dual_biquad live XRAM coeff update");
+
+    /* Test decimator respects live XRAM gain == 0 (mute) without fallback */
+    DspGpStage dc_st;
+    DspDecimState dc_state;
+    memset(&dc_st, 0, sizeof(dc_st));
+    memset(&dc_state, 0, sizeof(dc_state));
+    dc_st.kind = DSP_STAGE_DECIMATOR;
+    dc_st.xram_base = 0x0180u;
+    dc_st.u.decimator.flags_off      = 4u;
+    dc_st.u.decimator.in_addr_off    = 5u;
+    dc_st.u.decimator.out_addr_off   = 6u;
+    dc_st.u.decimator.ratio_off      = 7u;
+    dc_st.u.decimator.gain_xram_off  = 8u;
+    dc_st.u.decimator.phase_off      = 16u;
+    dc_st.u.decimator.post_mul_count = 0u;
+    dc_st.u.decimator.ring_bytes     = 0u;
+    xram[0x0180u + 5u] = 0x1400u;
+    xram[0x0180u + 6u] = 0x0280u;
+    xram[0x0180u + 7u] = 1u;
+    xram[0x0180u + 8u] = 0u; /* committed mute */
+    xram[0x0280u] = 0x123456u;
+    dsp_block_decimator(&mem, &dc_st, &dc_state, DSP_NATIVE_FRAME_SAMPLES);
+    CHECK(dsp_mem_read_x(&mem, 0x0280u) == 0u, "decimator honours live zero gain");
 
     /* Test EP stereo downmix + Peak/RMS */
     DspEpParams ep;
@@ -128,7 +249,6 @@ static void test_blocks_and_ep(void)
     const uint32_t *ptrs[5] = { ch[0], ch[1], ch[2], ch[3], ch[4] };
     uint32_t out_l[DSP_EP_BLOCK_SAMPLES], out_r[DSP_EP_BLOCK_SAMPLES];
     dsp_block_ep_stereo(&ep, ptrs, out_l, out_r, false, 0u);
-    /* L_out ~= 0.25 + 0.125 = 0.375 (0x300000); R_out ~= 0.125 + 0.125 = 0.25 (0x200000) */
     CHECK(out_l[0] == 0x300000u, "EP stereo L == 0.375");
     CHECK(out_r[0] == 0x200000u, "EP stereo R == 0.250");
 
@@ -140,7 +260,61 @@ static void test_blocks_and_ep(void)
     CHECK(meter.rms_r == DSP56_MAX24, "EP meter rms_r matches interpreter IFcc behavior");
 }
 
-static void test_hash_fallback(void)
+static void test_superexec_doorbell_commit(void)
+{
+    DspParamSet ps;
+    memset(&ps, 0, sizeof(ps));
+    ps.gp_commit.hdr_scratch_off  = 0x0800u;
+    ps.gp_commit.hdr_xram_base    = 0x0000u;
+    ps.gp_commit.hdr_words        = 6u;
+    ps.gp_commit.cmd_slot         = 4u;
+    ps.gp_commit.pram_load_bit    = 0u;
+    ps.gp_commit.commit_bit       = 1u;
+    ps.gp_commit.dst_xram_base    = 0x0080u;
+    ps.gp_commit.dst_off_slot     = 0u;
+    ps.gp_commit.src_scratch_slot = 2u;
+    ps.gp_commit.word_count_slot  = 3u;
+    ps.gp_commit.dma_desc_xram    = 0x000Cu;
+    ps.gp_commit.dma_desc_ctrl    = 0x59E0u;
+
+    uint32_t xram[1024];
+    uint32_t yram[64];
+    uint32_t mixbuf[64];
+    TestScratch ts;
+    memset(xram, 0, sizeof(xram));
+    memset(yram, 0, sizeof(yram));
+    memset(mixbuf, 0, sizeof(mixbuf));
+    memset(&ts, 0, sizeof(ts));
+
+    DspMemView mem = { xram, 1024u, yram, 64u, mixbuf, 64u, test_scratch_rw, &ts };
+
+    /* Stage 4 words at scratch 0x1000, commit to XRAM 0x0080 + 0x015A = 0x01DA */
+    store_u32_le(ts.buf + 0x1000u + 0u,  0x00112233u);
+    store_u32_le(ts.buf + 0x1000u + 4u,  0xFF445566u); /* upper byte masked to 24-bit */
+    store_u32_le(ts.buf + 0x1000u + 8u,  0x00778899u);
+    store_u32_le(ts.buf + 0x1000u + 12u, 0x00AABBCCu);
+
+    store_u32_le(ts.buf + 0x0800u, 0x015Au); /* dst offset relative to 0x0080 */
+    store_u32_le(ts.buf + 0x0808u, 0x1000u); /* src scratch byte offset */
+    store_u32_le(ts.buf + 0x080Cu, 4u);      /* word count */
+    store_u32_le(ts.buf + 0x0810u, 2u);      /* cmd = bit 1 (commit) */
+
+    CHECK(dsp_native_service_gp_doorbell(&ps, &mem), "doorbell commit handled natively");
+    CHECK(xram[0x01DAu] == 0x112233u, "committed word 0");
+    CHECK(xram[0x01DBu] == 0x445566u, "committed word 1 (24-bit masked)");
+    CHECK(xram[0x01DCu] == 0x778899u, "committed word 2");
+    CHECK(xram[0x01DDu] == 0xAABBCCu, "committed word 3");
+    CHECK(load_u32_le(ts.buf + 0x0810u) == 0u, "scratch doorbell cleared");
+    CHECK(xram[0x0004u] == 0u, "xram doorbell cleared");
+    CHECK(xram[0x000Eu] == 4u && xram[0x000Fu] == 0x01DAu && xram[0x0010u] == 0x1000u,
+          "SuperExec commit DMA descriptor updated");
+
+    /* PRAM reload command (bit 0) must return false for interpreter fallback */
+    store_u32_le(ts.buf + 0x0810u, 3u);
+    CHECK(!dsp_native_service_gp_doorbell(&ps, &mem), "PRAM reload falls back to interpreter");
+}
+
+static void test_hash_fallback_and_ep_ranges(void)
 {
     DspNativeCtx ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -149,20 +323,43 @@ static void test_hash_fallback(void)
     ctx.params.magic = DSP_PARAMS_MAGIC;
     ctx.params.version = DSP_PARAMS_VERSION;
     ctx.params.gp_pram_fnv1a = 0x123456789ABCDEF0ull;
-    ctx.params.ep_pram_fnv1a = 0xFEDCBA9876543210ull;
     ctx.params.ep.valid = 1u;
+    ctx.params.ep.hash_range_count = 2u;
+    ctx.params.ep.hash_ranges[0].start = 0u;
+    ctx.params.ep.hash_ranges[0].count = 7u;
+    ctx.params.ep.hash_ranges[1].start = 8u;
+    ctx.params.ep.hash_ranges[1].count = 16u;
 
     uint32_t fake_pram[64];
     memset(fake_pram, 0, sizeof(fake_pram));
+    for (uint32_t i = 0; i < 64u; i++) {
+        fake_pram[i] = 0x1000u + i;
+    }
+
     CHECK(!dsp_native_gp_matches(&ctx, fake_pram, 64u), "GP unknown hash rejected");
     CHECK(!dsp_native_ep_matches(&ctx, fake_pram, 64u), "EP unknown hash rejected");
 
-    /* When hash matches, selection succeeds */
+    /* Compute expected EP immutable-range hash */
+    uint64_t eh = 1469598103934665603ULL;
+    for (uint32_t i = 0; i < 7u; i++) eh = (eh ^ fake_pram[i]) * 1099511628211ULL;
+    for (uint32_t i = 8; i < 24u; i++) eh = (eh ^ fake_pram[i]) * 1099511628211ULL;
+    ctx.params.ep_pram_fnv1a = eh;
+
+    CHECK(dsp_native_ep_matches(&ctx, fake_pram, 64u), "EP immutable ranges match");
+
+    /* Mutating frame counter at word 7 or overlay at word 40 must still match */
+    fake_pram[7] = 0x00ABCDu;
+    fake_pram[40] = 0x777777u;
+    CHECK(dsp_native_ep_matches(&ctx, fake_pram, 64u), "EP matches across mutable PRAM changes");
+
+    /* Mutating an immutable code word must reject */
+    fake_pram[10] ^= 1u;
+    CHECK(!dsp_native_ep_matches(&ctx, fake_pram, 64u), "EP rejects immutable code change");
+
+    /* GP matching hash accepted, disabled context rejected */
     uint64_t h = dsp56_fnv1a_pram(fake_pram, 64u);
     ctx.params.gp_pram_fnv1a = h;
     CHECK(dsp_native_gp_matches(&ctx, fake_pram, 64u), "GP matching hash accepted");
-
-    /* Default disabled context never matches */
     ctx.enabled = false;
     CHECK(!dsp_native_gp_matches(&ctx, fake_pram, 64u), "Disabled context always falls back");
 }
@@ -170,8 +367,9 @@ static void test_hash_fallback(void)
 int main(void)
 {
     test_arith();
-    test_blocks_and_ep();
-    test_hash_fallback();
+    test_blocks_live_xram_and_ep();
+    test_superexec_doorbell_commit();
+    test_hash_fallback_and_ep_ranges();
     if (g_failures == 0) {
         printf("dsp_native_test: all checks passed\n");
         return 0;

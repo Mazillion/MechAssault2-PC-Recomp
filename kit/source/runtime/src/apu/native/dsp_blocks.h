@@ -95,8 +95,8 @@ static inline void dsp_mem_write_y(DspMemView *m, uint32_t addr, uint32_t val)
     }
 }
 
-void dsp_block_splitter(DspMemView *mem, const DspSplitterParams *p, uint32_t nsamples);
-void dsp_block_mix2to1(DspMemView *mem, const DspMix2To1Params *p, uint32_t nsamples);
+void dsp_block_splitter(DspMemView *mem, const DspGpStage *st, uint32_t nsamples);
+void dsp_block_mix2to1(DspMemView *mem, const DspGpStage *st, uint32_t nsamples);
 void dsp_block_dual_biquad(DspMemView *mem, const DspGpStage *st,
                            DspDualBiquadState *state, uint32_t nsamples);
 void dsp_block_comb_delay(DspMemView *mem, const DspGpStage *st,

@@ -1,10 +1,13 @@
 /*
  * Generic binary parameter set schema for native DSP building blocks.
  *
- * All program-specific coefficients, routing addresses, delay lengths,
- * gains, and initial state tables are extracted at install time from
- * the user's disc images and loaded at runtime from this format.
- * No program-specific constants live in this code.
+ * Every field below is strictly classified as either:
+ *   - structure: immutable program topology, opcode-decoded constants, or counts
+ *   - location:  memory address / XRAM offset / PRAM offset where live values live
+ *
+ * Mutable effect parameters (gains, filter coefficients, delay times, flags)
+ * are NEVER stored as values here; native stages read them from live X memory
+ * on each frame after SuperExec doorbell commits have been applied.
  */
 
 #ifndef APU_NATIVE_DSP_PARAMS_H
@@ -15,13 +18,12 @@
 #include <stdbool.h>
 
 #define DSP_PARAMS_MAGIC        0x5053444Eu /* "NDSP" little-endian */
-#define DSP_PARAMS_VERSION      3u
+#define DSP_PARAMS_VERSION      4u
 #define DSP_PARAMS_MAX_STAGES   24u
 #define DSP_PARAMS_MAX_OUTS     8u
 #define DSP_PARAMS_MAX_LINES    16u
-#define DSP_PARAMS_MAX_XRAM     4096u
 #define DSP_PARAMS_EP_CHANS     5u
-#define DSP_PARAMS_EP_CFG_WORDS 24u
+#define DSP_PARAMS_EP_MAX_RANGES 4u
 #define DSP_PARAMS_RING_CHANS   6u
 #define DSP_PARAMS_REV_WR_RUNS  4u
 #define DSP_PARAMS_REV_XF_BITS  5u
@@ -41,67 +43,99 @@ typedef enum DspStageKind {
     DSP_STAGE_DECIMATOR   = 7
 } DspStageKind;
 
+typedef struct DspPramRange {
+    uint32_t start; /* location: first PRAM word address */
+    uint32_t count; /* structure: number of PRAM words in range */
+} DspPramRange;
+
+typedef struct DspGpCommitParams {
+    uint32_t hdr_scratch_off;  /* location: byte offset of command block in GP scratch */
+    uint32_t hdr_xram_base;    /* location: XRAM base where command block is mirrored */
+    uint32_t hdr_words;        /* structure: number of 24-bit words in command block */
+    uint32_t cmd_slot;         /* location: word index of command flags in command block */
+    uint32_t pram_load_bit;    /* structure: command bit for PRAM download (fallback) */
+    uint32_t commit_bit;       /* structure: command bit for XRAM parameter commit */
+    uint32_t dst_xram_base;    /* location: base XRAM address added to commit dst offset */
+    uint32_t dst_off_slot;     /* location: word index of dst XRAM offset in command block */
+    uint32_t src_scratch_slot; /* location: word index of src scratch byte offset in block */
+    uint32_t word_count_slot;  /* location: word index of transfer word count in block */
+    uint32_t dma_desc_xram;    /* location: XRAM address of SuperExec commit DMA descriptor */
+    uint32_t dma_desc_ctrl;    /* structure: SuperExec commit DMA control word */
+} DspGpCommitParams;
+
 typedef struct DspSplitterParams {
-    uint32_t in_addr;
-    uint32_t num_outs;
-    uint32_t overwrite;
-    uint32_t out_addrs[DSP_PARAMS_MAX_OUTS];
-    uint32_t gains[DSP_PARAMS_MAX_OUTS];
+    uint32_t flags_off;     /* location: XRAM offset of stage flags word */
+    uint32_t in_addr_off;   /* location: XRAM offset of input buffer pointer */
+    uint32_t out_addrs_off; /* location: XRAM offset of output buffer pointer array */
+    uint32_t num_outs_off;  /* location: XRAM offset of active output count */
+    uint32_t gains_off;     /* location: XRAM offset of per-output gain array */
+    uint32_t mix_bit;       /* structure: flags bit selecting accumulate vs overwrite */
 } DspSplitterParams;
 
 typedef struct DspDualBiquadParams {
-    uint32_t in_addr;
-    uint32_t out_addr;
-    uint32_t pre_shift;
-    uint32_t mid_gain;
-    uint32_t bq1[5];
-    uint32_t bq2[5];
-    uint32_t stage1_scale;
-    uint32_t stage2_scale;
-    uint32_t out_scale;
-    uint32_t accumulate;
+    uint32_t flags_off;     /* location: XRAM offset of stage flags word */
+    uint32_t in_addr_off;   /* location: XRAM offset of input buffer pointer */
+    uint32_t out_addr_off;  /* location: XRAM offset of output buffer pointer */
+    uint32_t mid_gain_off;  /* location: XRAM offset of inter-stage gain word */
+    uint32_t bq1_off;       /* location: XRAM offset of first 5-word biquad coeff array */
+    uint32_t bq2_off;       /* location: XRAM offset of second 5-word biquad coeff array */
+    uint32_t mid_gain_init; /* structure: PRAM immediate written to mid_gain_off on init */
+    uint32_t pre_shift;     /* structure: arithmetic left shift between stage 1 and mid gain */
+    uint32_t stage1_scale;  /* structure: DSP56K SR scaling mode for stage 1 */
+    uint32_t stage2_scale;  /* structure: DSP56K SR scaling mode for stage 2 */
+    uint32_t out_scale;     /* structure: DSP56K SR scaling mode for final output */
+    uint32_t mix_bit;       /* structure: flags bit selecting accumulate vs overwrite */
 } DspDualBiquadParams;
 
 typedef struct DspCombDelayParams {
-    uint32_t in_addr;
-    uint32_t mod_addr;
-    uint32_t out_addr;
-    uint32_t delay_len;
-    uint32_t depth;
-    uint32_t wet_gain;
-    uint32_t dry_gain;
-    uint32_t fb_gain;
-    uint32_t accumulate;
+    uint32_t y_base_off;   /* location: XRAM offset of YRAM delay buffer base */
+    uint32_t y_size_off;   /* location: XRAM offset of YRAM delay buffer length */
+    uint32_t flags_off;    /* location: XRAM offset of stage flags word */
+    uint32_t in_src_off;   /* location: XRAM offset of init input buffer pointer */
+    uint32_t mod_src_off;  /* location: XRAM offset of init modulation buffer pointer */
+    uint32_t out_src_off;  /* location: XRAM offset of init output buffer pointer */
+    uint32_t wet_gain_off; /* location: XRAM offset of wet mix gain */
+    uint32_t depth_off;    /* location: XRAM offset of modulation depth */
+    uint32_t wr_off;       /* location: XRAM offset of YRAM write cursor */
+    uint32_t y_end_off;    /* location: XRAM offset of YRAM end address */
+    uint32_t in_ptr_off;   /* location: XRAM offset of active input buffer pointer */
+    uint32_t mod_ptr_off;  /* location: XRAM offset of active mod buffer pointer */
+    uint32_t out_ptr_off;  /* location: XRAM offset of active output buffer pointer */
+    uint32_t mix_bit;      /* structure: flags bit selecting accumulate vs overwrite */
 } DspCombDelayParams;
 
 typedef struct DspMix2To1Params {
-    uint32_t in_a_addr;
-    uint32_t in_b_addr;
-    uint32_t out_addr;
-    uint32_t gain_a;
-    uint32_t gain_b;
-    uint32_t accumulate;
+    uint32_t flags_off;  /* location: XRAM offset of stage flags word */
+    uint32_t in_a_off;   /* location: XRAM offset of input A buffer pointer */
+    uint32_t in_b_off;   /* location: XRAM offset of input B buffer pointer */
+    uint32_t out_off;    /* location: XRAM offset of output buffer pointer */
+    uint32_t gain_a_off; /* location: XRAM offset of input A gain */
+    uint32_t gain_b_off; /* location: XRAM offset of input B gain */
+    uint32_t mix_bit;    /* structure: flags bit selecting accumulate vs overwrite */
 } DspMix2To1Params;
 
 typedef struct DspXtalkParams {
-    uint32_t num_pairs;
-    uint32_t delay_len;
-    uint32_t iir_a1;
-    uint32_t iir_b0;
-    uint32_t in_addrs[4];
-    uint32_t out_addrs[4];
-    uint32_t flags_xram_off;
-    uint32_t enable_bit;
+    uint32_t num_pairs;      /* structure: number of stereo crosstalk pairs */
+    uint32_t delay_len;      /* structure: per-channel delay length from PRAM immediate */
+    uint32_t iir_a1_init;    /* structure: PRAM immediate written to iir_a1_off on init */
+    uint32_t iir_b0_init;    /* structure: PRAM immediate written to iir_b0_off on init */
+    uint32_t iir_a1_off;     /* location: XRAM offset of live IIR feedback coeff */
+    uint32_t iir_b0_off;     /* location: XRAM offset of live IIR feedforward coeff */
+    uint32_t in_addrs_off;   /* location: XRAM offset of input buffer pointer array */
+    uint32_t out_addrs_off;  /* location: XRAM offset of output buffer pointer array */
+    uint32_t flags_xram_off; /* location: XRAM offset of stage flags word */
+    uint32_t enable_bit;     /* structure: flags bit enabling crosstalk filtering */
 } DspXtalkParams;
 
 typedef struct DspDecimatorParams {
-    uint32_t in_addr;
-    uint32_t out_addr;
-    uint32_t ratio;
-    uint32_t gain_init;
-    uint32_t gain_xram_off;
-    uint32_t post_mul_count;
-    uint32_t ring_bytes;
+    uint32_t flags_off;      /* location: XRAM offset of stage flags word */
+    uint32_t in_addr_off;    /* location: XRAM offset of input buffer pointer */
+    uint32_t out_addr_off;   /* location: XRAM offset of output buffer pointer */
+    uint32_t ratio_off;      /* location: XRAM offset of decimation ratio */
+    uint32_t gain_xram_off;  /* location: XRAM offset of live output gain */
+    uint32_t phase_off;      /* location: XRAM offset of persistent phase counter */
+    uint32_t post_mul_count; /* structure: number of post-multiply adds from PRAM loop */
+    uint32_t ring_bytes;     /* structure: scratch output ring length in bytes */
 } DspDecimatorParams;
 
 typedef enum DspReverbOpKind {
@@ -117,158 +151,151 @@ typedef enum DspReverbOpKind {
 } DspReverbOpKind;
 
 typedef struct DspReverbOp {
-    uint32_t kind;
-    uint32_t src_a;
-    uint32_t src_b;
-    uint32_t dst;
-    uint32_t param_off;
+    uint32_t kind;      /* structure: op kind decoded from PRAM helper call */
+    uint32_t src_a;     /* structure: source work-buffer index A */
+    uint32_t src_b;     /* structure: source work-buffer index B */
+    uint32_t dst;       /* structure: destination work-buffer index */
+    uint32_t param_off; /* location: XRAM offset of live gain/LPF/matrix parameter */
 } DspReverbOp;
 
 typedef struct DspReverbMixPair {
-    uint32_t gain_off;
-    uint32_t er_buf;
-    uint32_t fdn_buf;
-    uint32_t refl_buf;
-    uint32_t dst_buf_4ch;
-    uint32_t dst_buf_2ch;
+    uint32_t gain_off;    /* location: XRAM offset of live ER gain pair */
+    uint32_t er_buf;      /* structure: early-reflection work-buffer index */
+    uint32_t fdn_buf;     /* structure: FDN work-buffer index */
+    uint32_t refl_buf;    /* structure: late-reflection work-buffer index */
+    uint32_t dst_buf_4ch; /* structure: 4-channel output work-buffer index */
+    uint32_t dst_buf_2ch; /* structure: 2-channel output work-buffer index */
 } DspReverbMixPair;
 
 typedef struct DspReverbOutRoute {
-    uint32_t src_buf;
-    uint32_t up_buf;
-    uint32_t out_ptr_off;
+    uint32_t src_buf;     /* structure: 16-sample source work-buffer index */
+    uint32_t up_buf;      /* structure: 32-sample upsample scratch work-buffer index */
+    uint32_t out_ptr_off; /* location: XRAM offset of live output mixbin pointer */
 } DspReverbOutRoute;
 
 typedef struct DspReverbWrBufRun {
-    uint32_t xram_off;
-    uint32_t count;
-    uint32_t step;
+    uint32_t xram_off; /* location: XRAM offset of starting buffer pointer */
+    uint32_t count;    /* structure: number of consecutive write descriptors */
+    uint32_t step;     /* structure: buffer address increment per descriptor */
 } DspReverbWrBufRun;
 
 typedef struct DspFdnReverbParams {
-    uint32_t in_addr;
-    uint32_t out_addrs[4];
-    uint32_t num_lines;
-    uint32_t line_offsets[DSP_PARAMS_MAX_LINES];
-    uint32_t line_lengths[DSP_PARAMS_MAX_LINES];
-    uint32_t xram_pool_off;
-    uint32_t xram_word_count;
-    uint32_t ramp_frames;
-    uint32_t ramp_factor;
-    uint32_t out_shift;
-    uint32_t input_scale;
-    uint32_t elliptic_bypass;
-    uint32_t elliptic_coeffs[10];
-    uint32_t flags_xram_off;
-    uint32_t ramp_trigger_bit;
-    uint32_t input_lpf_off;
-    uint32_t fdn_count;
+    /* PRAM-decoded fixed algorithm constants (structure) */
+    uint32_t ramp_frames;         /* structure: ramp duration in frames (PRAM immediate) */
+    uint32_t ramp_factor;         /* structure: exponential ramp factor (PRAM immediate) */
+    uint32_t out_shift;           /* structure: output ASL shift count (PRAM immediate) */
+    uint32_t input_scale;         /* structure: input scale factor (PRAM immediate) */
+    uint32_t elliptic_bypass;     /* structure: 1 if elliptic filter subroutine returns early */
+    uint32_t elliptic_coeffs[10]; /* structure: PRAM immediate coeffs written on init */
+    uint32_t flags_xram_off;      /* location: XRAM offset of stage flags word */
+    uint32_t ramp_trigger_bit;    /* structure: flags bit triggering parameter ramp/xfade */
+    uint32_t input_lpf_off;       /* location: XRAM offset of input 1-pole LPF state/coeffs */
+    uint32_t fdn_count;           /* structure: FDN channel dimension (PRAM loop count) */
 
-    /* XRAM layout offsets (relative to stage xram_base) & init geometry */
-    uint32_t scratch_base_off;
-    uint32_t in_ptr_off;
-    uint32_t out_ptr_off;
-    uint32_t out_ch_off;
-    uint32_t work_buf_off;
-    uint32_t work_buf_count;
-    uint32_t work_buf_stride;
-    uint32_t line_tbl_off;
-    uint32_t line_tbl_count;
-    uint32_t elliptic_xram_off;
+    /* XRAM layout offsets (location) & init geometry (structure) */
+    uint32_t scratch_base_off;  /* location: XRAM offset of scratch delay base address */
+    uint32_t in_ptr_off;        /* location: XRAM offset of live input buffer pointer */
+    uint32_t out_ptr_off;       /* location: XRAM offset of first output pointer */
+    uint32_t out_ch_off;        /* location: XRAM offset of live output channel count */
+    uint32_t work_buf_off;      /* location: XRAM offset of work-buffer pointer table */
+    uint32_t work_buf_count;    /* structure: number of work buffers */
+    uint32_t work_buf_stride;   /* structure: words per work buffer */
+    uint32_t line_tbl_off;      /* location: XRAM offset of scratch delay-line table */
+    uint32_t line_tbl_count;    /* structure: number of delay lines in table */
+    uint32_t elliptic_xram_off; /* location: XRAM offset where elliptic coeffs are stored */
 
-    /* DMA descriptor chain layout & init runs */
-    uint32_t desc_stride;
-    uint32_t desc_words;
-    uint32_t wr_desc_off;
-    uint32_t wr_desc_ctrl;
-    uint32_t wr_desc_count;
-    uint32_t rd_desc_off;
-    uint32_t rd_desc_ctrl;
-    uint32_t rd_desc_count;
-    uint32_t wr_dsp_ptr_off;
-    uint32_t rd_dsp_ptr_off;
-    uint32_t wr_buf_run_count;
-    DspReverbWrBufRun wr_buf_runs[DSP_PARAMS_REV_WR_RUNS];
-    uint32_t rd_bind_shared_count;
-    uint32_t rd_bind_pair_lines;
-    uint32_t rd_bind_pair_taps;
-    uint32_t rd_bind_tail_count;
+    /* DMA descriptor chain layout (location) & init runs (structure) */
+    uint32_t desc_stride;          /* structure: XRAM words per DMA descriptor */
+    uint32_t desc_words;           /* structure: sample words per DMA transfer */
+    uint32_t wr_desc_off;          /* location: XRAM offset of write descriptor chain */
+    uint32_t wr_desc_ctrl;         /* structure: write descriptor control word */
+    uint32_t wr_desc_count;        /* structure: number of write descriptors */
+    uint32_t rd_desc_off;          /* location: XRAM offset of read descriptor chain */
+    uint32_t rd_desc_ctrl;         /* structure: read descriptor control word */
+    uint32_t rd_desc_count;        /* structure: number of read descriptors */
+    uint32_t wr_dsp_ptr_off;       /* location: XRAM offset of first write DSP ptr field */
+    uint32_t rd_dsp_ptr_off;       /* location: XRAM offset of first read DSP ptr field */
+    uint32_t wr_buf_run_count;     /* structure: number of write buffer assignment runs */
+    DspReverbWrBufRun wr_buf_runs[DSP_PARAMS_REV_WR_RUNS]; /* location+structure */
+    uint32_t rd_bind_shared_count; /* structure: read descs sharing first delay line */
+    uint32_t rd_bind_pair_lines;   /* structure: delay lines with paired read taps */
+    uint32_t rd_bind_pair_taps;    /* structure: read taps per paired delay line */
+    uint32_t rd_bind_tail_count;   /* structure: 1-to-1 tail read descriptors */
 
-    /* Static & dynamic tap binding layout */
-    uint32_t st_er0_tbl_off;
-    uint32_t st_er0_wr_off;
-    uint32_t st_er0_rd_off;
-    uint32_t st_er0_count;
+    /* Static & dynamic tap binding layout (location + structure counts) */
+    uint32_t st_er0_tbl_off; /* location */
+    uint32_t st_er0_wr_off;  /* location */
+    uint32_t st_er0_rd_off;  /* location */
+    uint32_t st_er0_count;   /* structure */
 
-    uint32_t st_er1_tbl_off;
-    uint32_t st_er1_wr_off;
-    uint32_t st_er1_rd_off;
-    uint32_t st_er1_base_off;
-    uint32_t st_er1_count;
+    uint32_t st_er1_tbl_off;  /* location */
+    uint32_t st_er1_wr_off;   /* location */
+    uint32_t st_er1_rd_off;   /* location */
+    uint32_t st_er1_base_off; /* location */
+    uint32_t st_er1_count;    /* structure */
 
-    uint32_t st_diff_tbl_off;
-    uint32_t st_diff_wr_off;
-    uint32_t st_diff_rd_off;
-    uint32_t st_diff_count;
+    uint32_t st_diff_tbl_off; /* location */
+    uint32_t st_diff_wr_off;  /* location */
+    uint32_t st_diff_rd_off;  /* location */
+    uint32_t st_diff_count;   /* structure */
 
-    uint32_t st_stereo_wr_off;
-    uint32_t st_stereo_rd_off;
-    uint32_t st_stereo_delay_off;
-    uint32_t st_stereo_count;
+    uint32_t st_stereo_wr_off;    /* location */
+    uint32_t st_stereo_rd_off;    /* location */
+    uint32_t st_stereo_delay_off; /* location */
+    uint32_t st_stereo_count;     /* structure */
 
-    uint32_t dyn0_tbl_off;
-    uint32_t dyn0_wr_off;
-    uint32_t dyn0_rd_off;
-    uint32_t dyn0_lines;
-    uint32_t dyn0_taps_per_line;
+    uint32_t dyn0_tbl_off;       /* location */
+    uint32_t dyn0_wr_off;        /* location */
+    uint32_t dyn0_rd_off;        /* location */
+    uint32_t dyn0_lines;         /* structure */
+    uint32_t dyn0_taps_per_line; /* structure */
 
-    uint32_t dyn1_tbl_off;
-    uint32_t dyn1_wr_off;
-    uint32_t dyn1_rd_off;
-    uint32_t dyn1_count;
+    uint32_t dyn1_tbl_off; /* location */
+    uint32_t dyn1_wr_off;  /* location */
+    uint32_t dyn1_rd_off;  /* location */
+    uint32_t dyn1_count;   /* structure */
 
-    /* Ramp smoother & tap crossfader layout */
-    uint32_t ramp_tgt_off;
-    uint32_t ramp_cur_off;
-    uint32_t ramp_count;
-    uint32_t ramp_step_off;
+    /* Ramp smoother & tap crossfader layout (location + PRAM structure constants) */
+    uint32_t ramp_tgt_off;  /* location */
+    uint32_t ramp_cur_off;  /* location */
+    uint32_t ramp_count;    /* structure */
+    uint32_t ramp_step_off; /* location */
 
-    uint32_t xfade_mask_off;
-    uint32_t xfade_phase_off;
-    uint32_t xfade_step_off;
-    uint32_t xfade_gain_off;
-    uint32_t xfade_rd_off;
-    uint32_t xfade_wr_off;
-    uint32_t xfade_wr_inc_off;
-    uint32_t xfade_tbl_off;
-    uint32_t xfade_phase_mid;
-    uint32_t xfade_phase_end;
-    uint32_t xfade_fade_out_step;
-    uint32_t xfade_fade_in_step;
-    uint32_t xfade_init_gain;
-    uint32_t xfade_bits[DSP_PARAMS_REV_XF_BITS];
-    uint32_t xfade_er1_tmp_off;
-    uint32_t xfade_stereo_tmp_off;
+    uint32_t xfade_mask_off;                 /* location */
+    uint32_t xfade_phase_off;                /* location */
+    uint32_t xfade_step_off;                 /* location */
+    uint32_t xfade_gain_off;                 /* location */
+    uint32_t xfade_rd_off;                   /* location */
+    uint32_t xfade_wr_off;                   /* location */
+    uint32_t xfade_wr_inc_off;               /* location */
+    uint32_t xfade_tbl_off;                  /* location */
+    uint32_t xfade_phase_mid;                /* structure: PRAM immediate */
+    uint32_t xfade_phase_end;                /* structure: PRAM immediate */
+    uint32_t xfade_fade_out_step;            /* structure: PRAM immediate */
+    uint32_t xfade_fade_in_step;             /* structure: PRAM immediate */
+    uint32_t xfade_init_gain;                /* structure: PRAM immediate */
+    uint32_t xfade_bits[DSP_PARAMS_REV_XF_BITS]; /* structure: PRAM bit indices */
+    uint32_t xfade_er1_tmp_off;              /* location */
+    uint32_t xfade_stereo_tmp_off;           /* location */
 
-    /* Output mix gain offsets & decoded routing op list */
-    uint32_t mix_gain_y0_off;
-    uint32_t mix_gain_y1_off;
-    uint32_t op_count;
-    DspReverbOp ops[DSP_PARAMS_REV_MAX_OPS];
-    uint32_t mix_pair_count;
-    DspReverbMixPair mix_pairs[DSP_PARAMS_REV_MAX_MIX];
-    uint32_t out_route_count;
-    uint32_t out_2ch_start;
-    DspReverbOutRoute out_routes[DSP_PARAMS_REV_MAX_OUT];
+    /* Output mix gain offsets (location) & decoded routing op list (structure) */
+    uint32_t mix_gain_y0_off; /* location */
+    uint32_t mix_gain_y1_off; /* location */
+    uint32_t op_count;        /* structure */
+    DspReverbOp ops[DSP_PARAMS_REV_MAX_OPS]; /* structure + location */
+    uint32_t mix_pair_count;  /* structure */
+    DspReverbMixPair mix_pairs[DSP_PARAMS_REV_MAX_MIX]; /* structure + location */
+    uint32_t out_route_count; /* structure */
+    uint32_t out_2ch_start;   /* structure */
+    DspReverbOutRoute out_routes[DSP_PARAMS_REV_MAX_OUT]; /* structure + location */
 } DspFdnReverbParams;
 
 typedef struct DspGpStage {
-    uint32_t kind;
-    uint32_t xram_base;
-    uint32_t yram_base;
-    uint32_t scratch_base;
-    uint32_t scratch_size;
-    uint32_t flags_init;
+    uint32_t kind;         /* structure: DspStageKind */
+    uint32_t xram_base;    /* location: stage XRAM state base address */
+    uint32_t yram_base;    /* location: stage YRAM base address (fallback if XRAM uninit) */
+    uint32_t scratch_base; /* location: stage GP scratch byte offset */
+    uint32_t scratch_size; /* structure: stage GP scratch allocation in bytes */
     union {
         DspSplitterParams   splitter;
         DspDualBiquadParams dual_biquad;
@@ -281,44 +308,42 @@ typedef struct DspGpStage {
 } DspGpStage;
 
 typedef struct DspEpParams {
-    uint32_t valid;
-    uint32_t stereo_l_coeffs[DSP_PARAMS_EP_CHANS];
-    uint32_t stereo_r_coeffs[DSP_PARAMS_EP_CHANS];
-    uint32_t mono_coeffs[DSP_PARAMS_EP_CHANS];
-    uint32_t config_xram_base;
-    uint32_t config_pl_idx;
-    uint32_t config_ac3_idx;
-    uint32_t config_mode_idx;
-    uint32_t config_prescale_idx;
-    uint32_t config_prescale_gain_idx;
-    uint32_t peak_rms_pram_base;
-    uint32_t pingpong_pram_addr;
-    uint32_t ring_toc_pram_addr;
-    uint32_t out_xram_l;
-    uint32_t out_xram_r;
-    uint32_t default_config[DSP_PARAMS_EP_CFG_WORDS];
+    uint32_t valid;                                /* structure: 1 if EP block present */
+    uint32_t stereo_l_coeffs[DSP_PARAMS_EP_CHANS]; /* structure: overlay PRAM immediates */
+    uint32_t stereo_r_coeffs[DSP_PARAMS_EP_CHANS]; /* structure: overlay PRAM immediates */
+    uint32_t mono_coeffs[DSP_PARAMS_EP_CHANS];     /* structure: overlay PRAM immediates */
+    uint32_t config_xram_base;                     /* location: EP config XRAM base */
+    uint32_t config_pl_idx;                        /* location: Pro Logic enable word idx */
+    uint32_t config_ac3_idx;                       /* location: AC-3 enable word idx */
+    uint32_t config_mode_idx;                      /* location: output mode word idx */
+    uint32_t config_prescale_idx;                  /* location: prescale enable word idx */
+    uint32_t config_prescale_gain_idx;             /* location: prescale gain word idx */
+    uint32_t peak_rms_pram_base;                   /* location: PRAM meter output base */
+    uint32_t pingpong_pram_addr;                   /* location: PRAM ring pingpong word */
+    uint32_t ring_toc_pram_addr;                   /* location: PRAM ring TOC base word */
+    uint32_t out_xram_l;                           /* location: EP XRAM left output buf */
+    uint32_t out_xram_r;                           /* location: EP XRAM right output buf */
+    uint32_t frame_counter_pram_addr;              /* location: PRAM EP frame counter */
+    uint32_t hash_range_count;                     /* structure: immutable PRAM range count */
+    DspPramRange hash_ranges[DSP_PARAMS_EP_MAX_RANGES]; /* location+structure: EP hash ranges */
 } DspEpParams;
 
 typedef struct DspParamSet {
-    uint32_t magic;
-    uint32_t version;
-    uint64_t gp_pram_fnv1a;
-    uint64_t ep_pram_fnv1a;
-    uint8_t  gp_sha256[32];
-    uint8_t  ep_sha256[32];
+    uint32_t magic;            /* structure: DSP_PARAMS_MAGIC */
+    uint32_t version;          /* structure: DSP_PARAMS_VERSION */
+    uint64_t gp_pram_fnv1a;    /* structure: expected GP PRAM 64-bit FNV-1a hash */
+    uint64_t ep_pram_fnv1a;    /* structure: expected EP immutable-code FNV-1a hash */
+    uint8_t  gp_sha256[32];    /* structure: source GP FX image SHA-256 */
+    uint8_t  ep_sha256[32];    /* structure: source EP image SHA-256 */
 
-    uint32_t gp_num_stages;
-    uint32_t gp_ring_base_addr;
-    uint32_t gp_ring_stride_bytes;
-    uint32_t gp_ring_mixbins[DSP_PARAMS_RING_CHANS];
-    uint32_t gp_doorbell_xram;
-    uint32_t gp_doorbell_scratch_off;
+    uint32_t gp_num_stages;                        /* structure: active stage count */
+    uint32_t gp_ring_base_addr;                    /* location: GP->EP scratch ring base */
+    uint32_t gp_ring_stride_bytes;                 /* structure: bytes per ring channel */
+    uint32_t gp_ring_mixbins[DSP_PARAMS_RING_CHANS]; /* location: mixbin index per ring ch */
+    DspGpCommitParams gp_commit;                   /* location+structure: SuperExec commit */
 
     DspGpStage stages[DSP_PARAMS_MAX_STAGES];
     DspEpParams ep;
-
-    uint32_t xram_pool_count;
-    uint32_t xram_pool[DSP_PARAMS_MAX_XRAM];
 } DspParamSet;
 
 bool dsp_params_load_buffer(DspParamSet *out, const uint8_t *buf, size_t len);

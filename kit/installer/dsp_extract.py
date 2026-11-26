@@ -27,7 +27,7 @@ except ImportError:
     from inspect_mgf import Mgf
 
 NDSP_MAGIC = 0x5053444E
-NDSP_VERSION = 3
+NDSP_VERSION = 4
 
 # Reverb graph opcodes matching DspReverbOpKind in dsp_params.h.
 REV_OP_ADD = 1
@@ -216,6 +216,75 @@ def fnv1a_pram(words: list[int]) -> int:
         w = (words[i] if i < len(words) else 0) & 0x00FFFFFF
         h = ((h ^ w) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
     return h
+
+
+def fnv1a_pram_ranges(words: list[int], ranges: list[tuple[int, int]]) -> int:
+    """64-bit FNV-1a hash of specific PRAM word ranges (matches runtime)."""
+    h = 1469598103934665603
+    for start, count in ranges:
+        for i in range(count):
+            idx = start + i
+            w = (words[idx] if idx < len(words) else 0) & 0x00FFFFFF
+            h = ((h ^ w) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def _dsp56_short_addr(word: int) -> int:
+    """Decode 6-bit absolute short XRAM address from MOVE X:$aa,D."""
+    return (word >> 8) & 0x3F
+
+
+def _dsp56_lea_off(word: int) -> int:
+    """Decode 4-bit offset from LEA (Rn+imm),Rd (0x0405xx)."""
+    return (word >> 4) & 0xF
+
+
+def _decode_superexec_commit(se: list[int]) -> tuple[int, ...]:
+    """Decode GP SuperExec doorbell commit copy rules from SuperExec PRAM.
+
+    Returns 12-tuple matching DspGpCommitParams in dsp_params.h:
+      (hdr_scratch_off, hdr_xram_base, hdr_words, cmd_slot,
+       pram_load_bit, commit_bit, dst_xram_base, dst_off_slot,
+       src_scratch_slot, word_count_slot, dma_desc_xram, dma_desc_ctrl)
+    """
+    if len(se) <= 0xE2:
+        raise ValueError("SuperExec image shorter than expected")
+    hdr_xram_base = _dsp56_imm8(se[0x03])
+    hdr_scratch_off = se[0x05] & 0x00FFFFFF
+    hdr_words = _dsp56_imm8(se[0x06])
+    cmd_slot = _dsp56_short_addr(se[0x60])
+    pram_load_bit = _dsp56_bit5(se[0x66])
+    commit_bit = _dsp56_bit5(se[0x84])
+    dma_desc_xram = se[0x87] & 0x00FFFFFF
+    dst_xram_base = se[0x89] & 0x00FFFFFF
+    dst_off_slot = _dsp56_short_addr(se[0x8A])
+    src_scratch_slot = _dsp56_short_addr(se[0x8D])
+    word_count_slot = _dsp56_short_addr(se[0x8F])
+    dma_desc_ctrl = se[0xE2] & 0x00FFFFFF
+    return (
+        hdr_scratch_off,
+        hdr_xram_base,
+        hdr_words,
+        cmd_slot,
+        pram_load_bit,
+        commit_bit,
+        dst_xram_base,
+        dst_off_slot,
+        src_scratch_slot,
+        word_count_slot,
+        dma_desc_xram,
+        dma_desc_ctrl,
+    )
+
+
+def _decode_superexec_ring(se: list[int]) -> tuple[int, int, list[int]]:
+    """Decode GP->EP output ring base, stride, and 6 mixbin indices from SuperExec."""
+    if len(se) <= 0xD1:
+        raise ValueError("SuperExec image shorter than expected")
+    ring_base = se[0xA1] & 0x00FFFFFF
+    ring_stride = se[0xBC] & 0x00FFFFFF
+    mixbins = [((se[0xCC + i] & 0x00FFFFFF) - 0x1400) // 32 for i in range(6)]
+    return ring_base, ring_stride, mixbins
 
 
 def _dsp56_short_off(word: int) -> int:
@@ -716,69 +785,117 @@ def _extract_reverb_layout(pw: tuple[int, ...]) -> list[int]:
     return words
 
 
-def pack_stage(kind: int, fx: dict, xram_pool: list[int]) -> bytes:
-    """Serialize one DspGpStage matching dsp_params.c."""
+def pack_stage(kind: int, fx: dict) -> bytes:
+    """Serialize one DspGpStage matching dsp_params.c (structure + locations only)."""
     xw = fx["xram_words"]
     pw = fx["pram_words"]
-    flags_init = xw[4] if len(xw) > 4 else 0
     yram_base = xw[2] if len(xw) > 2 else 0
     out = bytearray()
     out += struct.pack(
-        "<6I",
+        "<5I",
         kind,
         fx["xram_addr"],
         yram_base,
         fx["scratch_off"],
         fx["scratch_bytes"],
-        flags_init,
     )
 
     if kind == STAGE_SPLITTER:
-        in_addr = xw[5]
-        out_addrs = list(xw[6:14])
-        num_outs = xw[14]
-        gains = list(xw[15:23])
-        overwrite = 1 if (flags_init & 2) == 0 else 0
-        out += struct.pack("<3I", in_addr, num_outs, overwrite)
-        out += struct.pack("<8I", *out_addrs)
-        out += struct.pack("<8I", *gains)
+        flags_off = _dsp56_short_off(pw[0x02])
+        out_addrs_off = _dsp56_lea_off(pw[0x0B])
+        gains_off = _dsp56_lea_off(pw[0x0C])
+        num_outs_off = _dsp56_short_off(pw[0x0F])
+        in_addr_off = pw[0x13] & 0x00FFFFFF
+        mix_bit = _dsp56_bit5(pw[0x1B])
+        out += struct.pack(
+            "<6I",
+            flags_off,
+            in_addr_off,
+            out_addrs_off,
+            num_outs_off,
+            gains_off,
+            mix_bit,
+        )
 
     elif kind == STAGE_DUAL_BIQUAD:
-        in_addr = xw[5]
-        out_addr = xw[6]
-        mid_gain = pw[PRAM_IDX_BIQUAD_MID_GAIN] & 0x00FFFFFF
-        bq1 = [w & 0x00FFFFFF for w in xw[8:13]]
-        bq2 = [w & 0x00FFFFFF for w in xw[13:18]]
-        accumulate = 1 if (flags_init & 2) != 0 else 0
-        out += struct.pack("<4I", in_addr, out_addr, 4, mid_gain)
-        out += struct.pack("<5I", *bq1)
-        out += struct.pack("<5I", *bq2)
-        out += struct.pack("<4I", 2, 2, 0, accumulate)
+        flags_off = _dsp56_short_off(pw[0x02])
+        mid_gain_init = pw[PRAM_IDX_BIQUAD_MID_GAIN] & 0x00FFFFFF
+        mid_gain_off = _dsp56_short_off(pw[0x09])
+        in_addr_off = pw[0x0F] & 0x00FFFFFF
+        out_addr_off = pw[0x11] & 0x00FFFFFF
+        bq1_off = _dsp56_lea_off(pw[0x15])
+        bq2_off = _dsp56_lea_off(pw[0x32])
+        pre_shift = (pw[0x2D] >> 1) & 0x3F
+        mix_bit = _dsp56_bit5(pw[0x4B])
+        out += struct.pack(
+            "<12I",
+            flags_off,
+            in_addr_off,
+            out_addr_off,
+            mid_gain_off,
+            bq1_off,
+            bq2_off,
+            mid_gain_init,
+            pre_shift,
+            2,
+            2,
+            0,
+            mix_bit,
+        )
 
     elif kind == STAGE_COMB_DELAY:
-        delay_len = xw[3]
-        in_addr = xw[5]
-        mod_addr = xw[6]
-        out_addr = xw[7]
-        wet_gain = xw[8] & 0x00FFFFFF
-        depth = xw[9]
-        accumulate = 1 if (flags_init & 2) != 0 else 0
-        out += struct.pack("<9I", in_addr, mod_addr, out_addr, delay_len, depth, wet_gain, 0, 0, accumulate)
+        flags_off = _dsp56_short_off(pw[0x02])
+        y_base_off = _dsp56_short_off(pw[0x07])
+        wr_off = _dsp56_short_off(pw[0x08])
+        y_size_off = _dsp56_short_off(pw[0x0A])
+        y_end_off = _dsp56_short_off(pw[0x0C])
+        in_src_off = _dsp56_short_off(pw[0x0D])
+        in_ptr_off = _dsp56_short_off(pw[0x0E])
+        mod_src_off = _dsp56_short_off(pw[0x0F])
+        mod_ptr_off = _dsp56_short_off(pw[0x10])
+        out_src_off = _dsp56_short_off(pw[0x11])
+        out_ptr_off = _dsp56_short_off(pw[0x12])
+        depth_off = _dsp56_short_off(pw[0x21])
+        wet_gain_off = _dsp56_short_off(pw[0x35])
+        mix_bit = _dsp56_bit5(pw[0x40])
+        out += struct.pack(
+            "<14I",
+            y_base_off,
+            y_size_off,
+            flags_off,
+            in_src_off,
+            mod_src_off,
+            out_src_off,
+            wet_gain_off,
+            depth_off,
+            wr_off,
+            y_end_off,
+            in_ptr_off,
+            mod_ptr_off,
+            out_ptr_off,
+            mix_bit,
+        )
 
     elif kind == STAGE_MIX2TO1:
-        in_a = xw[5]
-        in_b = xw[6]
-        out_addr = xw[7]
-        gain_a = xw[8] & 0x00FFFFFF
-        gain_b = xw[9] & 0x00FFFFFF
-        accumulate = 1 if (flags_init & 2) != 0 else 0
-        out += struct.pack("<6I", in_a, in_b, out_addr, gain_a, gain_b, accumulate)
+        flags_off = _dsp56_short_off(pw[0x02])
+        in_a_off = pw[0x0F] & 0x00FFFFFF
+        in_b_off = pw[0x11] & 0x00FFFFFF
+        out_off = pw[0x13] & 0x00FFFFFF
+        gain_a_off = _dsp56_short_off(pw[0x15])
+        gain_b_off = _dsp56_short_off(pw[0x16])
+        mix_bit = _dsp56_bit5(pw[0x1B])
+        out += struct.pack(
+            "<7I",
+            flags_off,
+            in_a_off,
+            in_b_off,
+            out_off,
+            gain_a_off,
+            gain_b_off,
+            mix_bit,
+        )
 
     elif kind == STAGE_FDN_REVERB:
-        in_addr = xw[5]
-        out_addrs = list(xw[7:11])
-        pool_off = len(xram_pool)
-        xram_pool.extend(w & 0x00FFFFFF for w in xw)
         ramp_frames = pw[PRAM_IDX_REVERB_RAMP_FRAMES] & 0x00FFFFFF
         ramp_factor = pw[PRAM_IDX_REVERB_RAMP_FACTOR] & 0x00FFFFFF
         out_shift = (pw[0x31E] >> 1) & 0x3F
@@ -787,15 +904,8 @@ def pack_stage(kind: int, fx: dict, xram_pool: list[int]) -> bytes:
         ellip_idxs = (0x1F, 0x22, 0x25, 0x28, 0x2B, 0x33, 0x36, 0x39, 0x3C, 0x3F)
         ellip_coeffs = [pw[idx] & 0x00FFFFFF for idx in ellip_idxs]
         layout_words = _extract_reverb_layout(pw)
-        line_offsets = [0] * 16
-        line_lengths = [0] * 16
-        out += struct.pack("<I4II", in_addr, *out_addrs, 0)
-        out += struct.pack("<16I", *line_offsets)
-        out += struct.pack("<16I", *line_lengths)
         out += struct.pack(
-            f"<7I10I{len(layout_words)}I",
-            pool_off,
-            len(xw),
+            f"<5I10I{len(layout_words)}I",
             ramp_frames,
             ramp_factor,
             out_shift,
@@ -806,19 +916,48 @@ def pack_stage(kind: int, fx: dict, xram_pool: list[int]) -> bytes:
         )
 
     elif kind == STAGE_XTALK:
-        in_addrs = list(xw[5:9])
-        out_addrs = list(xw[9:13])
-        iir_a1 = pw[PRAM_IDX_XTALK_A1] & 0x00FFFFFF
-        iir_b0 = pw[PRAM_IDX_XTALK_B0] & 0x00FFFFFF
-        delay_len = (pw[0x6B] >> 8) & 0x3F if len(pw) > 0x6B else 11
-        out += struct.pack("<4I4I4I2I", 2, delay_len, iir_a1, iir_b0, *in_addrs, *out_addrs, 4, 1)
+        flags_off = _dsp56_short_off(pw[0x02])
+        iir_a1_init = pw[PRAM_IDX_XTALK_A1] & 0x00FFFFFF
+        iir_a1_off = _dsp56_short_off(pw[0x09])
+        iir_b0_init = pw[PRAM_IDX_XTALK_B0] & 0x00FFFFFF
+        iir_b0_off = pw[0x0D] & 0x00FFFFFF
+        in_addrs_off = pw[0x22] & 0x00FFFFFF
+        out_addrs_off = pw[0x26] & 0x00FFFFFF
+        enable_bit = _dsp56_bit5(pw[0x5D])
+        delay_len = _dsp56_imm6(pw[0x6B]) if len(pw) > 0x6B else 11
+        out += struct.pack(
+            "<10I",
+            2,
+            delay_len,
+            iir_a1_init,
+            iir_b0_init,
+            iir_a1_off,
+            iir_b0_off,
+            in_addrs_off,
+            out_addrs_off,
+            flags_off,
+            enable_bit,
+        )
 
     elif kind == STAGE_DECIMATOR:
-        in_addr = xw[5]
-        out_addr = xw[6]
-        ratio = xw[7]
-        gain_init = xw[8] & 0x00FFFFFF
-        out += struct.pack("<7I", in_addr, out_addr, ratio, gain_init, 8, 8, fx["scratch_bytes"])
+        flags_off = _dsp56_short_off(pw[0x02])
+        in_addr_off = pw[0x10] & 0x00FFFFFF
+        out_addr_off = pw[0x12] & 0x00FFFFFF
+        phase_off = _dsp56_short_off(pw[0x13])
+        ratio_off = _dsp56_short_off(pw[0x14])
+        gain_off = _dsp56_short_off(pw[0x15])
+        post_mul_count = _dsp56_imm8(pw[0x20])
+        out += struct.pack(
+            "<8I",
+            flags_off,
+            in_addr_off,
+            out_addr_off,
+            ratio_off,
+            gain_off,
+            phase_off,
+            post_mul_count,
+            fx["scratch_bytes"],
+        )
 
     else:
         raise ValueError(f"Unsupported stage kind {kind}")
@@ -832,7 +971,7 @@ def build_ndsp_blob(
     dolby_raw: bytes,
     cipher_seed: int,
 ) -> bytes | None:
-    """Verify hashes, extract all parameters, and serialize an NDSP v3 blob.
+    """Verify hashes, extract all parameters, and serialize an NDSP v4 blob.
 
     Returns None when any image hash is unrecognized (clean interpreter fallback).
     """
@@ -852,6 +991,9 @@ def build_ndsp_blob(
 
     # Reconstruct GP PRAM layout (SuperExec + downloaded effects at P:$0171) for FNV-1a.
     se_words = list(struct.unpack_from(f"<{len(superexec) // 4}I", superexec, 0))
+    commit_params = _decode_superexec_commit(se_words)
+    ring_base, ring_stride, ring_mixbins = _decode_superexec_ring(se_words)
+
     code_words = struct.unpack_from("<I", dec_fx, 0x804)[0]
     fx_pram = list(struct.unpack_from(f"<{code_words}I", dec_fx, 0x818))
     gp_pram = [0] * DSP_PRAM_SIZE
@@ -862,22 +1004,35 @@ def build_ndsp_blob(
             gp_pram[0x0171 + i] = w & 0x00FFFFFF
     gp_fnv1a = fnv1a_pram(gp_pram)
 
-    # Reconstruct EP boot PRAM (first 0x800 words of DOLBY) for FNV-1a.
+    # Reconstruct live EP PRAM boot (P:$0000..$00C7) and loader (P:$0180..$02FE)
+    # regions and hash only the immutable code ranges (skipping frame counter at
+    # P:$0007, TOC/pingpong at P:$0100..$0123, DMA/meters at P:$019E..$01BA, and
+    # dynamic overlays at P:$0300+).
     dolby_virt = dolby_raw.ljust(DOLBY_VIRT_LEN, b"\x00")
-    ep_boot_words = list(struct.unpack_from("<2048I", dolby_virt, 0))
-    ep_fnv1a = fnv1a_pram(ep_boot_words)
+    ep_pram = [0] * DSP_PRAM_SIZE
+    boot_words = struct.unpack_from("<200I", dolby_virt, 0x0000)
+    loader_words = struct.unpack_from("<383I", dolby_virt, 0x0320)
+    for i, w in enumerate(boot_words):
+        ep_pram[i] = w & 0x00FFFFFF
+    for i, w in enumerate(loader_words):
+        ep_pram[0x0180 + i] = w & 0x00FFFFFF
+    ep_hash_ranges = [
+        (0x0000, 7),
+        (0x0008, 192),
+        (0x0180, 30),
+        (0x01BB, 324),
+    ]
+    ep_fnv1a = fnv1a_pram_ranges(ep_pram, ep_hash_ranges)
 
     ov5 = struct.unpack_from(f"<{DOLBY_OV5_WORDS}I", dolby_virt, DOLBY_OV5_REL_OFF)
     ov4 = struct.unpack_from(f"<{DOLBY_OV4_WORDS}I", dolby_virt, DOLBY_OV4_REL_OFF)
-    cfg = struct.unpack_from(f"<{DOLBY_CFG_WORDS}I", dolby_virt, DOLBY_CFG_REL_OFF)
 
     stereo_l = [ov5[OV5_W_LR], ov5[OV5_W_C], 0, ov5[OV5_W_SUR], 0]
     stereo_r = [0, ov5[OV5_W_C], ov5[OV5_W_LR], 0, ov5[OV5_W_SUR]]
     mono_c = [ov4[OV4_W_L], ov4[OV4_W_C], ov4[OV4_W_R], ov4[OV4_W_LS], ov4[OV4_W_RS]]
 
-    xram_pool: list[int] = []
     stage_blobs = [
-        pack_stage(kind, fx, xram_pool)
+        pack_stage(kind, fx)
         for kind, fx in zip(GP_STAGE_KINDS, effects)
     ]
 
@@ -886,35 +1041,31 @@ def build_ndsp_blob(
     out += bytes.fromhex(fx_hash)
     out += bytes.fromhex(ep_hash)
     out += struct.pack(
-        "<3I6I2I",
+        "<3I6I12I",
         len(stage_blobs),
-        0x8000,
-        0x800,
-        0, 2, 1, 4, 5, 3,
-        0x0004,
-        0x0810,
+        ring_base,
+        ring_stride,
+        *ring_mixbins,
+        *commit_params,
     )
     for sb in stage_blobs:
         out += sb
 
-    # EP block.
+    # EP block (structure + locations only).
     out += struct.pack("<I", 1)
     out += struct.pack("<5I", *(w & 0x00FFFFFF for w in stereo_l))
     out += struct.pack("<5I", *(w & 0x00FFFFFF for w in stereo_r))
     out += struct.pack("<5I", *(w & 0x00FFFFFF for w in mono_c))
     out += struct.pack(
-        "<10I",
+        "<12I",
         0x0BC0, 1, 2, 3, 16, 17,
         0x01AB, 0x0116, 0x010E,
-        0x0500,
+        0x0500, 0x0600,
+        0x0007,
     )
-    out += struct.pack("<I", 0x0600)
-    out += struct.pack("<24I", *(w & 0x00FFFFFF for w in cfg))
-
-    # XRAM pool.
-    out += struct.pack("<I", len(xram_pool))
-    if xram_pool:
-        out += struct.pack(f"<{len(xram_pool)}I", *xram_pool)
+    out += struct.pack("<I", len(ep_hash_ranges))
+    for start, count in ep_hash_ranges:
+        out += struct.pack("<2I", start, count)
 
     return bytes(out)
 

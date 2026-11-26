@@ -55,6 +55,23 @@ static void br_u32_array(ByteReader *r, uint32_t *dst, size_t count)
     }
 }
 
+static void read_gp_commit(ByteReader *r, DspGpCommitParams *c)
+{
+    memset(c, 0, sizeof(*c));
+    c->hdr_scratch_off  = br_u32(r);
+    c->hdr_xram_base    = br_u32(r);
+    c->hdr_words        = br_u32(r);
+    c->cmd_slot         = br_u32(r);
+    c->pram_load_bit    = br_u32(r);
+    c->commit_bit       = br_u32(r);
+    c->dst_xram_base    = br_u32(r);
+    c->dst_off_slot     = br_u32(r);
+    c->src_scratch_slot = br_u32(r);
+    c->word_count_slot  = br_u32(r);
+    c->dma_desc_xram    = br_u32(r);
+    c->dma_desc_ctrl    = br_u32(r);
+}
+
 static void read_stage(ByteReader *r, DspGpStage *st)
 {
     memset(st, 0, sizeof(*st));
@@ -63,60 +80,61 @@ static void read_stage(ByteReader *r, DspGpStage *st)
     st->yram_base    = br_u32(r);
     st->scratch_base = br_u32(r);
     st->scratch_size = br_u32(r);
-    st->flags_init   = br_u32(r);
 
     switch (st->kind) {
     case DSP_STAGE_SPLITTER:
-        st->u.splitter.in_addr   = br_u32(r);
-        st->u.splitter.num_outs  = br_u32(r);
-        st->u.splitter.overwrite = br_u32(r);
-        br_u32_array(r, st->u.splitter.out_addrs, DSP_PARAMS_MAX_OUTS);
-        br_u32_array(r, st->u.splitter.gains, DSP_PARAMS_MAX_OUTS);
+        st->u.splitter.flags_off     = br_u32(r);
+        st->u.splitter.in_addr_off   = br_u32(r);
+        st->u.splitter.out_addrs_off = br_u32(r);
+        st->u.splitter.num_outs_off  = br_u32(r);
+        st->u.splitter.gains_off     = br_u32(r);
+        st->u.splitter.mix_bit       = br_u32(r);
         break;
 
     case DSP_STAGE_DUAL_BIQUAD:
-        st->u.dual_biquad.in_addr      = br_u32(r);
-        st->u.dual_biquad.out_addr     = br_u32(r);
-        st->u.dual_biquad.pre_shift    = br_u32(r);
-        st->u.dual_biquad.mid_gain     = br_u32(r);
-        br_u32_array(r, st->u.dual_biquad.bq1, 5u);
-        br_u32_array(r, st->u.dual_biquad.bq2, 5u);
-        st->u.dual_biquad.stage1_scale = br_u32(r);
-        st->u.dual_biquad.stage2_scale = br_u32(r);
-        st->u.dual_biquad.out_scale    = br_u32(r);
-        st->u.dual_biquad.accumulate   = br_u32(r);
+        st->u.dual_biquad.flags_off     = br_u32(r);
+        st->u.dual_biquad.in_addr_off   = br_u32(r);
+        st->u.dual_biquad.out_addr_off  = br_u32(r);
+        st->u.dual_biquad.mid_gain_off  = br_u32(r);
+        st->u.dual_biquad.bq1_off       = br_u32(r);
+        st->u.dual_biquad.bq2_off       = br_u32(r);
+        st->u.dual_biquad.mid_gain_init = br_u32(r);
+        st->u.dual_biquad.pre_shift     = br_u32(r);
+        st->u.dual_biquad.stage1_scale  = br_u32(r);
+        st->u.dual_biquad.stage2_scale  = br_u32(r);
+        st->u.dual_biquad.out_scale     = br_u32(r);
+        st->u.dual_biquad.mix_bit       = br_u32(r);
         break;
 
     case DSP_STAGE_COMB_DELAY:
-        st->u.comb_delay.in_addr    = br_u32(r);
-        st->u.comb_delay.mod_addr   = br_u32(r);
-        st->u.comb_delay.out_addr   = br_u32(r);
-        st->u.comb_delay.delay_len  = br_u32(r);
-        st->u.comb_delay.depth      = br_u32(r);
-        st->u.comb_delay.wet_gain   = br_u32(r);
-        st->u.comb_delay.dry_gain   = br_u32(r);
-        st->u.comb_delay.fb_gain    = br_u32(r);
-        st->u.comb_delay.accumulate = br_u32(r);
+        st->u.comb_delay.y_base_off   = br_u32(r);
+        st->u.comb_delay.y_size_off   = br_u32(r);
+        st->u.comb_delay.flags_off    = br_u32(r);
+        st->u.comb_delay.in_src_off   = br_u32(r);
+        st->u.comb_delay.mod_src_off  = br_u32(r);
+        st->u.comb_delay.out_src_off  = br_u32(r);
+        st->u.comb_delay.wet_gain_off = br_u32(r);
+        st->u.comb_delay.depth_off    = br_u32(r);
+        st->u.comb_delay.wr_off       = br_u32(r);
+        st->u.comb_delay.y_end_off    = br_u32(r);
+        st->u.comb_delay.in_ptr_off   = br_u32(r);
+        st->u.comb_delay.mod_ptr_off  = br_u32(r);
+        st->u.comb_delay.out_ptr_off  = br_u32(r);
+        st->u.comb_delay.mix_bit      = br_u32(r);
         break;
 
     case DSP_STAGE_MIX2TO1:
-        st->u.mix2to1.in_a_addr  = br_u32(r);
-        st->u.mix2to1.in_b_addr  = br_u32(r);
-        st->u.mix2to1.out_addr   = br_u32(r);
-        st->u.mix2to1.gain_a     = br_u32(r);
-        st->u.mix2to1.gain_b     = br_u32(r);
-        st->u.mix2to1.accumulate = br_u32(r);
+        st->u.mix2to1.flags_off  = br_u32(r);
+        st->u.mix2to1.in_a_off   = br_u32(r);
+        st->u.mix2to1.in_b_off   = br_u32(r);
+        st->u.mix2to1.out_off    = br_u32(r);
+        st->u.mix2to1.gain_a_off = br_u32(r);
+        st->u.mix2to1.gain_b_off = br_u32(r);
+        st->u.mix2to1.mix_bit    = br_u32(r);
         break;
 
     case DSP_STAGE_FDN_REVERB: {
         DspFdnReverbParams *rv = &st->u.fdn_reverb;
-        rv->in_addr          = br_u32(r);
-        br_u32_array(r, rv->out_addrs, 4u);
-        rv->num_lines        = br_u32(r);
-        br_u32_array(r, rv->line_offsets, DSP_PARAMS_MAX_LINES);
-        br_u32_array(r, rv->line_lengths, DSP_PARAMS_MAX_LINES);
-        rv->xram_pool_off    = br_u32(r);
-        rv->xram_word_count  = br_u32(r);
         rv->ramp_frames      = br_u32(r);
         rv->ramp_factor      = br_u32(r);
         rv->out_shift        = br_u32(r);
@@ -262,20 +280,23 @@ static void read_stage(ByteReader *r, DspGpStage *st)
     case DSP_STAGE_XTALK:
         st->u.xtalk.num_pairs      = br_u32(r);
         st->u.xtalk.delay_len      = br_u32(r);
-        st->u.xtalk.iir_a1         = br_u32(r);
-        st->u.xtalk.iir_b0         = br_u32(r);
-        br_u32_array(r, st->u.xtalk.in_addrs, 4u);
-        br_u32_array(r, st->u.xtalk.out_addrs, 4u);
+        st->u.xtalk.iir_a1_init    = br_u32(r);
+        st->u.xtalk.iir_b0_init    = br_u32(r);
+        st->u.xtalk.iir_a1_off     = br_u32(r);
+        st->u.xtalk.iir_b0_off     = br_u32(r);
+        st->u.xtalk.in_addrs_off   = br_u32(r);
+        st->u.xtalk.out_addrs_off  = br_u32(r);
         st->u.xtalk.flags_xram_off = br_u32(r);
         st->u.xtalk.enable_bit     = br_u32(r);
         break;
 
     case DSP_STAGE_DECIMATOR:
-        st->u.decimator.in_addr        = br_u32(r);
-        st->u.decimator.out_addr       = br_u32(r);
-        st->u.decimator.ratio          = br_u32(r);
-        st->u.decimator.gain_init      = br_u32(r);
+        st->u.decimator.flags_off      = br_u32(r);
+        st->u.decimator.in_addr_off    = br_u32(r);
+        st->u.decimator.out_addr_off   = br_u32(r);
+        st->u.decimator.ratio_off      = br_u32(r);
         st->u.decimator.gain_xram_off  = br_u32(r);
+        st->u.decimator.phase_off      = br_u32(r);
         st->u.decimator.post_mul_count = br_u32(r);
         st->u.decimator.ring_bytes     = br_u32(r);
         break;
@@ -304,7 +325,16 @@ static void read_ep(ByteReader *r, DspEpParams *ep)
     ep->ring_toc_pram_addr       = br_u32(r);
     ep->out_xram_l               = br_u32(r);
     ep->out_xram_r               = br_u32(r);
-    br_u32_array(r, ep->default_config, DSP_PARAMS_EP_CFG_WORDS);
+    ep->frame_counter_pram_addr  = br_u32(r);
+    ep->hash_range_count         = br_u32(r);
+    if (ep->hash_range_count > DSP_PARAMS_EP_MAX_RANGES) {
+        r->err = true;
+        return;
+    }
+    for (uint32_t i = 0u; i < ep->hash_range_count; i++) {
+        ep->hash_ranges[i].start = br_u32(r);
+        ep->hash_ranges[i].count = br_u32(r);
+    }
 }
 
 bool dsp_params_validate(const DspParamSet *ps)
@@ -318,46 +348,41 @@ bool dsp_params_validate(const DspParamSet *ps)
     if (ps->gp_num_stages > DSP_PARAMS_MAX_STAGES) {
         return false;
     }
-    if (ps->xram_pool_count > DSP_PARAMS_MAX_XRAM) {
+    if (ps->gp_commit.hdr_words > 16u) {
+        return false;
+    }
+    if (ps->gp_commit.hdr_words > 0u) {
+        if (ps->gp_commit.cmd_slot >= ps->gp_commit.hdr_words ||
+            ps->gp_commit.dst_off_slot >= ps->gp_commit.hdr_words ||
+            ps->gp_commit.src_scratch_slot >= ps->gp_commit.hdr_words ||
+            ps->gp_commit.word_count_slot >= ps->gp_commit.hdr_words ||
+            ps->gp_commit.pram_load_bit >= 24u ||
+            ps->gp_commit.commit_bit >= 24u) {
+            return false;
+        }
+    }
+    if (ps->ep.hash_range_count > DSP_PARAMS_EP_MAX_RANGES) {
         return false;
     }
     for (uint32_t i = 0; i < ps->gp_num_stages; i++) {
         const DspGpStage *st = &ps->stages[i];
         switch (st->kind) {
         case DSP_STAGE_SPLITTER:
-            if (st->u.splitter.num_outs > DSP_PARAMS_MAX_OUTS) {
-                return false;
-            }
-            break;
         case DSP_STAGE_DUAL_BIQUAD:
-        case DSP_STAGE_MIX2TO1:
-            break;
         case DSP_STAGE_COMB_DELAY:
-            if (st->u.comb_delay.delay_len == 0u || st->u.comb_delay.delay_len > 2048u) {
-                return false;
-            }
+        case DSP_STAGE_MIX2TO1:
+        case DSP_STAGE_DECIMATOR:
             break;
         case DSP_STAGE_XTALK:
             if (st->u.xtalk.num_pairs == 0u || st->u.xtalk.num_pairs > 2u) {
                 return false;
             }
-            if (st->u.xtalk.delay_len == 0u || st->u.xtalk.delay_len > 256u) {
-                return false;
-            }
-            break;
-        case DSP_STAGE_DECIMATOR:
-            if (st->u.decimator.ratio == 0u || st->u.decimator.ratio > 32u) {
+            if (st->u.xtalk.delay_len == 0u || st->u.xtalk.delay_len > 64u) {
                 return false;
             }
             break;
         case DSP_STAGE_FDN_REVERB: {
             const DspFdnReverbParams *rv = &st->u.fdn_reverb;
-            if (rv->num_lines > DSP_PARAMS_MAX_LINES) {
-                return false;
-            }
-            if (rv->xram_pool_off + rv->xram_word_count > ps->xram_pool_count) {
-                return false;
-            }
             if (rv->work_buf_count == 0u ||
                 rv->work_buf_count > DSP_PARAMS_REV_MAX_WBUF) {
                 return false;
@@ -436,12 +461,11 @@ bool dsp_params_load_buffer(DspParamSet *out, const uint8_t *buf, size_t len)
         return false;
     }
 
-    out->gp_num_stages           = br_u32(&r);
-    out->gp_ring_base_addr       = br_u32(&r);
-    out->gp_ring_stride_bytes    = br_u32(&r);
+    out->gp_num_stages        = br_u32(&r);
+    out->gp_ring_base_addr    = br_u32(&r);
+    out->gp_ring_stride_bytes = br_u32(&r);
     br_u32_array(&r, out->gp_ring_mixbins, DSP_PARAMS_RING_CHANS);
-    out->gp_doorbell_xram        = br_u32(&r);
-    out->gp_doorbell_scratch_off = br_u32(&r);
+    read_gp_commit(&r, &out->gp_commit);
 
     if (r.err || out->gp_num_stages > DSP_PARAMS_MAX_STAGES) {
         return false;
@@ -455,11 +479,6 @@ bool dsp_params_load_buffer(DspParamSet *out, const uint8_t *buf, size_t len)
     }
 
     read_ep(&r, &out->ep);
-    out->xram_pool_count = br_u32(&r);
-    if (r.err || out->xram_pool_count > DSP_PARAMS_MAX_XRAM) {
-        return false;
-    }
-    br_u32_array(&r, out->xram_pool, out->xram_pool_count);
     if (r.err) {
         return false;
     }

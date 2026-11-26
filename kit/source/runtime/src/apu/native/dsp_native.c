@@ -10,6 +10,33 @@
 #include <stdlib.h>
 #include <string.h>
 
+static uint32_t rd_le32_u8(const uint8_t *b)
+{
+    return (uint32_t)b[0] |
+           ((uint32_t)b[1] << 8) |
+           ((uint32_t)b[2] << 16) |
+           ((uint32_t)b[3] << 24);
+}
+
+static uint64_t fnv1a_pram_ranges(const uint32_t *pram, uint32_t pram_words,
+                                  const DspPramRange *ranges, uint32_t range_count)
+{
+    if (range_count == 0u) {
+        return dsp56_fnv1a_pram(pram, pram_words);
+    }
+    uint64_t h = 1469598103934665603ULL;
+    for (uint32_t r = 0u; r < range_count; r++) {
+        uint32_t start = ranges[r].start;
+        uint32_t count = ranges[r].count;
+        for (uint32_t i = 0u; i < count; i++) {
+            uint32_t idx = start + i;
+            uint32_t w = (idx < pram_words) ? (pram[idx] & DSP56_MASK24) : 0u;
+            h = (h ^ (uint64_t)w) * 1099511628211ULL;
+        }
+    }
+    return h;
+}
+
 void dsp_native_init(DspNativeCtx *ctx)
 {
     if (!ctx) {
@@ -106,28 +133,85 @@ bool dsp_native_ep_matches(DspNativeCtx *ctx, const uint32_t *pram, uint32_t pra
         !pram || pram_words == 0u) {
         return false;
     }
-    uint64_t h = dsp56_fnv1a_pram(pram, pram_words);
+    const DspEpParams *ep = &ctx->params.ep;
+    uint64_t h = fnv1a_pram_ranges(pram, pram_words, ep->hash_ranges, ep->hash_range_count);
     ctx->ep_cached_hash = h;
     ctx->ep_hash_matched = (h == ctx->params.ep_pram_fnv1a);
     return ctx->ep_hash_matched;
 }
 
-static void gp_clear_doorbell(const DspParamSet *ps, DspMemView *mem)
+/* Service the SuperExec doorbell command block in GP scratch before running
+ * GP effect stages. Returns false if a PRAM reload bit is set so the caller
+ * falls back to the interpreter. */
+bool dsp_native_service_gp_doorbell(const DspParamSet *ps, DspMemView *mem)
 {
-    if (!mem || !mem->scratch_rw || ps->gp_doorbell_scratch_off == 0u) {
-        return;
+    if (!ps || !mem || !mem->scratch_rw) {
+        return true;
     }
-    uint8_t cmd_bytes[4] = { 0, 0, 0, 0 };
-    mem->scratch_rw(mem->scratch_opaque, cmd_bytes, ps->gp_doorbell_scratch_off, 4u, false);
-    uint32_t cmd = (uint32_t)cmd_bytes[0] | ((uint32_t)cmd_bytes[1] << 8) |
-                   ((uint32_t)cmd_bytes[2] << 16) | ((uint32_t)cmd_bytes[3] << 24);
-    if (cmd != 0u) {
-        uint8_t zero[4] = { 0, 0, 0, 0 };
-        mem->scratch_rw(mem->scratch_opaque, zero, ps->gp_doorbell_scratch_off, 4u, true);
-        if (ps->gp_doorbell_xram < mem->xram_size) {
-            mem->xram[ps->gp_doorbell_xram] = 0u;
+    const DspGpCommitParams *c = &ps->gp_commit;
+    if (c->hdr_words == 0u || c->hdr_words > 16u) {
+        return true;
+    }
+
+    uint8_t raw[16u * 4u];
+    uint32_t hdr[16u];
+    mem->scratch_rw(mem->scratch_opaque, raw, c->hdr_scratch_off, c->hdr_words * 4u, false);
+    for (uint32_t i = 0u; i < c->hdr_words; i++) {
+        hdr[i] = rd_le32_u8(raw + i * 4u) & DSP56_MASK24;
+        if (c->hdr_xram_base + i < mem->xram_size) {
+            mem->xram[c->hdr_xram_base + i] = hdr[i];
         }
     }
+
+    uint32_t cmd = hdr[c->cmd_slot];
+    if (cmd == 0u) {
+        return true;
+    }
+
+    /* PRAM reload must be handled by the interpreter. */
+    if ((cmd & (1u << c->pram_load_bit)) != 0u) {
+        return false;
+    }
+
+    if ((cmd & (1u << c->commit_bit)) != 0u) {
+        uint32_t dst_xram = (c->dst_xram_base + hdr[c->dst_off_slot]) & DSP56_MASK24;
+        uint32_t src_scr  = hdr[c->src_scratch_slot];
+        uint32_t nwords   = hdr[c->word_count_slot];
+
+        if (c->dma_desc_xram + 4u < mem->xram_size) {
+            mem->xram[c->dma_desc_xram + 0u] = (0x4000u | (c->dma_desc_xram & 0x3FFFu)) & DSP56_MASK24;
+            mem->xram[c->dma_desc_xram + 1u] = c->dma_desc_ctrl & DSP56_MASK24;
+            mem->xram[c->dma_desc_xram + 2u] = nwords & DSP56_MASK24;
+            mem->xram[c->dma_desc_xram + 3u] = dst_xram & DSP56_MASK24;
+            mem->xram[c->dma_desc_xram + 4u] = src_scr & DSP56_MASK24;
+        }
+
+        uint8_t buf[64u * 4u];
+        uint32_t copied = 0u;
+        while (copied < nwords) {
+            uint32_t chunk = nwords - copied;
+            if (chunk > 64u) {
+                chunk = 64u;
+            }
+            mem->scratch_rw(mem->scratch_opaque, buf, src_scr + copied * 4u, chunk * 4u, false);
+            for (uint32_t k = 0u; k < chunk; k++) {
+                uint32_t addr = dst_xram + copied + k;
+                if (addr < mem->xram_size) {
+                    mem->xram[addr] = rd_le32_u8(buf + k * 4u) & DSP56_MASK24;
+                }
+            }
+            copied += chunk;
+        }
+
+        /* Clear command slot in both XRAM and GP scratch. */
+        if (c->hdr_xram_base + c->cmd_slot < mem->xram_size) {
+            mem->xram[c->hdr_xram_base + c->cmd_slot] = 0u;
+        }
+        uint8_t zero[4] = { 0, 0, 0, 0 };
+        mem->scratch_rw(mem->scratch_opaque, zero,
+                        c->hdr_scratch_off + c->cmd_slot * 4u, 4u, true);
+    }
+    return true;
 }
 
 static void gp_dma_output_ring(DspNativeCtx *ctx, const DspParamSet *ps, DspMemView *mem)
@@ -168,13 +252,16 @@ bool dsp_native_run_gp_frame(DspNativeCtx *ctx,
     }
 
     const DspParamSet *ps = &ctx->params;
-    gp_clear_doorbell(ps, mem);
+    if (!dsp_native_service_gp_doorbell(ps, mem)) {
+        ctx->gp_hash_matched = false;
+        return false;
+    }
 
     for (uint32_t i = 0u; i < ps->gp_num_stages; i++) {
         const DspGpStage *st = &ps->stages[i];
         switch (st->kind) {
         case DSP_STAGE_SPLITTER:
-            dsp_block_splitter(mem, &st->u.splitter, DSP_NATIVE_FRAME_SAMPLES);
+            dsp_block_splitter(mem, st, DSP_NATIVE_FRAME_SAMPLES);
             break;
         case DSP_STAGE_DUAL_BIQUAD:
             dsp_block_dual_biquad(mem, st, &ctx->biquad_state[i], DSP_NATIVE_FRAME_SAMPLES);
@@ -183,7 +270,7 @@ bool dsp_native_run_gp_frame(DspNativeCtx *ctx,
             dsp_block_comb_delay(mem, st, &ctx->comb_state[i], DSP_NATIVE_FRAME_SAMPLES);
             break;
         case DSP_STAGE_MIX2TO1:
-            dsp_block_mix2to1(mem, &st->u.mix2to1, DSP_NATIVE_FRAME_SAMPLES);
+            dsp_block_mix2to1(mem, st, DSP_NATIVE_FRAME_SAMPLES);
             break;
         case DSP_STAGE_FDN_REVERB:
             dsp_block_fdn_reverb(mem, st, ps, &ctx->reverb_state[i], DSP_NATIVE_FRAME_SAMPLES);
@@ -225,7 +312,7 @@ bool dsp_native_run_ep_frame(DspNativeCtx *ctx,
     uint32_t mode   = dsp_mem_read_x(mem, ep->config_xram_base + ep->config_mode_idx);
 
     /* Only handle Stereo (mode==2) and Mono (mode==1) when PL/AC-3 are off.
-     * Fall back to the interpreter for Pro Logic / AC-3. */
+     * Fall back to the interpreter for boot frames (mode==0), Pro Logic, or AC-3. */
     if (pl_on != 0u || ac3_on != 0u || (mode != 1u && mode != 2u)) {
         return false;
     }
@@ -244,16 +331,16 @@ bool dsp_native_run_ep_frame(DspNativeCtx *ctx,
         uint32_t byte_addr = (ring_base_words + (ch << 9) + pp_word_off) * 4u;
         mem->scratch_rw(mem->scratch_opaque, raw, byte_addr, sizeof(raw), false);
         for (uint32_t i = 0u; i < DSP_EP_BLOCK_SAMPLES; i++) {
-            uint32_t v = (uint32_t)raw[i * 4u + 0u] |
-                         ((uint32_t)raw[i * 4u + 1u] << 8) |
-                         ((uint32_t)raw[i * 4u + 2u] << 16) |
-                         ((uint32_t)raw[i * 4u + 3u] << 24);
+            uint32_t v = rd_le32_u8(raw + i * 4u);
             ch_buf[ch][i] = (v >> 8) & DSP56_MASK24;
         }
     }
 
-    /* Toggle ping-pong offset (bit 8: 0 <-> 0x100) for next EP frame. */
+    /* Toggle ping-pong offset (bit 8: 0 <-> 0x100) and advance EP frame counter. */
     pram[ep->pingpong_pram_addr] = (pp_word_off ^ 0x100u) & DSP56_MASK24;
+    if (ep->frame_counter_pram_addr != 0u && ep->frame_counter_pram_addr < pram_words) {
+        pram[ep->frame_counter_pram_addr] = (pram[ep->frame_counter_pram_addr] + 1u) & DSP56_MASK24;
+    }
 
     bool apply_pre = dsp_mem_read_x(mem, ep->config_xram_base + ep->config_prescale_idx) != 0u;
     uint32_t pre_gain = dsp_mem_read_x(mem, ep->config_xram_base + ep->config_prescale_gain_idx);

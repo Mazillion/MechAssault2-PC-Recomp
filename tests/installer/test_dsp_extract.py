@@ -53,9 +53,54 @@ class TestDspExtract(unittest.TestCase):
         self.assertEqual(dsp_extract._dsp56_short_off(0x021594), 4)
         self.assertEqual(dsp_extract._dsp56_short_off(0x022DDE), 11)
         self.assertEqual(dsp_extract._dsp56_short_off(0x0265DE), 25)
+        self.assertEqual(dsp_extract._dsp56_short_addr(0x448400), 4)
+        self.assertEqual(dsp_extract._dsp56_lea_off(0x040561), 6)
+        self.assertEqual(dsp_extract._dsp56_lea_off(0x0405F2), 15)
         self.assertEqual(dsp_extract._dsp56_imm8(0x061F90), 31)
         self.assertEqual(dsp_extract._dsp56_imm6(0x015080), 16)
         self.assertEqual(dsp_extract._dsp56_bit5(0x0CC482), 2)
+
+    def test_superexec_commit_and_ring_decode_synthetic(self) -> None:
+        se = [0] * 0x100
+        se[0x03] = 0x310000  # move #$00, r1 (hdr_xram_base=0)
+        se[0x05] = 0x000800  # hdr_scratch_off=0x0800
+        se[0x06] = 0x330600  # move #$06, r3 (hdr_words=6)
+        se[0x60] = 0x448400  # move x:$04, x0 (cmd_slot=4)
+        se[0x66] = 0x0A0480  # jclr #0, x:$04 (pram_load_bit=0)
+        se[0x84] = 0x0A0481  # jclr #1, x:$04 (commit_bit=1)
+        se[0x87] = 0x00000C  # dma_desc_xram=0x000C
+        se[0x89] = 0x000080  # dst_xram_base=0x0080
+        se[0x8A] = 0x448000  # dst_off_slot=0
+        se[0x8D] = 0x448200  # src_scratch_slot=2
+        se[0x8F] = 0x638300  # word_count_slot=3
+        se[0xE2] = 0x0059E0  # dma_desc_ctrl=0x59E0
+        se[0xA1] = 0x008000  # ring_base
+        se[0xBC] = 0x000800  # ring_stride
+        se[0xCC:0xD2] = [0x1400, 0x1440, 0x1420, 0x1480, 0x14A0, 0x1460]
+
+        commit = dsp_extract._decode_superexec_commit(se)
+        self.assertEqual(
+            commit,
+            (0x0800, 0, 6, 4, 0, 1, 0x0080, 0, 2, 3, 0x000C, 0x59E0),
+        )
+        rbase, rstride, rbins = dsp_extract._decode_superexec_ring(se)
+        self.assertEqual((rbase, rstride, rbins), (0x8000, 0x800, [0, 2, 1, 4, 5, 3]))
+
+    def test_fnv1a_pram_ranges_skips_mutable_words(self) -> None:
+        p1 = [0x100 + i for i in range(64)]
+        p2 = list(p1)
+        p2[7] = 0xFFFFFF
+        p2[40] = 0x123456
+        ranges = [(0, 7), (8, 16)]
+        self.assertEqual(
+            dsp_extract.fnv1a_pram_ranges(p1, ranges),
+            dsp_extract.fnv1a_pram_ranges(p2, ranges),
+        )
+        p2[10] ^= 1
+        self.assertNotEqual(
+            dsp_extract.fnv1a_pram_ranges(p1, ranges),
+            dsp_extract.fnv1a_pram_ranges(p2, ranges),
+        )
 
     def test_reverb_op_list_decode_synthetic(self) -> None:
         # Synthetic PRAM with tiny vec16 helpers + a short mix sequence:

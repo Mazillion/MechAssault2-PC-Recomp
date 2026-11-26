@@ -574,16 +574,20 @@ static void capture_pipeline(MCPXAPUState *d,float mixbins[NUM_MIXBINS][NUM_SAMP
  * and EP inputs/outputs/meters/post-headroom PCM every 8th frame.
  * Window: RECOMP_APU_FRAME_CAPTURE_START (s, default 0),
  *         RECOMP_APU_FRAME_CAPTURE_SECONDS (s, default 10, max 300). */
+#define FC_GP_SCRATCH_BASE  0x0800u
+#define FC_GP_SCRATCH_WORDS 7680u /* 0x0800..0x7FFF: doorbell + effect commit staging */
 static struct {
     int enabled;
     int finished;
     uint64_t begin, end;
     FILE *file;
     bool have_shadow[2];
+    bool have_gp_scratch_shadow;
     uint64_t last_pram_hash[2];
     uint32_t shadow_x[2][DSP_XRAM_SIZE];
     uint32_t shadow_y[2][DSP_YRAM_SIZE];
     uint32_t shadow_p[2][DSP_PRAM_SIZE];
+    uint32_t shadow_gp_scratch[FC_GP_SCRATCH_WORDS];
     uint32_t gp_in_q23[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME];
 } g_fc = { -1 };
 
@@ -640,6 +644,12 @@ static void fc_emit_snapshot(MCPXAPUState *d, DSPState *dsp, uint32_t target, ui
     sh.pram_hash = apuc_fnv1a64_words24(ptmp, DSP_PRAM_SIZE);
 
     apuc_write_snapshot(g_fc.file, frame, &sh, xtmp, ytmp, ptmp, c->registers, scratch_copy);
+    if(target == APUC_TARGET_GP && scratch_copy &&
+       scratch_bytes >= FC_GP_SCRATCH_BASE + FC_GP_SCRATCH_WORDS * 4u) {
+        memcpy(g_fc.shadow_gp_scratch, scratch_copy + FC_GP_SCRATCH_BASE,
+               FC_GP_SCRATCH_WORDS * 4u);
+        g_fc.have_gp_scratch_shadow = true;
+    }
     if(scratch_copy) free(scratch_copy);
 
     memcpy(g_fc.shadow_x[target], xtmp, sizeof(xtmp));
@@ -670,6 +680,28 @@ static void fc_emit_deltas(DSPState *dsp, uint32_t target, uint64_t frame)
         }
         if(n) apuc_write_mem_delta(g_fc.file, frame, target, s, buf, n);
     }
+    /* Capture CPU-side writes to GP scratch doorbell / commit staging area. */
+    if(target == APUC_TARGET_GP && g_fc.have_gp_scratch_shadow) {
+        MCPXAPUState *d = dsp->owner;
+        uint32_t table = qatomic_read(&d->regs[NV_PAPU_GPSADDR]);
+        uint32_t limit = qatomic_read(&d->regs[NV_PAPU_GPSMAXSGE]);
+        static uint32_t cur_scr[FC_GP_SCRATCH_WORDS];
+        static ApucMemDeltaEntry sbuf[FC_GP_SCRATCH_WORDS];
+        if(table && (limit + 1u) * 4096u >= FC_GP_SCRATCH_BASE + FC_GP_SCRATCH_WORDS * 4u &&
+           scatter_rw(dsp, table, limit, (uint8_t *)cur_scr, FC_GP_SCRATCH_BASE,
+                      FC_GP_SCRATCH_WORDS * 4u, false)) {
+            uint32_t sn = 0;
+            for(unsigned i = 0; i < FC_GP_SCRATCH_WORDS; i++) {
+                if(cur_scr[i] != g_fc.shadow_gp_scratch[i]) {
+                    sbuf[sn].offset = FC_GP_SCRATCH_BASE + i * 4u;
+                    sbuf[sn].value = cur_scr[i];
+                    sn++;
+                    g_fc.shadow_gp_scratch[i] = cur_scr[i];
+                }
+            }
+            if(sn) apuc_write_mem_delta(g_fc.file, frame, APUC_TARGET_GP, APUC_SPACE_SCRATCH, sbuf, sn);
+        }
+    }
 }
 
 static void fc_update_shadow(DSPState *dsp, uint32_t target)
@@ -682,6 +714,15 @@ static void fc_update_shadow(DSPState *dsp, uint32_t target)
     for(unsigned i=0;i<DSP_XRAM_SIZE;i++) g_fc.shadow_x[target][i] = xp[i] & 0x00FFFFFFu;
     for(unsigned i=0;i<DSP_YRAM_SIZE;i++) g_fc.shadow_y[target][i] = yp[i] & 0x00FFFFFFu;
     for(unsigned i=0;i<DSP_PRAM_SIZE;i++) g_fc.shadow_p[target][i] = pp[i] & 0x00FFFFFFu;
+    if(target == APUC_TARGET_GP && g_fc.have_gp_scratch_shadow) {
+        MCPXAPUState *d = dsp->owner;
+        uint32_t table = qatomic_read(&d->regs[NV_PAPU_GPSADDR]);
+        uint32_t limit = qatomic_read(&d->regs[NV_PAPU_GPSMAXSGE]);
+        if(table && (limit + 1u) * 4096u >= FC_GP_SCRATCH_BASE + FC_GP_SCRATCH_WORDS * 4u) {
+            scatter_rw(dsp, table, limit, (uint8_t *)g_fc.shadow_gp_scratch,
+                       FC_GP_SCRATCH_BASE, FC_GP_SCRATCH_WORDS * 4u, false);
+        }
+    }
 }
 
 static bool frame_capture_before(MCPXAPUState *d, float feed[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME],

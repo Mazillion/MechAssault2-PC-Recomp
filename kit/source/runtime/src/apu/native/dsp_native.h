@@ -59,6 +59,10 @@ void dsp_native_reset_ep(DspNativeCtx *ctx);
 bool dsp_native_gp_matches(DspNativeCtx *ctx, const uint32_t *pram, uint32_t pram_words);
 bool dsp_native_ep_matches(DspNativeCtx *ctx, const uint32_t *pram, uint32_t pram_words);
 
+/* Service the SuperExec GP doorbell command block in scratch memory.
+ * Returns false if a PRAM reload command is pending (interpreter fallback). */
+bool dsp_native_service_gp_doorbell(const DspParamSet *ps, DspMemView *mem);
+
 /* Run one 32-sample GP frame natively. Returns false if hash does not match
  * or native DSP is disabled (caller falls back to interpreter). */
 bool dsp_native_run_gp_frame(DspNativeCtx *ctx,
