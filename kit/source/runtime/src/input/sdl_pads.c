@@ -132,6 +132,17 @@ static BOOL CALLBACK sdlp_begin(PINIT_ONCE once, PVOID parameter, PVOID *context
         InterlockedExchange(&sdlp_mode, 0);
         return TRUE;
     }
+    /* Wine and Proton already hand every controller to the game as an XInput pad; SDL would only add a second copy
+     * of the same pad. There SDL3 is used only when asked for by name (RECOMP_SDL_PADS=1). */
+    {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        const char *forced = getenv("RECOMP_SDL_PADS");
+        if (ntdll && GetProcAddress(ntdll, "wine_get_version") && !(forced && !strcmp(forced, "1"))) {
+            fprintf(stderr, "[PC-INPUT] Wine/Proton: controllers come through Wine's XInput; SDL3 is not used (RECOMP_SDL_PADS=1 uses it)\n");
+            InterlockedExchange(&sdlp_mode, 0);
+            return TRUE;
+        }
+    }
     t = CreateThread(NULL, 0, sdlp_thread, NULL, 0, NULL);
     if (t) CloseHandle(t);
     else InterlockedExchange(&sdlp_mode, 0);
