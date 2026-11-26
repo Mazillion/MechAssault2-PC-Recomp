@@ -807,7 +807,7 @@ static float string_width(uint32_t s) {
     for (; n < 96; n++) {
         uint16_t c = MEM16(s + 2u * (uint32_t)n);
         if (!c) break;
-        width += (c >= 0x20 && c < 0x100) ? g_legend_adv[c - 0x20] : 9;
+        width += (c >= 0x20 && c < 0x100) ? g_legend_adv[c - 0x20] : c >= 0x2E80 ? 14 : 9;   /* 14: a Japanese glyph */
     }
     return n ? (float)width : -1.0f;
 }
@@ -891,6 +891,130 @@ uint32_t ma2_gui_footer_at(uint32_t owner, float x, float y, float aspect, float
 uint32_t ma2_gui_footer_in_form(uint32_t form, float x, float y, float aspect, float rect[4]) {
     FooterQuery q = { x, y, 1.0f / (480.0f * aspect), rect, 1500 };
     return valid_widget(form) ? footer_hit(MEM32(form + 0x38), 0, &q) : 0;
+}
+
+/* 1.2.2, languages other than English (pc_native_settings.cpp calls this only there): the legends of
+ * one footer row keep clear of each other. A key name is right-justified in its slot, which was made
+ * for a button icon, so a long key name grows left; with the longer captions of the other languages
+ * it ran into the caption before it (German pause menu "ZurueckEnter", French mission select
+ * "RetoEntree"). Each frame the row is laid out again from the authored places: a legend (key and
+ * captions) moves right just enough to keep FIT_GAP units after the drawn end of the caption before
+ * it, and a row that would then run past its authored right end (or FIT_RIGHT) moves left by the excess
+ * as one block. The places
+ * are kept per widget so the shift is applied once and taken back (a pad's short names need none). */
+#define FIT_GAP 12
+#define FIT_RIGHT 600
+static struct { uint32_t w; int32_t x[2]; int32_t dx; } g_fit[48];
+static unsigned g_fit_next;
+static int fit_slot(uint32_t w) {
+    unsigned i;
+    for (i = 0; i < 48 && g_fit[i].w != w; i++) {}
+    if (i < 48 && SMEM32(w + 0x4C) == g_fit[i].x[0] + g_fit[i].dx) return (int)i;
+    return -1;   /* never moved, or a reused address holding another widget's place */
+}
+static int32_t fit_home(uint32_t w) { int i = fit_slot(w); return i < 0 ? SMEM32(w + 0x4C) : g_fit[i].x[0]; }
+static void fit_move(uint32_t w, int32_t dx) {
+    int i = fit_slot(w);
+    if (i < 0) {
+        if (!dx) return;
+        i = (int)(g_fit_next++ % 48);
+        g_fit[i].w = w; g_fit[i].x[0] = SMEM32(w + 0x4C); g_fit[i].x[1] = SMEM32(w + 0x5C); g_fit[i].dx = 0;
+    }
+    if (g_fit[i].dx == dx) return;
+    g_fit[i].dx = dx;
+    SMEM32(w + 0x4C) = g_fit[i].x[0] + dx;
+    SMEM32(w + 0x5C) = g_fit[i].x[1] + dx;
+}
+typedef struct { uint32_t w; int32_t y, key_left, right; int32_t dx; } FitLegend;
+static void fit_collect(uint32_t w, int depth, FitLegend *out, int *n, int *budget) {
+    for (; valid_widget(w) && --*budget > 0; w = MEM32(w + 0x18)) {
+        uint32_t text = MEM32(w + 0xE8);
+        if (text >= 0x70010000u && text < 0x70010006u) {
+            if (!(MEM32(w + 0x74) & 2) || *n >= 8) continue;
+            float kw = legend_width(w);
+            int32_t x = fit_home(w);
+            FitLegend *l = &out[(*n)++];
+            l->w = w; l->y = SMEM32(w + 0x50); l->dx = 0;
+            l->key_left = kw >= 0 ? x + SMEM32(w + 0x54) - (int32_t)kw : x;
+            l->right = x + SMEM32(w + 0x54);
+            for (uint32_t c = MEM32(w + 0x1C); valid_widget(c); c = MEM32(c + 0x18)) {
+                float cw = legend_width(c);
+                int32_t end = fit_home(c) + (cw >= 0 ? (int32_t)cw : SMEM32(c + 0x54));
+                if (end > l->right) l->right = end;
+            }
+            continue;
+        }
+        if (depth < 12) fit_collect(MEM32(w + 0x1C), depth + 1, out, n, budget);
+    }
+}
+static void fit_form(uint32_t form) {
+    if (!valid_widget(form)) return;
+    FitLegend l[8]; int n = 0, budget = 1500;
+    fit_collect(MEM32(form + 0x38), 0, l, &n, &budget);
+    for (int i = 1; i < n; i++)   /* left to right, then by row */
+        for (int j = i; j > 0 && (l[j].key_left < l[j - 1].key_left); j--) { FitLegend t = l[j]; l[j] = l[j - 1]; l[j - 1] = t; }
+    for (int i = 0; i < n; i++) {
+        if (l[i].dx) continue;   /* already placed as part of an earlier row */
+        int row[8], m = 0;
+        for (int j = i; j < n; j++) if (l[j].y - l[i].y < 10 && l[i].y - l[j].y < 10) row[m++] = j;
+        int first = -1;
+        for (int k = 1; k < m; k++) {
+            FitLegend *a = &l[row[k - 1]], *b = &l[row[k]];
+            int32_t need = a->right + a->dx + FIT_GAP - b->key_left;
+            b->dx = need > 0 ? need : 0;
+            if (b->dx && first < 0) first = k - 1;
+        }
+        if (first >= 0) {
+            /* The row keeps its authored right end (the panel frame is just past it: French pause menu
+             * "Selectionner" ran onto the frame), so a row that grew moves left as a block, and a legend
+             * further left that the block would then touch moves left with it. */
+            FitLegend *last = &l[row[m - 1]];
+            int32_t limit = last->right < FIT_RIGHT ? last->right : FIT_RIGHT;
+            int32_t excess = last->right + last->dx - limit;
+            if (excess > 0) {
+                for (int k = first; k < m; k++) l[row[k]].dx -= excess;
+                for (int k = first - 1; k >= 0; k--) {
+                    FitLegend *a = &l[row[k]], *b = &l[row[k + 1]];
+                    int32_t over = a->right + a->dx + FIT_GAP - (b->key_left + b->dx);
+                    if (over <= 0) break;
+                    a->dx -= over;
+                }
+            }
+            if (getenv("RECOMP_FOOTER_TRACE")) {
+                static uint32_t traced[8]; static unsigned nt; unsigned t;
+                for (t = 0; t < 8 && traced[t] != l[row[first]].w; t++) {}
+                if (t == 8) {
+                    traced[nt++ % 8] = l[row[first]].w;
+                    for (int k = 0; k < m; k++)
+                        fprintf(stderr, "[PC-FOOTER] fit %08X key %u drawn %d..%d moves %d\n", l[row[k]].w, MEM32(l[row[k]].w + 0xE8) - 0x70010000u,
+                                l[row[k]].key_left, l[row[k]].right, l[row[k]].dx);
+                }
+            }
+        }
+        for (int k = 0; k < m; k++) if (!l[row[k]].dx) l[row[k]].dx = 0x7FFFFFFF;   /* mark the row done */
+    }
+    for (int i = 0; i < n; i++) {
+        int32_t dx = l[i].dx == 0x7FFFFFFF ? 0 : l[i].dx;
+        fit_move(l[i].w, dx);
+        for (uint32_t c = MEM32(l[i].w + 0x1C); valid_widget(c); c = MEM32(c + 0x18)) fit_move(c, dx);
+    }
+}
+/* owner: the menu object (its active forms), or 0 for the top modal dialog; form: one form's tree. */
+void ma2_gui_footer_fit(uint32_t owner, uint32_t form) {
+    if (form) { fit_form(form); return; }
+    if (!owner) {
+        uint32_t begin = MEM32(0x5240D0), end = MEM32(0x5240D4);
+        if (end <= begin || end - begin > 4096) return;
+        fit_form(MEM32(MEM32(end - 4) + 4));
+        return;
+    }
+    if (!valid_widget(owner)) return;
+    uint32_t begin = MEM32(owner + 4), end = MEM32(owner + 8);
+    if (end < begin || end - begin > 1024) return;
+    for (uint32_t e = begin; e < end; e += 4) {
+        uint32_t f = MEM32(e);
+        if (valid_widget(f) && (MEM32(f + 0x4C) & 3) == 3) fit_form(f);
+    }
 }
 static uint32_t legend_find(uint32_t w, int depth, uint32_t text, int *budget) {
     for (; valid_widget(w) && --*budget > 0; w = MEM32(w + 0x18)) {

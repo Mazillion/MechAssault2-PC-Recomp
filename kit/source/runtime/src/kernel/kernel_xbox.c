@@ -149,6 +149,20 @@ NTSTATUS __stdcall xbox_XeUnloadSection(PXBE_SECTION_HEADER Section)
  *   - DVD Region: Region 1 (North America)
  * ============================================================================ */
 
+/* XC_LANGUAGE, set by the host from its own settings before the title starts. */
+static volatile ULONG g_xbox_language = 1;
+
+void xbox_set_language(ULONG language)
+{
+    if (language >= 1 && language <= 6)
+        g_xbox_language = language;
+}
+
+ULONG xbox_get_language(void)
+{
+    return g_xbox_language;
+}
+
 NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
     ULONG ValueIndex, PULONG Type, PVOID Value, ULONG ValueLength, PULONG ResultLength)
 {
@@ -160,9 +174,10 @@ NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
 
     switch (ValueIndex) {
     case XC_LANGUAGE:
-        /* English = 1 */
+        /* The console language: 1 English (the default), 2 Japanese, 3 German, 4 French,
+         * 5 Spanish, 6 Italian. The host sets it before the title starts. */
         if (ValueLength >= sizeof(ULONG)) {
-            *(PULONG)Value = 1;
+            *(PULONG)Value = g_xbox_language;
             if (Type) *Type = 4; /* REG_DWORD */
             if (ResultLength) *ResultLength = sizeof(ULONG);
         }

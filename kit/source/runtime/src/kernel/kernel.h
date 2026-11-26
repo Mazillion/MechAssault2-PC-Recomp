@@ -986,6 +986,8 @@ extern PVOID            xbox_IdexChannelObject;
 
 /* EEPROM / Non-Volatile Settings */
 NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(ULONG ValueIndex, PULONG Type, PVOID Value, ULONG ValueLength, PULONG ResultLength);
+void xbox_set_language(ULONG language);   /* XC_LANGUAGE: 1 EN, 2 JA, 3 DE, 4 FR, 5 ES, 6 IT */
+ULONG xbox_get_language(void);
 NTSTATUS __stdcall xbox_ExSaveNonVolatileSetting(ULONG ValueIndex, ULONG Type, PVOID Value, ULONG ValueLength);
 
 /* ---- AV Pack types (returned by AvSendTVEncoderOption) ---- */

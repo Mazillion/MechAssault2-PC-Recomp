@@ -2,6 +2,7 @@
 #include "recomp/gen/recomp_types.h"
 #include "recomp/gen/recomp_funcs.h"
 #include "pc_settings.h"
+#include "pc_lang.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <windows.h>
@@ -63,7 +64,7 @@ uint32_t ma2_gui_dialog(uint32_t title,uint32_t message) {
     PUSH32(esp,0x001F35F5);RECOMP_ABI_CALL(0x001FB975,sub_001FB975);
     uint32_t result=eax;restore_registers(&r);
     uint32_t form=dialog_form(result);
-    ma2_gui_text(ma2_gui_find(form,0x466),ma2_pc_wide(L"Exit game"));
+    ma2_gui_text(ma2_gui_find(form,0x466),ma2_pc_wide(ma2_text(MA2_T_EXIT_ITEM)));
     return result;
 }
 uint32_t ma2_gui_dialog_result(uint32_t dialog) {

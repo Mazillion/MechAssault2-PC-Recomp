@@ -1621,6 +1621,18 @@ static void bridge_ExQueryNonVolatileSetting(void)
         value_length,
         result_va ? (PULONG)&BRIDGE_MEM32(result_va) : NULL);
 
+    /* RECOMP_LANG_TRACE=1: who asks for the language, and when. The XDK's XGetLanguage keeps a
+     * standard frame, so [ebp+4] is its caller in the title. */
+    if (value_index == XC_LANGUAGE) {
+        static int trace = -1;
+        if (trace < 0) { const char *e = getenv("RECOMP_LANG_TRACE"); trace = e && *e && *e != '0'; }
+        if (trace) {
+            extern RECOMP_TLS uint32_t g_ebp;
+            fprintf(stderr, "[LANG] XC_LANGUAGE=%u asked from %08X (via %08X) t=%lu ms\n",
+                (unsigned)xbox_get_language(), g_ebp ? BRIDGE_MEM32(g_ebp + 4) : 0u,
+                BRIDGE_MEM32(g_esp - 4), (unsigned long)GetTickCount());
+        }
+    }
     g_eax = (uint32_t)st;
 }
 
