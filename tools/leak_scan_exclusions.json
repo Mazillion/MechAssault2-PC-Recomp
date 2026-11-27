@@ -14,6 +14,11 @@
    "public": "kit/source/runtime/src/kernel/nv2a_texture.c",
    "private": "ghidra/*/sub_*.c",
    "reason": "Not a leak: shipped own code since 1.0.9. The shared runs are switch/case lists of NV2A texture format codes (hardware enum values) that the console's graphics library also switches on; no game logic."
+  },
+  {
+   "public": "kit/source/runtime/src/kernel/nv2a_texture.c",
+   "private": "hooks/src/*.c",
+   "reason": "Not a leak: shipped own code since 1.0.9. The shared run is a bare switch/case list of small integer codes (NV2A texture formats here, game mode ids in the private file); no code or logic in common."
   }
  ]
 }
