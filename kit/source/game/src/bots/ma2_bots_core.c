@@ -5273,10 +5273,19 @@ static void bot_summary(void)
  * harvest launches only, never in play. Every <s> seconds of match time the human is set down near the next bot (tour_tick below),
  * and while the tour runs this pad turns the camera slowly, looks up and down, jumps and fires now and then, so the shaders of the
  * fights (weapons, jump jets, explosions, death blasts) are drawn and harvested. Off: the pad is the player's as always. */
-static volatile LONG g_tour_on, g_tour_aim;
+static volatile LONG g_tour_on, g_tour_aim, g_tour_hold, g_tour_ticks;
+/* The harvest walk (scenario/ma2_scenario.c): player ticks with the tour running so far (the level is in play: any cutscene
+ * is over), and a hold while it leaves a level through the pause menu (the pad must not press anything there). A new level
+ * load lifts the hold. */
+LONG ma2_bot_seed_tour_ticks(void) { return InterlockedCompareExchange(&g_tour_ticks, 0, 0); }
+void ma2_bot_seed_tour_hold(int hold)
+{
+    InterlockedExchange(&g_tour_hold, hold ? 1 : 0);
+    if (hold) { InterlockedExchange(&g_tour_on, 0); InterlockedExchange(&g_tour_aim, 0); }
+}
 int ma2_bot_test_human_pad(float *v)
 {
-    if (!InterlockedCompareExchange(&g_tour_on, 0, 0)) return 0;
+    if (!InterlockedCompareExchange(&g_tour_on, 0, 0) || InterlockedCompareExchange(&g_tour_hold, 0, 0)) return 0;
     for (int i = 0; i < 20; i++) v[i] = 0.f;
     DWORD t = GetTickCount();
     if (InterlockedCompareExchange(&g_tour_aim, 0, 0)) {   /* a bot was set down ahead: hold the aim and keep firing at it */
@@ -5334,15 +5343,19 @@ static int tour_hp(uint32_t a, int full)
  * scenery, lights, fog, enemies and their fire are drawn. */
 static void tour_campaign(uint32_t player)
 {
-    static uint32_t first; static double next, t0 = -1.0; static int hops;
-    if (!first) first = player;
+    static uint32_t first; static double next, t0 = -1.0; static int hops; static DWORD seen;
+    const DWORD wall = GetTickCount();
+    if (!first || wall - seen > 1000u) { first = player; t0 = -1.0; }   /* the first tick of a new level (or after a load) */
     if (player != first) return;
+    seen = wall;
     double now = MEMD(VA_GAME_TIME);
     if (t0 < 0.0 || now < t0 - 1.0) { t0 = now; next = now + 6.0; hops = 0; }
     uint32_t a = player_actor(player);
     InterlockedExchange(&g_tour_aim, 0);
-    InterlockedExchange(&g_tour_on, a != 0 && now - t0 > 3.0);
-    if (!a) return;
+    const int on = a != 0 && now - t0 > 3.0 && !MEM8(VA_PAUSED) && !InterlockedCompareExchange(&g_tour_hold, 0, 0);
+    InterlockedExchange(&g_tour_on, on);
+    if (on) InterlockedIncrement(&g_tour_ticks);
+    if (!a || !on) return;
     tour_hp(a, 1);
     if (now < next) return;
     next = now + tour_period();
@@ -5690,14 +5703,28 @@ void ma2_bot_player_tick(uint32_t player)
          * next live bot down 28 m in front of the human (outside the death blast's reach) and, in a 'Mech or BattleArmor, drop it
          * to 1 health, so the human's fire destroys it in view; the third sets the human down at a random spot on the map to sweep
          * the scenery. The human's own 'Mech is kept at full health. */
-        static double next; static int who, hops;
+        static double next, aimed_at; static int who, hops, aimed_kind; static uint32_t aimed_player, aimed_actor; static Ma2Vec3 aimed_pos;
         const double hop = tour_period();
         const Ma2World *w = &g_rt.world;
-        if (w->time < next - hop - 1.0) next = 0.0;   /* a new match */
-        InterlockedExchange(&g_tour_on, w->time > 3.0);
+        if (w->time < next - hop - 1.0) { next = 0.0; aimed_player = 0; }   /* a new match */
+        const int on = w->time > 3.0 && !InterlockedCompareExchange(&g_tour_hold, 0, 0);
+        InterlockedExchange(&g_tour_on, on);
+        if (on) InterlockedIncrement(&g_tour_ticks);
         const Ma2PlayerView *me = NULL;
         for (int i = 0; i < w->nplayers; i++) if (w->players[i].is_human && !w->players[i].is_bot && w->players[i].alive && w->players[i].actor) { me = &w->players[i]; break; }
         if (me) tour_hp(me->actor, 1);
+        if (aimed_player) {   /* the bot set down last: destroyed yet? (the proof that the blasts happen in view) */
+            const Ma2PlayerView *q = NULL;
+            for (int i = 0; i < w->nplayers; i++) if (w->players[i].player == aimed_player) { q = &w->players[i]; break; }
+            if (q && q->alive && q->actor == aimed_actor) aimed_pos = q->pos;
+            else {
+                float dx = me ? aimed_pos.x - me->pos.x : 0.f, dz = me ? aimed_pos.z - me->pos.z : 0.f;
+                float off = me ? fabsf(remainderf(atan2f(dx, dz) - me->yaw, 6.2831853f)) * 57.29578f : -1.f;
+                fprintf(stderr, "[SEED-HARVEST] t=%.1f tour: bot %08X (kind %d) destroyed %.1f s after it was set down, %.0f m from the human, %.0f deg off the human's heading\n",
+                        w->time, aimed_actor, aimed_kind, w->time - aimed_at, sqrtf(dx * dx + dz * dz), off);
+                aimed_player = 0;
+            }
+        }
         if (w->time > 5.0 && w->time >= next && me) {
             next = w->time + hop;
             if (++hops % 3) {
@@ -5711,6 +5738,7 @@ void ma2_bot_player_tick(uint32_t player)
                     body_teleport(q->actor, to);
                     int low = tour_hp(q->actor, 0);
                     InterlockedExchange(&g_tour_aim, 1);
+                    aimed_player = q->player; aimed_actor = q->actor; aimed_kind = q->kind; aimed_at = w->time; aimed_pos = to;
                     fprintf(stderr, "[SEED-HARVEST] t=%.1f tour %d: bot %08X (kind %d%s) set down in front of the human (kind %d) at %.0f,%.0f,%.0f\n",
                             w->time, hops, q->actor, q->kind, low ? ", 1 health" : "", me->kind, to.x, to.y, to.z);
                     break;

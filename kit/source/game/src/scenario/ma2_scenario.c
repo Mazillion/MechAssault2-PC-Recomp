@@ -1160,27 +1160,96 @@ static void test_args(void)
 /* "--seed-harvest-mission <n> [--harvest-seconds <s>] --quick-test" does the same for the n-th mission of the retail campaign
  * (the game's own Campaign Mission Picker, every mission unlocked for this run only: Custom Scenarios mode's save-name swap and
  * profile snapshot keep the player's campaign untouched). Past the end of the picker: "[SEED-HARVEST] no mission" and close. */
-static struct { int on, map, mission, seconds; char name[96]; } g_harvest = { 0, -1, -1, 75, "" };
+/* "--seed-harvest-all" (with either of the above as the start): every level in one launch, the boot paid once. A level ends
+ * when its shaders stop coming ("--harvest-min <s>" seconds in play at least, then "--harvest-quiet <s>" with no new source;
+ * "--harvest-seconds <s>" at most); the walk leaves it through pause > Quit to Main Hub > Yes (> the results), goes on with
+ * the next mission or map, then the other list, and closes the game after the last one or after "--harvest-budget <s>".
+ * Cutscenes are skipped the player's way (Space, the game's own skip). A level the campaign loads by itself (after a
+ * cinema) is harvested too, and a level met again is left at once. */
+static struct {
+    int on, map, mission, seconds; char name[96];
+    int all, min, quiet, budget, ffa, maps_done, missions_done, levels, in_level, nseen, cfg_again;
+    volatile LONG home;                   /* 0 in a level or walking into one; 1 leaving it; 2 it ended by itself */
+    volatile LONG level_seq, level_at;    /* real level loads; tick of this level's first match frame (0: none yet) */
+    DWORD start_at, press_at, hub_at;
+    char world[64], seen[96][40];
+} g_harvest = { 0, -1, -1, 30, "" };
 static void harvest_args(void)
 {
     int argc = 0;
     LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    g_harvest.min = 6; g_harvest.quiet = 3; g_harvest.budget = 0;
+    for (int i = 1; argv && i < argc; i++) if (!_wcsicmp(argv[i], L"--seed-harvest-all")) g_harvest.all = 1;
     for (int i = 1; argv && i + 1 < argc; i++) {
         if (!_wcsicmp(argv[i], L"--seed-harvest")) { g_harvest.map = _wtoi(argv[i + 1]); g_harvest.on = g_harvest.map >= 0; }
         else if (!_wcsicmp(argv[i], L"--seed-harvest-mission")) { g_harvest.mission = _wtoi(argv[i + 1]); g_harvest.on = g_harvest.mission >= 0; if (g_harvest.on) g_harvest.map = -1; }
         else if (!_wcsicmp(argv[i], L"--harvest-seconds")) { int v = _wtoi(argv[i + 1]); if (v >= 5 && v <= 3600) g_harvest.seconds = v; }
+        else if (!_wcsicmp(argv[i], L"--harvest-min")) { int v = _wtoi(argv[i + 1]); if (v >= 0 && v <= 600) g_harvest.min = v; }
+        else if (!_wcsicmp(argv[i], L"--harvest-quiet")) { int v = _wtoi(argv[i + 1]); if (v >= 1 && v <= 600) g_harvest.quiet = v; }
+        else if (!_wcsicmp(argv[i], L"--harvest-budget")) { int v = _wtoi(argv[i + 1]); if (v >= 10 && v <= 36000) g_harvest.budget = v; }
     }
     if (argv) LocalFree(argv);
+    g_harvest.start_at = GetTickCount();
 }
 static void quick_close(const char *why);
-static DWORD WINAPI harvest_timer(LPVOID unused)
+static void post_key(unsigned vk);
+LONG nv2a_shader_harvest_count(void);      /* kernel/nv2a_shader_cache.c */
+LONG ma2_bot_seed_tour_ticks(void);        /* bots/ma2_bots_core.c */
+void ma2_bot_seed_tour_hold(int hold);
+static void harvest_finish(const char *why)
+{
+    fprintf(stderr, "[SEED-HARVEST] all done: %s; %d level(s), %ld source(s), %u s\n", why, g_harvest.levels, nv2a_shader_harvest_count(),
+            (GetTickCount() - g_harvest.start_at) / 1000u); fflush(stderr);
+    quick_close("seed harvest done");
+}
+/* The level is over for the harvest (1: we leave it; 2: it ended by itself): the next entry of the list, or the end. */
+static void harvest_leave(LONG why)
+{
+    ma2_bot_seed_tour_hold(1);
+    g_harvest.levels++;
+    if (g_harvest.mission >= 0) g_harvest.mission++; else g_harvest.map++;
+    g_harvest.name[0] = 0; g_harvest.press_at = 0; g_harvest.hub_at = 0; g_harvest.cfg_again = 0;
+    InterlockedExchange(&g_harvest.level_at, 0);
+    InterlockedExchange(&g_harvest.home, why);
+    if (!g_harvest.all) { harvest_finish("one level"); return; }
+    if (g_harvest.budget && GetTickCount() - g_harvest.start_at >= (DWORD)g_harvest.budget * 1000u) harvest_finish("the time budget is used up");
+}
+/* End of the mission list (maps = 0) or of the map list (maps = 1): on to the other list (1), or the end (0). */
+static int harvest_next_list(int maps)
+{
+    if (maps) g_harvest.maps_done = 1; else g_harvest.missions_done = 1;
+    if (!g_harvest.all || (g_harvest.maps_done && g_harvest.missions_done)) { harvest_finish(maps ? "past the last map" : "past the last mission"); return 0; }
+    if (maps) { g_harvest.map = -1; g_harvest.mission = 0; } else { g_harvest.mission = -1; g_harvest.map = 0; }
+    g_harvest.name[0] = 0; g_harvest.press_at = 0; g_harvest.hub_at = 0; g_harvest.cfg_again = 0;
+    fprintf(stderr, "[SEED-HARVEST] on to the %s\n", maps ? "campaign missions" : "multiplayer maps"); fflush(stderr);
+    InterlockedExchange(&g_harvest.home, 1);
+    return 1;
+}
+/* One thread for the launch: per level, the cutscene skip until the player is in play, and the stop rule. */
+static DWORD WINAPI harvest_watch(LPVOID unused)
 {
     (void)unused;
-    Sleep((DWORD)g_harvest.seconds * 1000u);
-    fprintf(stderr, "[SEED-HARVEST] done: %d s in the %s on %s %d '%s'\n", g_harvest.seconds, g_harvest.mission >= 0 ? "mission" : "match",
-            g_harvest.mission >= 0 ? "mission" : "map", g_harvest.mission >= 0 ? g_harvest.mission : g_harvest.map, g_harvest.name); fflush(stderr);
-    quick_close("seed harvest done");
-    return 0;
+    LONG seq = -1, count = 0, ticks0 = 0;
+    DWORD at = 0, live = 0, last_new = 0, space = 0;
+    for (;;) {
+        Sleep(100);
+        const DWORD now = GetTickCount();
+        if (g_harvest.home || !g_harvest.level_at) { seq = -1; continue; }
+        LONG s = g_harvest.level_seq, c = nv2a_shader_harvest_count();
+        if (s != seq) { seq = s; at = now; live = 0; last_new = now; count = c; ticks0 = ma2_bot_seed_tour_ticks(); space = 0; }
+        if (c != count) { count = c; last_new = now; }
+        if (!live && ma2_bot_seed_tour_ticks() - ticks0 > 5) {
+            live = now;
+            fprintf(stderr, "[SEED-HARVEST] level '%s': in play %u ms after its first frame, %ld source(s) so far\n", g_harvest.world, now - at, c); fflush(stderr);
+        }
+        if (!live && now - space > 400) { space = now; post_key(VK_SPACE); }   /* the player's cutscene skip */
+        const int flat = live && now - live >= (DWORD)g_harvest.min * 1000u && now - last_new >= (DWORD)g_harvest.quiet * 1000u;
+        if (flat || now - at >= (DWORD)g_harvest.seconds * 1000u) {
+            fprintf(stderr, "[SEED-HARVEST] level done: '%s' (%s) after %u ms, %u ms in play, %ld source(s) in all, the last new one %u ms before\n",
+                    g_harvest.world, flat ? "no new shaders" : "time limit", now - at, live ? now - live : 0u, c, now - last_new); fflush(stderr);
+            harvest_leave(1);
+        }
+    }
 }
 /* After scan(): arm the walk for a seed harvest (returns 1), whatever scenarios there are. */
 static int harvest_arm(void)
@@ -1191,19 +1260,24 @@ static int harvest_arm(void)
     harvest_args();
     if (!g_harvest.on) return 0;
     g_focus = -1;
+    test_args();   /* the bot rows for the maps (also when the walk starts with the missions) */
+    if (!g_auto.mode[0]) snprintf(g_auto.mode, sizeof g_auto.mode, "%s", "TeamDestruction");
+    g_auto.gametype = mode_number(g_auto.mode);
     if (g_harvest.mission >= 0) {
-        fprintf(stderr, "[SEED-HARVEST] armed: campaign mission %d, %d s\n", g_harvest.mission, g_harvest.seconds); fflush(stderr);
+        g_harvest.ffa = g_auto.red < 0 && g_auto.blue < 0 ? -1 : (g_auto.red > 0 ? g_auto.red : 0) + (g_auto.blue > 0 ? g_auto.blue : 0);
+        fprintf(stderr, "[SEED-HARVEST] armed: campaign mission %d%s, at most %d s a level (in play %d s, then %d s without a new shader)\n",
+                g_harvest.mission, g_harvest.all ? " and on" : "", g_harvest.seconds, g_harvest.min, g_harvest.quiet); fflush(stderr);
         g_auto.state = AUTO_RUN;
         g_auto.since = GetTickCount();
         return 1;
     }
-    test_args();
     if (!g_auto.mode[0]) snprintf(g_auto.mode, sizeof g_auto.mode, "%s", "TeamDestruction");
     g_auto.gametype = mode_number(g_auto.mode);
     if (g_auto.gametype < 0) { fprintf(stderr, "[SEED-HARVEST] unknown mode %s\n", g_auto.mode); g_harvest.on = 0; return 1; }
     int ffa = g_auto.red < 0 && g_auto.blue < 0 ? -1 : (g_auto.red > 0 ? g_auto.red : 0) + (g_auto.blue > 0 ? g_auto.blue : 0);
     if (g_auto.red >= 0 || g_auto.blue >= 0 || g_auto.skill >= 0)
         ma2_bots_test_config(g_auto.red, g_auto.blue, ffa, g_auto.skill > 4 ? 4 : g_auto.skill);
+    g_harvest.ffa = ffa;
     fprintf(stderr, "[SEED-HARVEST] armed: map %d as %s (type %d), bots red %d blue %d, %d s\n",
             g_harvest.map, g_auto.mode, g_auto.gametype, g_auto.red, g_auto.blue, g_harvest.seconds); fflush(stderr);
     g_auto.state = AUTO_RUN;
@@ -1446,8 +1520,40 @@ static void drop_level_assets(void)
     g_level_assets[0] = 0; g_level_fs = 0;
 }
 
+/* Seed harvest: a real level (not the front end's 3DLobby) loads or unloads. */
+static void harvest_level_loaded(void)
+{
+    if (!g_harvest.on) return;
+    char path[0x104], low[64];
+    const char *b = level_world(path, sizeof path);
+    size_t k = 0;
+    for (; b && b[k] && k + 1 < sizeof low; k++) low[k] = (char)tolower((unsigned char)b[k]);
+    low[k] = 0;
+    if (!low[0] || strstr(low, "lobby")) return;
+    g_harvest.in_level = 1;
+    snprintf(g_harvest.world, sizeof g_harvest.world, "%s", b);
+    InterlockedExchange(&g_harvest.level_at, 0);
+    InterlockedIncrement(&g_harvest.level_seq);
+    int again = 0;
+    for (int i = 0; i < g_harvest.nseen; i++) if (!strcmp(g_harvest.seen[i], low)) again = 1;
+    if (!again && g_harvest.nseen < 96) snprintf(g_harvest.seen[g_harvest.nseen++], sizeof g_harvest.seen[0], "%s", low);
+    if (InterlockedCompareExchange(&g_harvest.home, 0, 2) == 2) fprintf(stderr, "[SEED-HARVEST] the campaign went on by itself\n");
+    if (!g_harvest.home) ma2_bot_seed_tour_hold(0);
+    fprintf(stderr, "[SEED-HARVEST] level load %ld: '%s' (%s %d)%s, %u s into the harvest\n", g_harvest.level_seq, b, g_harvest.mission >= 0 ? "mission" : "map",
+            g_harvest.mission >= 0 ? g_harvest.mission : g_harvest.map, again ? ", harvested already: leaving" : "", (GetTickCount() - g_harvest.start_at) / 1000u);
+    fflush(stderr);
+    if (again && !g_harvest.home) harvest_leave(1);
+}
+static void harvest_level_unloaded(void)
+{
+    if (!g_harvest.on || !g_harvest.in_level) return;
+    g_harvest.in_level = 0;
+    if (!g_harvest.home) { fprintf(stderr, "[SEED-HARVEST] level '%s' ended by itself\n", g_harvest.world); fflush(stderr); harvest_leave(2); }
+}
+
 void ma2_scn_level_unload(void)
 {
+    harvest_level_unloaded();
     msg_level_changed();
     end_level_changed();
     quick_level_unloaded();
@@ -1459,6 +1565,7 @@ void ma2_scn_level_load(void)
 {
     msg_level_changed();
     end_level_changed();
+    harvest_level_loaded();
     if (!g_ready) return;
     const Scn *s = level_scenario();
     if (s || !level_checkpoint()) g_level_last = s;
@@ -1866,6 +1973,7 @@ static int choose_item(uint32_t menu, uint32_t form, uint32_t action)
 
 static void auto_give_up(const char *why)
 {
+    if (g_harvest.on) { fprintf(stderr, "[SEED-HARVEST] the walk stopped: %s\n", why); harvest_finish("the walk stopped"); g_auto.state = AUTO_OFF; return; }
     auto_log("gave up %s; the menus are yours", why);
     editor_note(ma2_text(MA2_T_ED_TEST_NO_START));
     g_auto.state = AUTO_OFF;
@@ -1932,7 +2040,7 @@ static void auto_newgame(uint32_t menu)
             if (++g_auto.ng_wait < 30) return;
             if ((uint32_t)g_harvest.map >= n) {
                 fprintf(stderr, "[SEED-HARVEST] no map %d: the %s list has %u maps\n", g_harvest.map, g_auto.mode, n); fflush(stderr);
-                g_auto.state = AUTO_OFF; quick_close("seed harvest: no such map");
+                g_auto.state = AUTO_OFF; harvest_next_list(1);
                 return;
             }
             uint32_t item = MEM32(map + 0xAC) + (uint32_t)g_harvest.map * 0x1C, value = MEM32(item + 0xC);
@@ -1996,7 +2104,7 @@ static int harvest_picker(uint32_t object)
     if (want >= n) {
         fprintf(stderr, "[SEED-HARVEST] no mission %u: the campaign picker has %u\n", want, n); fflush(stderr);
         g_auto.state = AUTO_OFF;
-        quick_close("seed harvest: no such mission");
+        harvest_next_list(0);
         return 1;
     }
     uint32_t item = MEM32(barrel + 0xAC) + want * 0x1C, value = MEM32(item + 0xC);
@@ -2011,17 +2119,103 @@ static int harvest_picker(uint32_t object)
     return 1;
 }
 
+#define PAUSE_VT        0x004827B0u
+#define QUIT_CONFIRM_VT 0x0048BFE8u   /* pause -> Quit (p_quit.ggf) */
+#define RESULTS_VT      0x00482638u   /* end-of-match results, also after pause -> Quit */
+/* Focus `w` on `menu` and press select, as a mouse click does (any item kind). */
+static void harvest_click(uint32_t menu, uint32_t w)
+{
+    FullRegs f; full_save(&f);
+    edi = menu; esi = w; ebx = 0;
+    PUSH32(esp, 0x001CAEA0u); RECOMP_ABI_CALL(0x001CAD40u, sub_001CAD40);
+    full_restore(&f);
+    pc_input_menu_click();
+}
+/* The confirm box's Yes: the topmost item with an action (Yes sits above No). */
+static uint32_t harvest_top_item(uint32_t w, int depth, uint32_t best, int *budget)
+{
+    for (; valid_widget(w) && --*budget > 0; w = MEM32(w + 0x18)) {
+        if (MEM32(w + 0x70) && MEM32(w + 0x48) != 5 && (!best || (int32_t)MEM32(w + 0x50) < (int32_t)MEM32(best + 0x50))) best = w;
+        if (depth < 8) best = harvest_top_item(MEM32(w + 0x1C), depth + 1, best, budget);
+    }
+    return best;
+}
+static void harvest_rearm(const char *where)
+{
+    InterlockedExchange(&g_harvest.home, 0);
+    g_auto.state = AUTO_RUN; g_auto.object = 0; g_auto.acted = 0; g_auto.tries = 0; g_auto.ng_phase = 0; g_auto.ng_wait = 0;
+    g_auto.since = GetTickCount();
+    if (g_harvest.mission >= 0) fprintf(stderr, "[SEED-HARVEST] next: mission %d (from %s)\n", g_harvest.mission, where);
+    else fprintf(stderr, "[SEED-HARVEST] next: map %d (from %s)\n", g_harvest.map, where);
+    fflush(stderr);
+}
+/* Seed harvest, every menu frame: note the level's first match frame; while leaving a level, one step at a time (1 = done
+ * here). */
+static int harvest_frame(uint32_t object, uint32_t vtable)
+{
+    if (!g_harvest.on) return 0;
+    const DWORD now = GetTickCount();
+    if (!g_harvest.home) {
+        if (vtable == INGAME_VT && !g_harvest.level_at) InterlockedExchange(&g_harvest.level_at, (LONG)(now | 1u));
+        return 0;
+    }
+    if (!g_harvest.cfg_again && g_harvest.mission < 0) {   /* the bot rows again, before the next New Game binds them */
+        g_harvest.cfg_again = 1;
+        if (g_auto.red >= 0 || g_auto.blue >= 0 || g_auto.skill >= 0) ma2_bots_test_config(g_auto.red, g_auto.blue, g_harvest.ffa, g_auto.skill > 4 ? 4 : g_auto.skill);
+    }
+    if (vtable != HUB_MENU_VT) g_harvest.hub_at = 0;
+    const uint32_t form = valid_widget(object) ? ready_form(object) : 0;
+    const int next_map = g_harvest.mission < 0;
+    switch (vtable) {
+    case NEWGAME_VT: case MULTI_MENU_VT:
+        if (next_map && form) { harvest_rearm(vtable == NEWGAME_VT ? "New Game" : "Multiplayer"); return 0; }
+        break;
+    case MISSION_PICKER_VT:
+        if (!next_map && form) { harvest_rearm("the mission picker"); return 0; }
+        break;
+    case HUB_MENU_VT:   /* the game may go on to the picker by itself: a moment on the hub first */
+        if (!form) return 1;
+        if (!g_harvest.hub_at) g_harvest.hub_at = now;
+        if (now - g_harvest.hub_at >= 1200u) harvest_rearm("the hub");
+        return 1;
+    }
+    if (!form && vtable != INGAME_VT) return 1;
+    if (g_harvest.press_at && now - g_harvest.press_at < 1200u) return 1;
+    g_harvest.press_at = now;
+    switch (vtable) {
+    case INGAME_VT: post_key(VK_ESCAPE); fprintf(stderr, "[SEED-HARVEST] leaving: Esc\n"); break;
+    case PAUSE_VT: {
+        uint32_t w = ma2_gui_find(form, 600);   /* Quit to Main Hub (offline; text 0xE) */
+        if (valid_widget(w) && MEM32(w + 0x48) != 5) { harvest_click(object, w); fprintf(stderr, "[SEED-HARVEST] leaving: pause > Quit to Main Hub\n"); }
+        else { post_key(VK_ESCAPE); fprintf(stderr, "[SEED-HARVEST] leaving: the pause menu has no Quit item: Esc\n"); }
+        break;
+    }
+    case QUIT_CONFIRM_VT: {
+        int budget = 400;
+        uint32_t w = harvest_top_item(MEM32(form + 0x38), 0, 0, &budget);
+        if (w) { harvest_click(object, w); fprintf(stderr, "[SEED-HARVEST] leaving: Yes (action %u)\n", MEM32(w + 0x70)); }
+        else post_key(VK_RETURN);
+        break;
+    }
+    case RESULTS_VT: case HUB_START_VT: post_key(VK_RETURN); fprintf(stderr, "[SEED-HARVEST] leaving: menu %08X: Enter\n", vtable); break;
+    default: post_key(VK_ESCAPE); fprintf(stderr, "[SEED-HARVEST] leaving: menu %08X: Esc\n", vtable); break;
+    }
+    fflush(stderr);
+    return 1;
+}
+
 /* One step per menu frame while a Test launch is being walked in. */
 static void auto_frame(uint32_t object, uint32_t vtable)
 {
+    if (harvest_frame(object, vtable)) return;
     if (g_auto.state == AUTO_OFF) return;
     if (vtable == INGAME_VT) {
         if (g_harvest.on) {
             if (g_harvest.mission >= 0) fprintf(stderr, "[SEED-HARVEST] in the mission %d '%s' (%u ms after the last step)\n", g_harvest.mission, g_harvest.name, GetTickCount() - g_auto.since);
             else fprintf(stderr, "[SEED-HARVEST] in the match on map %d '%s' (%u ms after the last step)\n", g_harvest.map, g_harvest.name, GetTickCount() - g_auto.since);
             fflush(stderr);
-            HANDLE t = CreateThread(NULL, 0, harvest_timer, NULL, 0, NULL);
-            if (t) CloseHandle(t);
+            static int watching;
+            if (!watching) { HANDLE t = CreateThread(NULL, 0, harvest_watch, NULL, 0, NULL); if (t) { CloseHandle(t); watching = 1; } }
             g_auto.state = AUTO_OFF;
             ma2_bots_test_release(0);
             return;
@@ -2124,9 +2318,6 @@ static void auto_frame(uint32_t object, uint32_t vtable)
  *     Main Hub, mission complete/failed) closes the game the way Exit Game does (WM_CLOSE). After
  *     pause -> Quit the results screen is confirmed for the player: they already chose to leave.
  * The window's close button exits as always. Without the flag nothing here runs. */
-#define PAUSE_VT        0x004827B0u
-#define QUIT_CONFIRM_VT 0x0048BFE8u   /* pause -> Quit (p_quit.ggf) */
-#define RESULTS_VT      0x00482638u   /* end-of-match results, also after pause -> Quit */
 #define CREDITS_VT      0x0048BD88u
 int pc_display_movie_active(void);   /* platform/pc_frontend.c */
 void pc_input_movie_skip(void);
@@ -2141,7 +2332,7 @@ static DWORD WINAPI quick_movies(LPVOID unused)
 {
     (void)unused;
     int was = 0; DWORD since = 0, pressed = 0;
-    while (!g_quick_in_game && !g_intro_done) {
+    while (g_harvest.on || (!g_quick_in_game && !g_intro_done)) {
         int on = pc_display_movie_active();
         if (on) {
             if (!was) { logf_("quick test: movie skipped"); since = GetTickCount(); }
@@ -2216,6 +2407,7 @@ static void quick_level_loaded(int scenario)
 
 static void quick_level_unloaded(void)
 {
+    if (g_harvest.on) return;
     if (!g_quick || !InterlockedExchange(&g_quick_level_scn, 0)) return;
     if (g_quick_level_frames) { InterlockedExchange(&g_quick_bare_unloads, 0); InterlockedExchange(&g_quick_in_game, 1); return; }
     LONG n = InterlockedIncrement(&g_quick_bare_unloads);
@@ -2235,7 +2427,7 @@ static void quick_frame(uint32_t object, uint32_t vtable)
     static uint32_t last_vt, seen, unknown;
     static int quit_chosen, closing, presses;
     static DWORD seen_at, pressed_at;
-    if (!g_quick || closing) return;
+    if (!g_quick || closing || g_harvest.on) return;
     uint32_t prev = last_vt; last_vt = vtable;
     if (vtable == INGAME_VT) {
         if (!g_quick_in_game) logf_("quick test: in the match/mission");

@@ -225,6 +225,22 @@ static int seed_blob(const char *source,size_t length,const char *entry,const ch
  * installer's seed step (kit/installer/shader_seed.py) checks each file's key against its name, compiles them and packs
  * pc_assets\shader-seed.pack. Off unless set; the files stay in the installer's work folder (they are made from the
  * player's own disc and are never shipped). */
+static volatile LONG harvest_written;
+LONG nv2a_shader_harvest_count(void){return InterlockedCompareExchange(&harvest_written,0,0);}
+/* RECOMP_SHADER_HARVEST_ONLY=1 with RECOMP_SHADER_HARVEST set (the installer's hidden harvest launches only): the game asks
+ * for its shaders as always and every source is written, but none is compiled here: each stays pending for the rest of the
+ * run, the draws that need one are skipped (nv2a_gpu_d3d11.c program_draw, pixel programs fall back to the generic one),
+ * and the installer compiles the sources on all cores while the walk goes on. Nothing is drawn right, nobody sees it. */
+int nv2a_shader_harvest_only(void)
+{
+    static int only=-1;
+    if(only<0) {
+        const char *h=getenv("RECOMP_SHADER_HARVEST"),*o=getenv("RECOMP_SHADER_HARVEST_ONLY");
+        only=h && *h && o && *o && strcmp(o,"0")?1:0;
+        if(only)fprintf(stderr,"[GPU-SHADER] harvest only: shaders are written, not compiled\n");
+    }
+    return only;
+}
 static void harvest_source(const WCHAR *path,const char *source,size_t length,const char *entry,const char *profile)
 {
     static int state;static WCHAR dir[MAX_PATH];
@@ -245,6 +261,7 @@ static void harvest_source(const WCHAR *path,const char *source,size_t length,co
     int ok=fprintf(f,"NV2ASRC1 %s %s\n",entry,profile)>0 && fwrite(source,1,length,f)==length;
     ok=fclose(f)==0 && ok;
     if(!ok || !MoveFileExW(temporary,name,MOVEFILE_REPLACE_EXISTING))DeleteFileW(temporary);
+    else InterlockedIncrement(&harvest_written);
 }
 static HRESULT cached_shader(const char *source,size_t length,const char *entry,
                               const char *profile,ID3DBlob **code)
@@ -400,6 +417,7 @@ HRESULT nv2a_shader_compile(const char *source,size_t length,const char *entry,c
     nv2a_shader_key(source,length,entry,profile,&job->disk);
     unsigned bucket=(unsigned)(key^(kind*0x9E3779B9u))&(JOB_BUCKETS-1);
     job->bucket_next=compiler.buckets[bucket];compiler.buckets[bucket]=job;
+    if(nv2a_shader_harvest_only()){free(job->source);job->source=NULL;return NV2A_SHADER_PENDING;}   /* parked: never compiled */
     AcquireSRWLockExclusive(&compiler.lock);
     if(compiler.last)compiler.last->queue_next=job;else compiler.first=job;
     compiler.last=job;
