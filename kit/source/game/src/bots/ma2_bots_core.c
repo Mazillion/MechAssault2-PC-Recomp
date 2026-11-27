@@ -5321,6 +5321,7 @@ int ma2_bot_test_human_pad(float *v)
 
 /* Seed harvest tour helpers (RECOMP_SEED_HARVEST_TOUR only). */
 int nv2a_shader_harvest_only(void);   /* kernel/nv2a_shader_cache.c: 1 in the installer's black harvest-only runs */
+int pc_display_cinematic_active(void);   /* platform/pc_frontend.c: a cutscene level is up (no tour there) */
 static double tour_period(void)
 {
     static double hop = -1.0;
@@ -5371,7 +5372,7 @@ static void tour_campaign(uint32_t player)
     uint32_t a = player_actor(player);
     if (t0 < 0.0 || !a) { t0 = now; next = now + 4.0; hops = 0; }   /* counted from the first tick with a body */
     InterlockedExchange(&g_tour_aim, 0);
-    const int on = a != 0 && now - t0 > 1.0 && !MEM8(VA_PAUSED) && !InterlockedCompareExchange(&g_tour_hold, 0, 0);
+    const int on = a != 0 && now - t0 > 1.0 && !MEM8(VA_PAUSED) && !InterlockedCompareExchange(&g_tour_hold, 0, 0) && !pc_display_cinematic_active();
     InterlockedExchange(&g_tour_on, on);
     if (on) InterlockedIncrement(&g_tour_ticks);
     if (!on && wall - said > 3000u) {

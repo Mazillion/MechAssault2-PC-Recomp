@@ -1210,6 +1210,7 @@ void ma2_bot_seed_tour_hold(int hold);
  * or two, and NodeSwitchLod steps through its LOD children (pc_draw_distance.c). RECOMP_SEED_DRAWALL=0 turns it off.
  * 0 in every normal run: the hook is one load of a static int. */
 int nv2a_shader_harvest_only(void);      /* kernel/nv2a_shader_cache.c */
+int pc_display_cinematic_active(void);   /* platform/pc_frontend.c: a cutscene level is up */
 static int g_drawall;
 int ma2_seed_drawall(void) { return g_drawall; }
 static void harvest_finish(const char *why)
@@ -1260,7 +1261,9 @@ static DWORD WINAPI harvest_watch(LPVOID unused)
         }
         /* the player's cutscene skip; with --harvest-cine the cutscene is drawn first while new shaders come (1.5 s quiet ends it) */
         const int cine_on = g_harvest.cine > 0 && now - at < (DWORD)g_harvest.cine * 1000u && (now - at < 1000u || now - last_new < 1500u);
-        if (!live && !cine_on && now - space > 400) { space = now; post_key(VK_SPACE); }
+        const int cinema = pc_display_cinematic_active();   /* a cutscene level (ma2_cinematic.c): it ends by itself, Space skips it */
+        if ((!live || cinema) && !cine_on && now - space > 400) { space = now; post_key(VK_SPACE); }
+        if (cinema) continue;   /* never left from the outside: a direct exit mid-cutscene crashed the unload (run_hop2) */
         const int floor_s = g_harvest.mission < 0 && g_harvest.map_min >= 0 ? g_harvest.map_min : g_harvest.min;
         const int flat = live && now - live >= (DWORD)floor_s * 1000u && now - last_new >= (DWORD)g_harvest.quiet * 1000u;
         if (flat || now - at >= (DWORD)g_harvest.seconds * 1000u) {
@@ -2207,7 +2210,7 @@ static int harvest_frame(uint32_t object, uint32_t vtable)
      * (wiki t49 level-result-0x10c-values): in the campaign the quit result (4) with transition 3 (CampaignMgr_ApplyTransition:
      * the next entry, as after a finished mission), so no menus and no picker; otherwise, or at the campaign's last entry, the pause
      * menu's Quit (4, and +0x118 = 1 for the front end). The menu walk below takes over whatever screen comes next. */
-    if (vtable == INGAME_VT && g_harvest.hop >= 0 && !g_harvest.hopped) {
+    if (vtable == INGAME_VT && g_harvest.hop >= 0 && !g_harvest.hopped && !pc_display_cinematic_active()) {
         const uint32_t d = MEM32(VA_LEVEL_DESC), cm = MEM32(0x00524A68u);   /* LevelDesc, CampaignMgr */
         if (d && !MEM32(d + 0x10C)) {
             g_harvest.hopped = 1; g_harvest.hop_at = now;
