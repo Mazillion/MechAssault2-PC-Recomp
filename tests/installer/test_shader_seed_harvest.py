@@ -3,6 +3,7 @@
 No game is started: a fake process writes the game's harvest log lines and shader sources on a fake clock; a fake compiler
 returns DXBC-shaped bytes. Run: py -3.13 -B test_shader_seed_harvest.py
 """
+import isolate  # noqa: F401  (own LOCALAPPDATA, closed relay port: first, like every installer suite)
 import json, os, sys, tempfile, threading, time, unittest
 from pathlib import Path
 
