@@ -74,6 +74,7 @@ static bool scatter_rw(DSPState *dsp,uint32_t table,uint32_t limit,
 }
 
 static void fc_note_gp_scratch_write(uint32_t address,const uint8_t *ptr,size_t length);
+static void fc_note_gp_scratch_read(uint32_t address,const uint8_t *ptr,size_t length);
 static int fc_active;
 static void scratch_rw(void *opaque,uint8_t *ptr,uint32_t address,size_t length,bool write)
 {
@@ -81,7 +82,10 @@ static void scratch_rw(void *opaque,uint8_t *ptr,uint32_t address,size_t length,
     uint32_t table=qatomic_read(&d->regs[dsp->is_gp?NV_PAPU_GPSADDR:NV_PAPU_EPSADDR]);
     uint32_t limit=qatomic_read(&d->regs[dsp->is_gp?NV_PAPU_GPSMAXSGE:NV_PAPU_EPSMAXSGE]);
     scatter_rw(dsp,table,limit,ptr,address,length,write);
-    if(write && fc_active && dsp->is_gp)fc_note_gp_scratch_write(address,ptr,length);
+    if(fc_active && dsp->is_gp) {
+        if(write)fc_note_gp_scratch_write(address,ptr,length);
+        else fc_note_gp_scratch_read(address,ptr,length);
+    }
 }
 
 /* DSP headroom. The title's GP/EP programs sum many mixbins into the final
@@ -586,7 +590,7 @@ static void capture_pipeline(MCPXAPUState *d,float mixbins[NUM_MIXBINS][NUM_SAMP
 static struct {
     int enabled;
     int finished;
-    uint64_t begin, end;
+    uint64_t begin, end, frame;
     FILE *file;
     bool have_shadow[2];
     bool have_gp_scratch_shadow;
@@ -735,6 +739,35 @@ static void fc_note_gp_scratch_write(uint32_t address,const uint8_t *ptr,size_t 
         ((uint8_t *)g_fc.shadow_gp_scratch)[a-FC_GP_SCRATCH_BASE]=ptr[k];
     }
 }
+/* A CPU write can land after this frame's deltas were emitted but before the GP
+ * reads it (a doorbell set while the frame starts). The GP then consumes it and
+ * writes the cleared command block back, so the pre-frame diff never sees it.
+ * So a GP read that differs from the shadow is recorded as a delta of THIS frame
+ * (written before this frame's GP record, so a replay applies it first). */
+static void fc_note_gp_scratch_read(uint32_t address,const uint8_t *ptr,size_t length)
+{
+    if(!g_fc.have_gp_scratch_shadow || !g_fc.file)return;
+    static ApucMemDeltaEntry rbuf[64];
+    uint32_t n=0;
+    for(size_t k=0;k<length;k++) {
+        uint32_t a=address+(uint32_t)k;
+        if(a<FC_GP_SCRATCH_BASE || a>=FC_GP_SCRATCH_BASE+FC_GP_SCRATCH_WORDS*4u)continue;
+        uint8_t *sb=(uint8_t *)g_fc.shadow_gp_scratch+(a-FC_GP_SCRATCH_BASE);
+        if(*sb==ptr[k])continue;
+        *sb=ptr[k];
+        uint32_t wi=(a-FC_GP_SCRATCH_BASE)/4u;
+        if(n && rbuf[n-1].offset==FC_GP_SCRATCH_BASE+wi*4u)continue;
+        if(n==64) {
+            for(uint32_t i=0;i<n;i++)rbuf[i].value=g_fc.shadow_gp_scratch[(rbuf[i].offset-FC_GP_SCRATCH_BASE)/4u];
+            apuc_write_mem_delta(g_fc.file,g_fc.frame,APUC_TARGET_GP,APUC_SPACE_SCRATCH,rbuf,n);
+            n=0;
+        }
+        rbuf[n].offset=FC_GP_SCRATCH_BASE+wi*4u;
+        n++;
+    }
+    for(uint32_t i=0;i<n;i++)rbuf[i].value=g_fc.shadow_gp_scratch[(rbuf[i].offset-FC_GP_SCRATCH_BASE)/4u];
+    if(n)apuc_write_mem_delta(g_fc.file,g_fc.frame,APUC_TARGET_GP,APUC_SPACE_SCRATCH,rbuf,n);
+}
 
 static bool frame_capture_before(MCPXAPUState *d, float feed[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME],
                                  bool gp_run, bool ep_on, bool ep_run, bool bus_limited)
@@ -787,6 +820,7 @@ static bool frame_capture_before(MCPXAPUState *d, float feed[NUM_MIXBINS][NUM_SA
     }
 
     fc_active = 1;
+    g_fc.frame = frame;
     if(gp_run && d->gp.dsp) {
         uint64_t h = apuc_fnv1a64_words24(fc_mem_ptr(&d->gp.dsp->core, DSP_SPACE_P), DSP_PRAM_SIZE);
         if(!g_fc.have_shadow[APUC_TARGET_GP] || h != g_fc.last_pram_hash[APUC_TARGET_GP])
