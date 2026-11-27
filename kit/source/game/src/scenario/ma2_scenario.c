@@ -2131,14 +2131,14 @@ static void harvest_click(uint32_t menu, uint32_t w)
     full_restore(&f);
     pc_input_menu_click();
 }
-/* The confirm box's Yes: the topmost item with an action (Yes sits above No). */
-static uint32_t harvest_top_item(uint32_t w, int depth, uint32_t best, int *budget)
+/* The confirm box's items with an action, in tree order (Yes and No; which is which is found by trying). */
+static int harvest_items(uint32_t w, int depth, uint32_t *out, int n, int cap, int *budget)
 {
     for (; valid_widget(w) && --*budget > 0; w = MEM32(w + 0x18)) {
-        if (MEM32(w + 0x70) && MEM32(w + 0x48) != 5 && (!best || (int32_t)MEM32(w + 0x50) < (int32_t)MEM32(best + 0x50))) best = w;
-        if (depth < 8) best = harvest_top_item(MEM32(w + 0x1C), depth + 1, best, budget);
+        if (MEM32(w + 0x70) && MEM32(w + 0x48) != 5 && n < cap) out[n++] = w;
+        if (depth < 8) n = harvest_items(MEM32(w + 0x1C), depth + 1, out, n, cap, budget);
     }
-    return best;
+    return n;
 }
 static void harvest_rearm(const char *where)
 {
@@ -2190,11 +2190,17 @@ static int harvest_frame(uint32_t object, uint32_t vtable)
         else { post_key(VK_ESCAPE); fprintf(stderr, "[SEED-HARVEST] leaving: the pause menu has no Quit item: Esc\n"); }
         break;
     }
-    case QUIT_CONFIRM_VT: {
-        int budget = 400;
-        uint32_t w = harvest_top_item(MEM32(form + 0x38), 0, 0, &budget);
-        if (w) { harvest_click(object, w); fprintf(stderr, "[SEED-HARVEST] leaving: Yes (action %u)\n", MEM32(w + 0x70)); }
-        else post_key(VK_RETURN);
+    case QUIT_CONFIRM_VT: {   /* Yes: each item in turn until the box goes (a wrong one puts the pause menu back) */
+        static int attempt;
+        int budget = 400; uint32_t items[8];
+        int n = harvest_items(MEM32(form + 0x38), 0, items, 0, 8, &budget);
+        if (n) {
+            int pick = attempt++ % n;
+            if (attempt % 4 != 0) for (int i = 0; i < n; i++) if (MEM32(items[i] + 0x70) == 1u) pick = i;   /* Yes is action 1 (No is 10); now and then another */
+            uint32_t w = items[pick];
+            harvest_click(object, w);
+            fprintf(stderr, "[SEED-HARVEST] leaving: confirm item %d of %d (action %u, text %X)\n", (attempt - 1) % n + 1, n, MEM32(w + 0x70), MEM32(w + 0xE8));
+        } else post_key(VK_RETURN);
         break;
     }
     case RESULTS_VT: case HUB_START_VT: post_key(VK_RETURN); fprintf(stderr, "[SEED-HARVEST] leaving: menu %08X: Enter\n", vtable); break;

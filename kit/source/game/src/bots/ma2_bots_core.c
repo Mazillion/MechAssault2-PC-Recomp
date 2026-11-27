@@ -5283,8 +5283,25 @@ void ma2_bot_seed_tour_hold(int hold)
     InterlockedExchange(&g_tour_hold, hold ? 1 : 0);
     if (hold) { InterlockedExchange(&g_tour_on, 0); InterlockedExchange(&g_tour_aim, 0); }
 }
+static void tour_campaign(uint32_t player);
+static double tour_period(void);
+static uint32_t local_player0(void)
+{
+    uint32_t b = MEM32(VA_PLAYERS_BEGIN), e = MEM32(VA_PLAYERS_END);
+    if (e <= b || e - b > 12 * 4) return 0;
+    uint32_t p = MEM32(b);
+    return gva_ok(p, 0x4B0) ? p : 0;
+}
 int ma2_bot_test_human_pad(float *v)
 {
+    /* The campaign has no bot ticks (ma2_bot_player_tick runs for local AI players only): the human's pad, read every frame,
+     * drives its tour. */
+    if (tour_period() > 0.0) {
+        static DWORD said; const DWORD now = GetTickCount();
+        uint32_t p = g_rt.nbots <= 0 ? local_player0() : 0;
+        if (now - said > 3000u) { said = now; fprintf(stderr, "[SEED-HARVEST] pad: bots %d player %08X players %08X..%08X\n", g_rt.nbots, p, MEM32(VA_PLAYERS_BEGIN), MEM32(VA_PLAYERS_END)); }
+        if (p) tour_campaign(p);
+    }
     if (!InterlockedCompareExchange(&g_tour_on, 0, 0) || InterlockedCompareExchange(&g_tour_hold, 0, 0)) return 0;
     for (int i = 0; i < 20; i++) v[i] = 0.f;
     DWORD t = GetTickCount();
@@ -5343,19 +5360,24 @@ static int tour_hp(uint32_t a, int full)
  * scenery, lights, fog, enemies and their fire are drawn. */
 static void tour_campaign(uint32_t player)
 {
-    static uint32_t first; static double next, t0 = -1.0; static int hops; static DWORD seen;
+    /* Wall-clock seconds: the multiplayer match clock (VA_GAME_TIME) does not run in the campaign. */
+    static uint32_t first; static double next, t0 = -1.0; static int hops; static DWORD seen, said;
     const DWORD wall = GetTickCount();
-    if (!first || wall - seen > 1000u) { first = player; t0 = -1.0; }   /* the first tick of a new level (or after a load) */
+    if (!first || wall - seen > 1000u) { first = player; t0 = -1.0; classes_refresh(); }   /* a new level (or after a load); no bot match resolved the classes */
     if (player != first) return;
     seen = wall;
-    double now = MEMD(VA_GAME_TIME);
-    if (t0 < 0.0 || now < t0 - 1.0) { t0 = now; next = now + 6.0; hops = 0; }
+    const double now = (double)wall / 1000.0;
     uint32_t a = player_actor(player);
+    if (t0 < 0.0 || !a) { t0 = now; next = now + 4.0; hops = 0; }   /* counted from the first tick with a body */
     InterlockedExchange(&g_tour_aim, 0);
-    const int on = a != 0 && now - t0 > 3.0 && !MEM8(VA_PAUSED) && !InterlockedCompareExchange(&g_tour_hold, 0, 0);
+    const int on = a != 0 && now - t0 > 1.0 && !MEM8(VA_PAUSED) && !InterlockedCompareExchange(&g_tour_hold, 0, 0);
     InterlockedExchange(&g_tour_on, on);
     if (on) InterlockedIncrement(&g_tour_ticks);
-    if (!a || !on) return;
+    if (!on && wall - said > 3000u) {
+        said = wall;
+        fprintf(stderr, "[SEED-HARVEST] campaign tour waits: player %08X actor %08X paused %d hold %ld\n", player, a, MEM8(VA_PAUSED), g_tour_hold);
+    }
+    if (!on) return;
     tour_hp(a, 1);
     if (now < next) return;
     next = now + tour_period();
