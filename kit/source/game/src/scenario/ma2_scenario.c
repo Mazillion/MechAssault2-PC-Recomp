@@ -1172,6 +1172,8 @@ static struct {
     int cine;                             /* --harvest-cine: a cutscene plays up to this many s while its shaders still come */
     int map_min;                          /* --harvest-map-min: in-play floor on multiplayer maps (-1: --harvest-min) */
     int hop, hopped; DWORD hop_at;        /* level exit: -1 the pause-menu walk, 0 a direct quit, 1 a campaign win hop */
+    int chain, hop_k;                     /* levels loaded since the last front-end visit; direct hops allowed in a row (RECOMP_SEED_HOP_K) */
+    int map_at, resume;                   /* the next multiplayer map; the campaign entry to go back to after an interleaved map (-1) */
     volatile LONG home;                   /* 0 in a level or walking into one; 1 leaving it; 2 it ended by itself */
     volatile LONG level_seq, level_at;    /* real level loads; tick of this level's first match frame (0: none yet) */
     DWORD start_at, press_at, hub_at;
@@ -1181,10 +1183,15 @@ static void harvest_args(void)
 {
     int argc = 0;
     LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    g_harvest.resume = -1;
     g_harvest.min = 6; g_harvest.quiet = 3; g_harvest.budget = 0; g_harvest.map_min = -1; g_harvest.cine = 0;
     {   /* RECOMP_SEED_HOP=0: leave through the pause menu as a player does; =q: direct quit only */
         const char *h = getenv("RECOMP_SEED_HOP");
         g_harvest.hop = h && !strcmp(h, "0") ? -1 : h && (*h == 'q' || *h == 'Q') ? 0 : 1;
+        /* 40 level loads in a row with no front-end visit ran the guest heap out (run_hop3): after K levels the walk goes
+         * through the front end and the picker, which frees it */
+        const char *k = getenv("RECOMP_SEED_HOP_K");
+        g_harvest.hop_k = k && atoi(k) >= 1 && atoi(k) <= 64 ? atoi(k) : 8;
     }
     for (int i = 1; argv && i < argc; i++) if (!_wcsicmp(argv[i], L"--seed-harvest-all")) g_harvest.all = 1;
     for (int i = 1; argv && i + 1 < argc; i++) {
@@ -1198,6 +1205,7 @@ static void harvest_args(void)
         else if (!_wcsicmp(argv[i], L"--harvest-budget")) { int v = _wtoi(argv[i + 1]); if (v >= 10 && v <= 36000) g_harvest.budget = v; }
     }
     if (argv) LocalFree(argv);
+    g_harvest.map_at = g_harvest.map > 0 ? g_harvest.map : 0;
     g_harvest.start_at = GetTickCount();
 }
 static void quick_close(const char *why);
@@ -1224,7 +1232,14 @@ static void harvest_leave(LONG why)
 {
     ma2_bot_seed_tour_hold(1);
     g_harvest.levels++;
-    if (g_harvest.mission >= 0) g_harvest.mission++; else g_harvest.map++;
+    if (g_harvest.mission >= 0) g_harvest.mission++;
+    else {
+        g_harvest.map_at = ++g_harvest.map;
+        if (g_harvest.resume >= 0) {   /* an interleaved map: back to the campaign where it was */
+            g_harvest.mission = g_harvest.resume; g_harvest.resume = -1; g_harvest.map = -1;
+            fprintf(stderr, "[SEED-HARVEST] back to campaign entry %d after map %d\n", g_harvest.mission, g_harvest.map_at - 1); fflush(stderr);
+        }
+    }
     g_harvest.name[0] = 0; g_harvest.press_at = 0; g_harvest.hub_at = 0; g_harvest.cfg_again = 0; g_harvest.hopped = 0;
     InterlockedExchange(&g_harvest.level_at, 0);
     InterlockedExchange(&g_harvest.home, why);
@@ -1236,7 +1251,8 @@ static int harvest_next_list(int maps)
 {
     if (maps) g_harvest.maps_done = 1; else g_harvest.missions_done = 1;
     if (!g_harvest.all || (g_harvest.maps_done && g_harvest.missions_done)) { harvest_finish(maps ? "past the last map" : "past the last mission"); return 0; }
-    if (maps) { g_harvest.map = -1; g_harvest.mission = 0; } else { g_harvest.mission = -1; g_harvest.map = 0; }
+    if (maps) { g_harvest.map = -1; g_harvest.mission = g_harvest.resume >= 0 ? g_harvest.resume : 0; g_harvest.resume = -1; }
+    else { g_harvest.mission = -1; g_harvest.map = g_harvest.map_at; }
     g_harvest.name[0] = 0; g_harvest.press_at = 0; g_harvest.hub_at = 0; g_harvest.cfg_again = 0;
     fprintf(stderr, "[SEED-HARVEST] on to the %s\n", maps ? "campaign missions" : "multiplayer maps"); fflush(stderr);
     InterlockedExchange(&g_harvest.home, 1);
@@ -1561,6 +1577,7 @@ static void harvest_level_loaded(void)
     snprintf(g_harvest.world, sizeof g_harvest.world, "%s", b);
     InterlockedExchange(&g_harvest.level_at, 0);
     InterlockedIncrement(&g_harvest.level_seq);
+    g_harvest.chain++;
     int again = 0;
     for (int i = 0; i < g_harvest.nseen; i++) if (!strcmp(g_harvest.seen[i], low)) again = 1;
     if (!again && g_harvest.nseen < 96) snprintf(g_harvest.seen[g_harvest.nseen++], sizeof g_harvest.seen[0], "%s", low);
@@ -2170,6 +2187,7 @@ static int harvest_items(uint32_t w, int depth, uint32_t *out, int n, int cap, i
 static void harvest_rearm(const char *where)
 {
     InterlockedExchange(&g_harvest.home, 0);
+    g_harvest.chain = 0;   /* back on the front end */
     g_auto.state = AUTO_RUN; g_auto.object = 0; g_auto.acted = 0; g_auto.tries = 0; g_auto.ng_phase = 0; g_auto.ng_wait = 0;
     g_auto.since = GetTickCount();
     if (g_harvest.mission >= 0) fprintf(stderr, "[SEED-HARVEST] next: mission %d (from %s)\n", g_harvest.mission, where);
@@ -2217,7 +2235,8 @@ static int harvest_frame(uint32_t object, uint32_t vtable)
             uint32_t n = 0, cur = 0; int win = 0;
             if (!next_map && g_harvest.hop > 0 && cm && MEM32(cm + 0x10) == 2u && MEM32(cm + 8) > MEM32(cm + 4)) {
                 n = (MEM32(cm + 8) - MEM32(cm + 4)) / 0x3Cu; cur = MEM32(cm + 0x14);   /* entries of 0x3C bytes; +0x14 current */
-                win = n <= 256u && cur + 1u < n;
+                /* never into the campaign's last entry (it ends on the front end), and at most hop_k levels in a row */
+                win = n <= 256u && cur + 2u < n && g_harvest.chain < g_harvest.hop_k;
             }
             if (win) {
                 MEM32(d + 0x10C) = 4; MEM32(d + 0x118) = 3;   /* result 4 ends the level at once (a win, 2, plays ~12 s on); transition 3 = next entry */
@@ -2225,7 +2244,12 @@ static int harvest_frame(uint32_t object, uint32_t vtable)
                 fprintf(stderr, "[SEED-HARVEST] leaving: on to campaign entry %u of %u\n", cur + 1u, n);
             } else {
                 MEM32(d + 0x10C) = 4; MEM32(d + 0x118) = 1;
-                fprintf(stderr, "[SEED-HARVEST] leaving: quit to the front end\n");
+                fprintf(stderr, "[SEED-HARVEST] leaving: quit to the front end (%d level(s) in a row)\n", g_harvest.chain);
+                if (!next_map && g_harvest.all && !g_harvest.maps_done && g_harvest.mission >= 0) {
+                    /* the front-end visit the heap needs anyway: one multiplayer map now (bot-match shaders come early), then back */
+                    g_harvest.resume = g_harvest.mission; g_harvest.mission = -1; g_harvest.map = g_harvest.map_at; g_harvest.cfg_again = 0;
+                    fprintf(stderr, "[SEED-HARVEST] next: map %d, then campaign entry %d\n", g_harvest.map, g_harvest.resume);
+                }
             }
             fflush(stderr);
             g_harvest.press_at = now;
