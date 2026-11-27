@@ -5737,7 +5737,7 @@ void ma2_bot_player_tick(uint32_t player)
         const Ma2PlayerView *me = NULL;
         for (int i = 0; i < w->nplayers; i++) if (w->players[i].is_human && !w->players[i].is_bot && w->players[i].alive && w->players[i].actor) { me = &w->players[i]; break; }
         if (me) tour_hp(me->actor, 1);
-        /* Harvest-only (nothing is shown): every 0.3 s of match time the human and every other live bot on foot or in its own body is set
+        /* Harvest-only (nothing is shown): every 0.5 s of match time every other live bot on foot or in its own body is set
          * down around a fresh random spot of the map (15-40 m apart, so they fight at once) at 1 health, so units are drawn
          * under many of the map's light sets and fog, and die, eject and respawn as other kinds: death blasts, explosions,
          * debris and pilots. The bot aimed at by the human below is left where it is. */
@@ -5746,11 +5746,7 @@ void ma2_bot_player_tick(uint32_t player)
             if (w->time < scat - 5.0) scat = 0.0;   /* a new match */
             Ma2Vec3 c;
             if (w->time >= scat && tour_spot(me->pos, 150.f, &c)) {
-                scat = w->time + 0.3; int moved = 0;
-                if (me->alive && me->actor && !me->riding) {   /* the human too (lead 11-27): its own unit under the map's light sets */
-                    int ok = 0; float y = surface_height(c.x, c.z, &ok);
-                    if (ok && isfinite(y) && y > -5000.f && y < 5000.f) { Ma2Vec3 to = { c.x, y + 0.5f, c.z }; body_teleport(me->actor, to); tour_hp(me->actor, 1); }
-                }
+                scat = w->time + 0.5; int moved = 0;
                 for (int i = 0; i < w->nplayers; i++) {
                     const Ma2PlayerView *q = &w->players[i];
                     if (!q->is_bot || !q->alive || !q->actor || q == me || q->riding || q->player == aimed_player) continue;

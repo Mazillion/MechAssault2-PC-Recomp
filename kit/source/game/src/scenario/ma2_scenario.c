@@ -1173,7 +1173,6 @@ static struct {
     int map_min;                          /* --harvest-map-min: in-play floor on multiplayer maps (-1: --harvest-min) */
     int hop, hopped; DWORD hop_at;        /* level exit: -1 the pause-menu walk, 0 a direct quit, 1 a campaign win hop */
     int chain, hop_k;                     /* levels loaded since the last front-end visit; direct hops allowed in a row (RECOMP_SEED_HOP_K) */
-    int map_at, resume;                   /* the next multiplayer map; the campaign entry to go back to after an interleaved map (-1) */
     volatile LONG home;                   /* 0 in a level or walking into one; 1 leaving it; 2 it ended by itself */
     volatile LONG level_seq, level_at;    /* real level loads; tick of this level's first match frame (0: none yet) */
     DWORD start_at, press_at, hub_at;
@@ -1183,7 +1182,6 @@ static void harvest_args(void)
 {
     int argc = 0;
     LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    g_harvest.resume = -1;
     g_harvest.min = 6; g_harvest.quiet = 3; g_harvest.budget = 0; g_harvest.map_min = -1; g_harvest.cine = 0;
     {   /* RECOMP_SEED_HOP=0: leave through the pause menu as a player does; =q: direct quit only */
         const char *h = getenv("RECOMP_SEED_HOP");
@@ -1205,7 +1203,6 @@ static void harvest_args(void)
         else if (!_wcsicmp(argv[i], L"--harvest-budget")) { int v = _wtoi(argv[i + 1]); if (v >= 10 && v <= 36000) g_harvest.budget = v; }
     }
     if (argv) LocalFree(argv);
-    g_harvest.map_at = g_harvest.map > 0 ? g_harvest.map : 0;
     g_harvest.start_at = GetTickCount();
 }
 static void quick_close(const char *why);
@@ -1232,14 +1229,7 @@ static void harvest_leave(LONG why)
 {
     ma2_bot_seed_tour_hold(1);
     g_harvest.levels++;
-    if (g_harvest.mission >= 0) g_harvest.mission++;
-    else {
-        g_harvest.map_at = ++g_harvest.map;
-        if (g_harvest.resume >= 0) {   /* an interleaved map: back to the campaign where it was */
-            g_harvest.mission = g_harvest.resume; g_harvest.resume = -1; g_harvest.map = -1;
-            fprintf(stderr, "[SEED-HARVEST] back to campaign entry %d after map %d\n", g_harvest.mission, g_harvest.map_at - 1); fflush(stderr);
-        }
-    }
+    if (g_harvest.mission >= 0) g_harvest.mission++; else g_harvest.map++;
     g_harvest.name[0] = 0; g_harvest.press_at = 0; g_harvest.hub_at = 0; g_harvest.cfg_again = 0; g_harvest.hopped = 0;
     InterlockedExchange(&g_harvest.level_at, 0);
     InterlockedExchange(&g_harvest.home, why);
@@ -1251,8 +1241,7 @@ static int harvest_next_list(int maps)
 {
     if (maps) g_harvest.maps_done = 1; else g_harvest.missions_done = 1;
     if (!g_harvest.all || (g_harvest.maps_done && g_harvest.missions_done)) { harvest_finish(maps ? "past the last map" : "past the last mission"); return 0; }
-    if (maps) { g_harvest.map = -1; g_harvest.mission = g_harvest.resume >= 0 ? g_harvest.resume : 0; g_harvest.resume = -1; }
-    else { g_harvest.mission = -1; g_harvest.map = g_harvest.map_at; }
+    if (maps) { g_harvest.map = -1; g_harvest.mission = 0; } else { g_harvest.mission = -1; g_harvest.map = 0; }
     g_harvest.name[0] = 0; g_harvest.press_at = 0; g_harvest.hub_at = 0; g_harvest.cfg_again = 0;
     fprintf(stderr, "[SEED-HARVEST] on to the %s\n", maps ? "campaign missions" : "multiplayer maps"); fflush(stderr);
     InterlockedExchange(&g_harvest.home, 1);
@@ -2245,11 +2234,6 @@ static int harvest_frame(uint32_t object, uint32_t vtable)
             } else {
                 MEM32(d + 0x10C) = 4; MEM32(d + 0x118) = 1;
                 fprintf(stderr, "[SEED-HARVEST] leaving: quit to the front end (%d level(s) in a row)\n", g_harvest.chain);
-                if (!next_map && g_harvest.all && !g_harvest.maps_done && g_harvest.mission >= 0) {
-                    /* the front-end visit the heap needs anyway: one multiplayer map now (bot-match shaders come early), then back */
-                    g_harvest.resume = g_harvest.mission; g_harvest.mission = -1; g_harvest.map = g_harvest.map_at; g_harvest.cfg_again = 0;
-                    fprintf(stderr, "[SEED-HARVEST] next: map %d, then campaign entry %d\n", g_harvest.map, g_harvest.resume);
-                }
             }
             fflush(stderr);
             g_harvest.press_at = now;
