@@ -1157,13 +1157,17 @@ static void test_args(void)
  * (no scenario file), and closes the game <s> seconds (default 75) into the match. The installer runs it hidden, with its own
  * save and shader folders, to make the player's shader seed from the player's own disc. A map index past the end of the list
  * logs "[SEED-HARVEST] no map" and closes. Never set in play. */
-static struct { int on, map, seconds; char name[96]; } g_harvest = { 0, -1, 75, "" };
+/* "--seed-harvest-mission <n> [--harvest-seconds <s>] --quick-test" does the same for the n-th mission of the retail campaign
+ * (the game's own Campaign Mission Picker, every mission unlocked for this run only: Custom Scenarios mode's save-name swap and
+ * profile snapshot keep the player's campaign untouched). Past the end of the picker: "[SEED-HARVEST] no mission" and close. */
+static struct { int on, map, mission, seconds; char name[96]; } g_harvest = { 0, -1, -1, 75, "" };
 static void harvest_args(void)
 {
     int argc = 0;
     LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     for (int i = 1; argv && i + 1 < argc; i++) {
         if (!_wcsicmp(argv[i], L"--seed-harvest")) { g_harvest.map = _wtoi(argv[i + 1]); g_harvest.on = g_harvest.map >= 0; }
+        else if (!_wcsicmp(argv[i], L"--seed-harvest-mission")) { g_harvest.mission = _wtoi(argv[i + 1]); g_harvest.on = g_harvest.mission >= 0; if (g_harvest.on) g_harvest.map = -1; }
         else if (!_wcsicmp(argv[i], L"--harvest-seconds")) { int v = _wtoi(argv[i + 1]); if (v >= 5 && v <= 3600) g_harvest.seconds = v; }
     }
     if (argv) LocalFree(argv);
@@ -1173,7 +1177,8 @@ static DWORD WINAPI harvest_timer(LPVOID unused)
 {
     (void)unused;
     Sleep((DWORD)g_harvest.seconds * 1000u);
-    fprintf(stderr, "[SEED-HARVEST] done: %d s in the match on map %d '%s'\n", g_harvest.seconds, g_harvest.map, g_harvest.name); fflush(stderr);
+    fprintf(stderr, "[SEED-HARVEST] done: %d s in the %s on %s %d '%s'\n", g_harvest.seconds, g_harvest.mission >= 0 ? "mission" : "match",
+            g_harvest.mission >= 0 ? "mission" : "map", g_harvest.mission >= 0 ? g_harvest.mission : g_harvest.map, g_harvest.name); fflush(stderr);
     quick_close("seed harvest done");
     return 0;
 }
@@ -1186,6 +1191,12 @@ static int harvest_arm(void)
     harvest_args();
     if (!g_harvest.on) return 0;
     g_focus = -1;
+    if (g_harvest.mission >= 0) {
+        fprintf(stderr, "[SEED-HARVEST] armed: campaign mission %d, %d s\n", g_harvest.mission, g_harvest.seconds); fflush(stderr);
+        g_auto.state = AUTO_RUN;
+        g_auto.since = GetTickCount();
+        return 1;
+    }
     test_args();
     if (!g_auto.mode[0]) snprintf(g_auto.mode, sizeof g_auto.mode, "%s", "TeamDestruction");
     g_auto.gametype = mode_number(g_auto.mode);
@@ -1630,8 +1641,34 @@ int ma2_scn_level_custom(void) { return g_ready && level_scenario_or_checkpoint(
 static int g_empty_prompt;             /* Custom Scenarios with no missions: ask about the editor (editor_frame) */
 
 /* Returns 0 when the hub should not open the mission picker (no missions: the editor prompt instead). */
+/* Seed harvest of a retail mission: the retail campaign (the path format stays), every destination unlocked, the save names
+ * swapped and the profile fields snapshot as in Custom Scenarios mode (ma2_scn_custom_leave restores them), no intro. */
+static int harvest_campaign_enter(void)
+{
+    uint32_t prof = profiles();
+    if (!prof) { fprintf(stderr, "[SEED-HARVEST] no profile table\n"); return 1; }
+    for (uint32_t p = 0; p < 4; p++) {
+        uint32_t rec = prof + p * PROFILE_SIZE;
+        if (!g_custom) for (uint32_t i = 0; i < PROFILE_SNAP_LEN; i++) g_prof_snap[p][i] = MEM8(rec + PROFILE_SNAP_OFF + i);
+        for (uint32_t d = 0; d < 3; d++) { MEM32(rec + 0x60 + d * 12) = 0; MEM32(rec + 0x64 + d * 12) = 200u; }
+        MEM32(rec + 0x90) = 0;
+    }
+    if (!g_custom) {
+        int a = swap_string(VA_SAVE_NAME, "MASave.sav", "MAScns.sav");
+        int b = swap_string(VA_CHECKPOINT_NAME, "MASaveGame.wdf", "MAScnsGame.wdf");
+        g_fmt_saved = MEM32(VA_CAMPAIGN_FMT);
+        g_intro_seen = MEM8(VA_INTRO_SEEN);
+        MEM8(VA_INTRO_SEEN) = 1;
+        g_custom = 1;
+        fprintf(stderr, "[SEED-HARVEST] campaign unlocked for this run, save names %s/%s\n", a ? "swapped" : "UNCHANGED", b ? "swapped" : "UNCHANGED");
+        fflush(stderr);
+    }
+    return 1;
+}
+
 int ma2_scn_custom_enter(void)
 {
+    if (g_harvest.on && g_harvest.mission >= 0) return harvest_campaign_enter();
     skip_notes();
     if (!g_nmission) { g_empty_prompt = 1; logf_("custom mode: no missions, offering the editor"); return 0; }
     /* Still on from the last visit (the hub's form build did not switch it off, e.g. back from the
@@ -1936,13 +1973,52 @@ static void auto_newgame(uint32_t menu)
     }
 }
 
+/* The first GUI barrel with items under a menu's forms (the Campaign Mission Picker's mission list). */
+static uint32_t harvest_barrel(uint32_t w, int depth, int *budget)
+{
+    for (; valid_widget(w) && --*budget > 0; w = MEM32(w + 0x18)) {
+        if (MEM32(w) == GUI_BARREL_VT && barrel_items(w)) return w;
+        if (depth < 12) { uint32_t r = harvest_barrel(MEM32(w + 0x1C), depth + 1, budget); if (r) return r; }
+    }
+    return 0;
+}
+/* Seed harvest of mission n on the retail Campaign Mission Picker: select item n, then Enter (0 = not yet). */
+static int harvest_picker(uint32_t object)
+{
+    uint32_t begin = MEM32(object + 4), end = MEM32(object + 8), barrel = 0;
+    if (end < begin || end - begin > 1024) return 0;
+    for (uint32_t e = begin; e < end && !barrel; e += 4) {
+        int budget = 2000;
+        barrel = valid_widget(MEM32(e)) ? harvest_barrel(MEM32(MEM32(e) + 0x38), 0, &budget) : 0;
+    }
+    if (!barrel) return 0;
+    uint32_t n = barrel_items(barrel), want = (uint32_t)g_harvest.mission;
+    if (want >= n) {
+        fprintf(stderr, "[SEED-HARVEST] no mission %u: the campaign picker has %u\n", want, n); fflush(stderr);
+        g_auto.state = AUTO_OFF;
+        quick_close("seed harvest: no such mission");
+        return 1;
+    }
+    uint32_t item = MEM32(barrel + 0xAC) + want * 0x1C, value = MEM32(item + 0xC);
+    if (!g_harvest.name[0]) {
+        uint32_t p = MEM32(item), pe = MEM32(item + 4); size_t k = 0;
+        if (valid_widget(p) && pe >= p && pe - p <= 512)
+            for (; p + 2 <= pe && k + 1 < sizeof g_harvest.name; p += 2) { uint16_t c = MEM16(p); if (!c) break; g_harvest.name[k++] = c < 128 ? (char)c : '?'; }
+        g_harvest.name[k] = 0;
+        fprintf(stderr, "[SEED-HARVEST] mission %u of %u: '%s' (value %u)\n", want, n, g_harvest.name, value); fflush(stderr);
+    }
+    if (MEM32(barrel + 0x154) != want) { barrel_pick(barrel, value, 1); return 0; }
+    return 1;
+}
+
 /* One step per menu frame while a Test launch is being walked in. */
 static void auto_frame(uint32_t object, uint32_t vtable)
 {
     if (g_auto.state == AUTO_OFF) return;
     if (vtable == INGAME_VT) {
         if (g_harvest.on) {
-            fprintf(stderr, "[SEED-HARVEST] in the match on map %d '%s' (%u ms after the last step)\n", g_harvest.map, g_harvest.name, GetTickCount() - g_auto.since);
+            if (g_harvest.mission >= 0) fprintf(stderr, "[SEED-HARVEST] in the mission %d '%s' (%u ms after the last step)\n", g_harvest.mission, g_harvest.name, GetTickCount() - g_auto.since);
+            else fprintf(stderr, "[SEED-HARVEST] in the match on map %d '%s' (%u ms after the last step)\n", g_harvest.map, g_harvest.name, GetTickCount() - g_auto.since);
             fflush(stderr);
             HANDLE t = CreateThread(NULL, 0, harvest_timer, NULL, 0, NULL);
             if (t) CloseHandle(t);
@@ -1991,7 +2067,7 @@ static void auto_frame(uint32_t object, uint32_t vtable)
         if (stall < 0) { const char *v = getenv("RECOMP_SCENARIO_AUTOSTART_STALL"); stall = v ? (long)strtoul(v, NULL, 16) : 0; }
         if (stall && (uint32_t)stall == vtable) return;
     }
-    const int mp = g_harvest.on || g_scn[g_focus]->type == 0;
+    const int mp = g_harvest.on ? g_harvest.mission < 0 : g_scn[g_focus]->type == 0;
     switch (vtable) {
     case HUB_START_VT:
         if (!may_press(object, AUTO_RETRY_MS)) return;
@@ -2021,6 +2097,12 @@ static void auto_frame(uint32_t object, uint32_t vtable)
         return;
     case MISSION_PICKER_VT:
         /* ma2_scn_menu_frame below selects the Test file first */
+        if (g_harvest.on && !mp) {
+            if (g_auto.frames < 10 || !harvest_picker(object) || g_auto.state == AUTO_OFF || !may_press(object, AUTO_RETRY_MS)) return;
+            post_key(VK_RETURN); pressed(object, "mission picker: Enter");
+            g_auto.state = AUTO_WAIT_MATCH;
+            return;
+        }
         if (mp || g_auto.frames < 10 || (uint32_t)g_focus_mission >= (uint32_t)g_nmission || !may_press(object, AUTO_RETRY_MS)) return;
         if (g_auto.browse) { auto_log("browse: stopped at Custom Scenarios"); g_auto.state = AUTO_OFF; return; }
         post_key(VK_RETURN); pressed(object, "mission picker: Enter");

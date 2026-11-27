@@ -37,8 +37,8 @@ SRC_MAGIC = b'NV2ASRC1 '
 D3DCOMPILE_OPTIMIZATION_LEVEL3 = 1 << 15
 CREATE_NO_WINDOW = 0x08000000
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
-DEFAULTS = {'mode': 'TeamDestruction', 'bots': '4v4', 'seconds': 70, 'tour': 6, 'boot_timeout': 150, 'match_timeout': 240,
-            'budget_minutes': 40, 'max_maps': 40}
+DEFAULTS = {'mode': 'TeamDestruction', 'bots': '4v4', 'seconds': 40, 'mission_seconds': 40, 'tour': 2.5, 'boot_timeout': 150,
+            'match_timeout': 240, 'budget_minutes': 45, 'max_maps': 40, 'max_missions': 60}
 
 
 def fnv1a(data, h=FNV_OFFSET):
@@ -208,26 +208,56 @@ def fingerprint(kernel_dir):
 
 
 # -- the harvest
-HARVEST_MAP = re.compile(r'\[SEED-HARVEST\] map (\d+) of (\d+)')
+HARVEST_OF = re.compile(r'\[SEED-HARVEST\] (map|mission) (\d+) of (\d+)')
+
+
+def visible_windows(pid):
+    """Visible top-level windows of process `pid` (Windows; [] elsewhere or on any error)."""
+    if os.name != 'nt' or not pid: return []
+    try:
+        user32 = ctypes.windll.user32
+        found = []
+        proto = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+
+        def cb(hwnd, lparam):
+            owner = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(owner))
+            if owner.value == pid and user32.IsWindowVisible(ctypes.c_void_p(hwnd)):
+                name = ctypes.create_unicode_buffer(128)
+                user32.GetClassNameW(ctypes.c_void_p(hwnd), name, 128)
+                found.append(name.value)
+            return 1
+        user32.EnumWindows(proto(cb), None)
+        return found
+    except Exception:
+        return []
 
 
 class Harvest:
-    """Hidden harvest launches of the installed game, one map each. launch(cmd, env, cwd, log_file) -> Popen-like (tests pass
-    their own)."""
+    """Hidden harvest launches of the installed game: every stock multiplayer map, then every campaign mission, one launch each
+    (the game itself says how many there are). launch(cmd, env, cwd, log_file) -> Popen-like (tests pass their own);
+    windows(pid) -> visible window class names (the default asks Windows)."""
     def __init__(self, exe, work, log=print, status=lambda text: None, cancelled=lambda: False, opts=None, launch=None,
-                 clock=time.monotonic, sleep=time.sleep):
+                 clock=time.monotonic, sleep=time.sleep, windows=None):
         self.exe, self.work = Path(exe), Path(work)
         self.log, self.status, self.cancelled = log, status, cancelled
         self.opts = dict(DEFAULTS); self.opts.update(opts or {})
         self.launch = launch or self._popen
+        self.windows = windows or visible_windows
         self.clock, self.sleep = clock, sleep
         self.src, self.cache = self.work / 'src', self.work / 'cache'
         self.runs = []
+        self.shown = False           # a harvest launch showed a window: no more launches
 
     @staticmethod
     def _popen(cmd, env, cwd, log_file):
+        si = None
+        if os.name == 'nt':
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 0      # SW_HIDE: the first ShowWindow call the game makes is a hide as well
         return subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log_file,
-                                creationflags=CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS)
+                                creationflags=CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, startupinfo=si)
 
     def env(self):
         w = self.work
@@ -240,47 +270,60 @@ class Harvest:
                    RECOMP_WINDOW_WIDTH='640', RECOMP_WINDOW_HEIGHT='480', RECOMP_PC_SETTINGS_INI=str(ini),
                    RECOMP_SAVE_DIR=str(w / 'saves'), RECOMP_SCENARIO_DIR=str(w / 'scenarios'), RECOMP_CRASH_DIR=str(w / 'crash'),
                    RECOMP_SHADER_SEED='0', RECOMP_SHADER_CACHE_DIR=str(self.cache), RECOMP_SHADER_HARVEST=str(self.src),
-                   RECOMP_SEED_HARVEST_TOUR=str(self.opts['tour']), RECOMP_SHADER_PRELOAD='0',
+                   RECOMP_SEED_HARVEST_TOUR=str(self.opts['tour']), RECOMP_SHADER_PRELOAD='0', RECOMP_BOT_JET_SHOW='1',
                    LOCALAPPDATA=str(w / 'localappdata'))
         return env
 
-    def one(self, index):
-        """One launch on map `index`. Returns {'index', 'maps' (the list's length, or None), 'match' (reached it), 'end' (why it
-        stopped), 'seconds'}."""
+    def one(self, kind, index):
+        """One launch: kind 'map' (a local bot match) or 'mission' (the campaign). Returns {'kind', 'index', 'count' (how many
+        the game lists, or None), 'match' (got in), 'end' (why it stopped), 'name', 'seconds', 'windows'}."""
         o = self.opts
-        cmd = [str(self.exe), '--seed-harvest', str(index), '--harvest-seconds', str(o['seconds']), '--mode', o['mode'],
-               '--bots', o['bots'], '--quick-test']
-        logp = self.work / ('run-%02d.log' % index)
+        if kind == 'map':
+            cmd = [str(self.exe), '--seed-harvest', str(index), '--harvest-seconds', str(o['seconds']), '--mode', o['mode'],
+                   '--bots', o['bots'], '--quick-test']
+        else:
+            cmd = [str(self.exe), '--seed-harvest-mission', str(index), '--harvest-seconds', str(o['mission_seconds']),
+                   '--quick-test']
+        logp = self.work / ('run-%s-%02d.log' % (kind, index))
         t0 = self.clock()
-        res = {'index': index, 'maps': None, 'match': False, 'end': '', 'name': ''}
+        res = {'kind': kind, 'index': index, 'count': None, 'match': False, 'end': '', 'name': '', 'windows': []}
+        seconds = o['seconds'] if kind == 'map' else o['mission_seconds']
         with open(logp, 'wb') as lf:
             proc = self.launch(cmd, self.env(), str(self.exe.parent), lf)
-            pos, armed, in_match, deadline = 0, False, None, t0 + o['boot_timeout']
+            pid = getattr(proc, 'pid', 0)
+            pos, armed, in_match, deadline, read_at = 0, False, None, t0 + o['boot_timeout'], -1.0
             try:
                 while True:
                     code = proc.poll()
-                    text = logp.read_bytes()[pos:].decode('utf-8', 'replace') if logp.is_file() else ''
-                    if text:
+                    shown = self.windows(pid) if code is None else []
+                    if shown:                     # never a window: stop this launch and every later one
+                        res['windows'] = shown; res['end'] = 'a window was shown (%s)' % ', '.join(shown[:3]); self.shown = True
+                        break
+                    now = self.clock()
+                    if code is not None or now - read_at >= 0.5:
+                        read_at = now
+                        text = logp.read_bytes()[pos:].decode('utf-8', 'replace') if logp.is_file() else ''
                         last = text.rfind('\n')
                         if last >= 0:
                             for line in text[:last].splitlines():
                                 if '[SEED-HARVEST] armed' in line: armed = True
-                                m = HARVEST_MAP.search(line)
-                                if m: res['maps'] = int(m.group(2)); n = line.split("'"); res['name'] = n[1] if len(n) > 2 else ''
-                                if '[SEED-HARVEST] no map' in line: res['end'] = 'no map'
-                                if '[SEED-HARVEST] in the match' in line:
+                                m = HARVEST_OF.search(line)
+                                if m:
+                                    res['count'] = int(m.group(3)); n = line.split("'")
+                                    res['name'] = n[1] if len(n) > 2 else ''
+                                if '[SEED-HARVEST] no map' in line or '[SEED-HARVEST] no mission' in line: res['end'] = 'none left'
+                                if '[SEED-HARVEST] in the match' in line or '[SEED-HARVEST] in the mission' in line:
                                     in_match = self.clock(); res['match'] = True
-                                    deadline = in_match + o['seconds'] + 60
+                                    deadline = in_match + seconds + 60
                             pos += len(text[:last + 1].encode('utf-8'))
                     if code is not None:
                         res['end'] = res['end'] or ('closed' if res['match'] else 'exit %s' % code); break
                     if self.cancelled():
                         res['end'] = 'cancelled'; break
-                    now = self.clock()
                     if not in_match and armed and deadline < t0 + o['match_timeout']: deadline = t0 + o['match_timeout']
                     if now > deadline:
-                        res['end'] = 'timed out in the match' if in_match else 'timed out before the match'; break
-                    self.sleep(1.0)
+                        res['end'] = 'timed out in the level' if in_match else 'timed out before the level'; break
+                    self.sleep(0.05)
             finally:
                 if proc.poll() is None:
                     try: proc.kill()
@@ -292,24 +335,29 @@ class Harvest:
         return res
 
     def run(self):
-        """Maps 0, 1, ... until the list ends, the time budget is used, or two launches in a row do not reach a match."""
+        """Maps 0, 1, ... then missions 0, 1, ... until each list ends, the time budget is used, a window shows, or two launches
+        in a row do not get in."""
         o = self.opts
-        start = self.clock(); misses = 0; index = 0; total = None
-        while index < o['max_maps']:
-            if self.cancelled(): break
-            if index and self.clock() - start > o['budget_minutes'] * 60:
-                self.log('  shaders: the time for finding shaders is used up after %d map(s)' % index); break
-            self.status('finding shaders: map %d%s' % (index + 1, ' of %d' % total if total else ''))
-            r = self.one(index)
-            total = r['maps'] or total
-            self.log('  shaders: map %d%s %s: %s, %d s, %d shader sources so far' % (
-                index + 1, ' of %d' % total if total else '', ("'%s'" % r['name']) if r['name'] else '', r['end'], r['seconds'],
-                sum(1 for _ in self.src.glob('*.src'))))
-            if r['end'] in ('no map', 'cancelled'): break
-            misses = 0 if r['match'] else misses + 1
-            if misses >= 2: self.log('  shaders: two launches in a row did not reach a match; finding stops here'); break
-            index += 1
-            if total is not None and index >= total: break
+        start = self.clock(); done = 0
+        for kind, most in (('map', o['max_maps']), ('mission', o['max_missions'])):
+            misses = 0; index = 0; total = None
+            while index < most:
+                if self.cancelled() or self.shown: return self.runs
+                if done and self.clock() - start > o['budget_minutes'] * 60:
+                    self.log('  shaders: the time for finding shaders is used up after %d level(s)' % done); return self.runs
+                self.status('finding shaders: %s %d%s' % (kind, index + 1, ' of %d' % total if total else ''))
+                r = self.one(kind, index)
+                total = r['count'] or total
+                self.log('  shaders: %s %d%s %s: %s, %d s, %d shader sources so far' % (
+                    kind, index + 1, ' of %d' % total if total else '', ("'%s'" % r['name']) if r['name'] else '', r['end'],
+                    r['seconds'], sum(1 for _ in self.src.glob('*.src'))))
+                if r['end'] == 'cancelled' or self.shown: return self.runs
+                if r['end'] == 'none left': break
+                done += 1
+                misses = 0 if r['match'] else misses + 1
+                if misses >= 2: self.log('  shaders: two %ss in a row did not start; going on' % kind); break
+                index += 1
+                if total is not None and index >= total: break
         return self.runs
 
 
@@ -397,6 +445,8 @@ def make_seed(dest, work, kernel_dir, log=print, status=lambda t: None, cancelle
         compiler = compiler or Compiler(dest)
         h = Harvest(exe, work, log=log, status=status, cancelled=cancelled, opts=opts, launch=launch)
         runs = h.run()
+        if h.shown:
+            res['why'] = 'a harvest launch showed a window'; return res
         if not any(r['match'] for r in runs):
             res['why'] = 'the game did not reach a match (%s)' % (runs[-1]['end'] if runs else 'no launch'); return res
         entries = compile_sources(h.src, h.cache, compiler, workers_for(), log=log, status=status, cancelled=cancelled)
@@ -407,14 +457,15 @@ def make_seed(dest, work, kernel_dir, log=print, status=lambda t: None, cancelle
             raise ValueError('the written seed does not read back')
         lines = level_lines(h.cache / 'levels', set(entries))
         (out / (LEVELS + '.tmp')).write_text(''.join(l + '\n' for l in lines), encoding='ascii')
-        info.update(shaders=len(entries), maps=sum(1 for r in runs if r['match']), made=time.strftime('%Y-%m-%dT%H:%M:%S'))
+        info.update(shaders=len(entries), maps=sum(1 for r in runs if r['match'] and r['kind'] == 'map'),
+                    missions=sum(1 for r in runs if r['match'] and r['kind'] == 'mission'), made=time.strftime('%Y-%m-%dT%H:%M:%S'))
         (out / (INFO + '.tmp')).write_text(json.dumps(info, indent=1), encoding='utf-8')
         (out / (SEED + '.part')).replace(out / SEED)
         (out / (LEVELS + '.tmp')).replace(out / LEVELS)
         (out / (INFO + '.tmp')).replace(out / INFO)
         res.update(ok=True, shaders=len(entries), why='made')
-        log('  shaders: %s, %d shaders (%.1f MB), %d level list entries, from %d map(s)' % (
-            SEED, len(entries), size / 1e6, len(lines), info['maps']))
+        log('  shaders: %s, %d shaders (%.1f MB), %d level list entries, from %d map(s) and %d mission(s)' % (
+            SEED, len(entries), size / 1e6, len(lines), info['maps'], info['missions']))
         return res
     except Exception as e:
         res['why'] = '%s: %s' % (type(e).__name__, e)

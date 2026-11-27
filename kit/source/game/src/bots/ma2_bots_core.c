@@ -5273,19 +5273,83 @@ static void bot_summary(void)
  * harvest launches only, never in play. Every <s> seconds of match time the human is set down near the next bot (tour_tick below),
  * and while the tour runs this pad turns the camera slowly, looks up and down, jumps and fires now and then, so the shaders of the
  * fights (weapons, jump jets, explosions, death blasts) are drawn and harvested. Off: the pad is the player's as always. */
-static volatile LONG g_tour_on;
+static volatile LONG g_tour_on, g_tour_aim;
 int ma2_bot_test_human_pad(float *v)
 {
     if (!InterlockedCompareExchange(&g_tour_on, 0, 0)) return 0;
     for (int i = 0; i < 20; i++) v[i] = 0.f;
     DWORD t = GetTickCount();
-    v[18] = 0.5f;                                   /* right stick: turn */
-    v[19] = (t / 2500) % 3 == 0 ? 0.35f : (t / 2500) % 3 == 1 ? -0.25f : 0.f;
+    if (InterlockedCompareExchange(&g_tour_aim, 0, 0)) {   /* a bot was set down ahead: hold the aim and keep firing at it */
+        v[15] = 1.f;                                    /* right trigger: fire */
+        v[14] = (t % 2000) < 600 ? 1.f : 0.f;           /* left trigger: the other weapon */
+        return 1;
+    }
+    v[18] = 0.8f;                                   /* right stick: turn (a full turn in a few seconds) */
+    v[19] = (t / 1500) % 3 == 0 ? 0.35f : (t / 1500) % 3 == 1 ? -0.25f : 0.f;
     v[17] = (t % 6000) < 2500 ? 0.6f : 0.f;         /* left stick: walk */
-    v[8]  = (t % 5000) < 700 ? 1.f : 0.f;           /* A: jump / jump jets */
+    v[8]  = (t % 4000) < 700 ? 1.f : 0.f;           /* A: jump / jump jets */
     v[15] = (t % 3000) < 1400 ? 1.f : 0.f;          /* right trigger: fire */
-    v[14] = (t % 7000) < 500 ? 1.f : 0.f;           /* left trigger */
+    v[14] = (t % 5000) < 500 ? 1.f : 0.f;           /* left trigger */
     return 1;
+}
+
+/* Seed harvest tour helpers (RECOMP_SEED_HARVEST_TOUR only). */
+static double tour_period(void)
+{
+    static double hop = -1.0;
+    if (hop < 0.0) { const char *e = getenv("RECOMP_SEED_HARVEST_TOUR"); hop = e && *e ? atof(e) : 0.0; if (!(hop > 0.0) || hop > 60.0) hop = 0.0; }
+    return hop;
+}
+static uint32_t g_tour_rng = 0x9E3779B9u;
+static float tour_rand(void) { g_tour_rng = g_tour_rng * 1664525u + 1013904223u; return (float)(g_tour_rng >> 8) / 16777216.f; }
+/* A random spot with ground under it: anywhere on the level's obstacle grid when there is one (a bot match), else within
+ * `radius` of `from` (the campaign: the walk wanders from wherever it is). */
+static int tour_spot(Ma2Vec3 from, float radius, Ma2Vec3 *out)
+{
+    Ma2TravView tv; const int grid = ma2_trav_view(&tv) && tv.w > 0 && tv.h > 0 && tv.cell > 0.f;
+    for (int tries = 0; tries < 32; tries++) {
+        float x, z;
+        if (grid && tries < 24) { x = tour_rand() * (float)tv.w * tv.cell; z = tour_rand() * (float)tv.h * tv.cell; }
+        else { float a = tour_rand() * 6.2831853f, r = radius * (0.3f + 0.7f * tour_rand()); x = from.x + sinf(a) * r; z = from.z + cosf(a) * r; }
+        int ok = 0; float y = surface_height(x, z, &ok);
+        if (!ok || !isfinite(y) || y < -5000.f || y > 5000.f) continue;
+        out->x = x; out->y = y + 0.5f; out->z = z;
+        return 1;
+    }
+    return 0;
+}
+/* The 'Mech / BattleArmor health block (actor +0x260: +4 most, +8 now; RECOMP_BOT_TEST_LOWHP): full, or 1 so the next hit
+ * destroys it the game's own way (the death blast, its explosion, lights and debris). Other bodies are left alone. */
+static int tour_hp(uint32_t a, int full)
+{
+    int k = a ? actor_kind(a) : 0;
+    uint32_t hpb = (k == MA2_KIND_MECH || k == MA2_KIND_BATTLEARMOR) ? MEM32(a + 0x260) : 0;
+    if (!gva_ok(hpb, 0x10) || !MEM32(hpb + 4) || MEM32(hpb + 4) > 1000000u) return 0;
+    if (full) { if (MEM32(hpb + 8) < MEM32(hpb + 4)) MEM32(hpb + 8) = MEM32(hpb + 4); }
+    else if (MEM32(hpb + 8) > 1u) MEM32(hpb + 8) = 1u;
+    return 1;
+}
+/* The campaign (no bots, so no world view): the local player is walked across the level -- set down at a new spot every
+ * period, the camera turning, firing and jumping (ma2_bot_test_human_pad) -- and kept alive, so the mission's own
+ * scenery, lights, fog, enemies and their fire are drawn. */
+static void tour_campaign(uint32_t player)
+{
+    static uint32_t first; static double next, t0 = -1.0; static int hops;
+    if (!first) first = player;
+    if (player != first) return;
+    double now = MEMD(VA_GAME_TIME);
+    if (t0 < 0.0 || now < t0 - 1.0) { t0 = now; next = now + 6.0; hops = 0; }
+    uint32_t a = player_actor(player);
+    InterlockedExchange(&g_tour_aim, 0);
+    InterlockedExchange(&g_tour_on, a != 0 && now - t0 > 3.0);
+    if (!a) return;
+    tour_hp(a, 1);
+    if (now < next) return;
+    next = now + tour_period();
+    Ma2Vec3 p = actor_pos(a), to;
+    if (!tour_spot(p, 90.f, &to)) return;
+    body_teleport(a, to);
+    fprintf(stderr, "[SEED-HARVEST] t=%.1f tour %d: player (kind %d) set down at %.0f,%.0f,%.0f\n", now - t0, ++hops, actor_kind(a), to.x, to.y, to.z);
 }
 
 /* sub_17ED0 (patched in recomp_0000.c): the campaign pauses the whole world while a menu that asks
@@ -5383,6 +5447,7 @@ static void test_steer(const Ma2PlayerView *p, Ma2Vec3 to, float stop, double no
 /* ------------------------------------------------------------------ */
 void ma2_bot_player_tick(uint32_t player)
 {
+    if (g_rt.nbots <= 0 && player && tour_period() > 0.0) { tour_campaign(player); return; }   /* seed harvest only */
     if (g_rt.nbots <= 0 || !player) return;          /* zero footprint */
     int index = bot_index_of(player);
     if (index < 0) return;
@@ -5620,30 +5685,42 @@ void ma2_bot_player_tick(uint32_t player)
         if (w->time - logged >= 10.0) { logged = w->time; fprintf(stderr, "[TEST-KEEPALIVE] t=%.1f refills=%d\n", w->time, refills); }
     }
     if (index == 0) cam_watch_players();
-    if (index == 0) {   /* RECOMP_SEED_HARVEST_TOUR (see ma2_bot_test_human_pad): the human is set down 18-26 m behind the next live bot */
-        static double hop = -1.0, next; static int who, hops;
-        if (hop < 0.0) { const char *e = getenv("RECOMP_SEED_HARVEST_TOUR"); hop = e && *e ? atof(e) : 0.0; if (hop < 0.0) hop = 0.0; }
+    if (index == 0 && tour_period() > 0.0) {
+        /* RECOMP_SEED_HARVEST_TOUR=<s> (see ma2_bot_test_human_pad): every <s> seconds of match time, two steps in three set the
+         * next live bot down 28 m in front of the human (outside the death blast's reach) and, in a 'Mech or BattleArmor, drop it
+         * to 1 health, so the human's fire destroys it in view; the third sets the human down at a random spot on the map to sweep
+         * the scenery. The human's own 'Mech is kept at full health. */
+        static double next; static int who, hops;
+        const double hop = tour_period();
         const Ma2World *w = &g_rt.world;
-        if (hop > 0.0) {
-            if (w->time < next - hop - 1.0) next = 0.0;   /* a new match */
-            InterlockedExchange(&g_tour_on, w->time > 3.0);
-            if (w->time > 6.0 && w->time >= next && w->nplayers > 0) {
-                next = w->time + hop;
-                const Ma2PlayerView *me = NULL;
-                for (int i = 0; i < w->nplayers; i++) if (w->players[i].is_human && !w->players[i].is_bot && w->players[i].alive && w->players[i].actor) { me = &w->players[i]; break; }
-                for (int tries = 0; me && tries < w->nplayers; tries++) {
+        if (w->time < next - hop - 1.0) next = 0.0;   /* a new match */
+        InterlockedExchange(&g_tour_on, w->time > 3.0);
+        const Ma2PlayerView *me = NULL;
+        for (int i = 0; i < w->nplayers; i++) if (w->players[i].is_human && !w->players[i].is_bot && w->players[i].alive && w->players[i].actor) { me = &w->players[i]; break; }
+        if (me) tour_hp(me->actor, 1);
+        if (w->time > 5.0 && w->time >= next && me) {
+            next = w->time + hop;
+            if (++hops % 3) {
+                for (int tries = 0; tries < w->nplayers; tries++) {
                     const Ma2PlayerView *q = &w->players[who++ % w->nplayers];
                     if (!q->is_bot || !q->alive || !q->actor || q == me || q->riding) continue;
-                    float back = 18.f + (float)(hops % 3) * 4.f, side = (hops & 1) ? 6.f : -6.f;
-                    Ma2Vec3 to = q->pos;
-                    to.x += -sinf(q->yaw) * back + cosf(q->yaw) * side; to.z += -cosf(q->yaw) * back - sinf(q->yaw) * side;
+                    Ma2Vec3 to = { me->pos.x + sinf(me->yaw) * 28.f, 0.f, me->pos.z + cosf(me->yaw) * 28.f };
                     int ok = 0; float y = surface_height(to.x, to.z, &ok);
                     if (!ok || !isfinite(y)) continue;
-                    to.y = y + 0.5f; hops++;
-                    body_teleport(me->actor, to);
-                    fprintf(stderr, "[SEED-HARVEST] t=%.1f tour %d: human (kind %d) set down near bot %08X (kind %d) at %.0f,%.0f,%.0f\n",
-                            w->time, hops, me->kind, q->actor, q->kind, to.x, to.y, to.z);
+                    to.y = y + 0.5f;
+                    body_teleport(q->actor, to);
+                    int low = tour_hp(q->actor, 0);
+                    InterlockedExchange(&g_tour_aim, 1);
+                    fprintf(stderr, "[SEED-HARVEST] t=%.1f tour %d: bot %08X (kind %d%s) set down in front of the human (kind %d) at %.0f,%.0f,%.0f\n",
+                            w->time, hops, q->actor, q->kind, low ? ", 1 health" : "", me->kind, to.x, to.y, to.z);
                     break;
+                }
+            } else {
+                Ma2Vec3 to;
+                InterlockedExchange(&g_tour_aim, 0);
+                if (tour_spot(me->pos, 150.f, &to)) {
+                    body_teleport(me->actor, to);
+                    fprintf(stderr, "[SEED-HARVEST] t=%.1f tour %d: human (kind %d) set down at %.0f,%.0f,%.0f\n", w->time, hops, me->kind, to.x, to.y, to.z);
                 }
             }
         }
