@@ -220,6 +220,32 @@ static int seed_blob(const char *source,size_t length,const char *entry,const ch
     if(n<=4 || (n&63)==0)fprintf(stderr,"[GPU-SHADER] %ld shader(s) taken from the seed instead of compiled\n",n);
     return 1;
 }
+/* 1.2.2 install-time seed: RECOMP_SHADER_HARVEST=<folder> writes the source of every shader the game asks for,
+ * once, as <cache file name>.src: the line "NV2ASRC1 <entry> <profile>", then the HLSL exactly as it is keyed. The
+ * installer's seed step (kit/installer/shader_seed.py) checks each file's key against its name, compiles them and packs
+ * pc_assets\shader-seed.pack. Off unless set; the files stay in the installer's work folder (they are made from the
+ * player's own disc and are never shipped). */
+static void harvest_source(const WCHAR *path,const char *source,size_t length,const char *entry,const char *profile)
+{
+    static int state;static WCHAR dir[MAX_PATH];
+    if(state<0)return;
+    if(!state) {
+        const char *v=getenv("RECOMP_SHADER_HARVEST");
+        int m=v && *v?MultiByteToWideChar(CP_UTF8,0,v,-1,dir,MAX_PATH-80):0;
+        if(m<=1 || (!CreateDirectoryW(dir,NULL) && GetLastError()!=ERROR_ALREADY_EXISTS)){state=-1;return;}
+        state=1;
+    }
+    const WCHAR *base=wcsrchr(path,L'\\');base=base?base+1:path;
+    WCHAR name[MAX_PATH],temporary[MAX_PATH];
+    _snwprintf_s(name,MAX_PATH,_TRUNCATE,L"%s\\%s.src",dir,base);
+    if(GetFileAttributesW(name)!=INVALID_FILE_ATTRIBUTES)return;
+    _snwprintf_s(temporary,MAX_PATH,_TRUNCATE,L"%s.%lu.%lu.tmp",name,GetCurrentProcessId(),GetCurrentThreadId());
+    FILE *f=_wfopen(temporary,L"wb");
+    if(!f)return;
+    int ok=fprintf(f,"NV2ASRC1 %s %s\n",entry,profile)>0 && fwrite(source,1,length,f)==length;
+    ok=fclose(f)==0 && ok;
+    if(!ok || !MoveFileExW(temporary,name,MOVEFILE_REPLACE_EXISTING))DeleteFileW(temporary);
+}
 static HRESULT cached_shader(const char *source,size_t length,const char *entry,
                               const char *profile,ID3DBlob **code)
 {
@@ -228,6 +254,7 @@ static HRESULT cached_shader(const char *source,size_t length,const char *entry,
      * source text and cannot safely reuse that ambiguous cache. */
     if(!shader_path(source,length,entry,profile,path))return S_FALSE;
     note_used(path);
+    harvest_source(path,source,length,entry,profile);
     if(seed_blob(source,length,entry,profile,path,code) || read_blob(path,profile,code))return S_OK;
     return S_FALSE;
 }

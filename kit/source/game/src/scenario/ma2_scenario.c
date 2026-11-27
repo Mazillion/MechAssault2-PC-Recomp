@@ -1152,6 +1152,54 @@ static void test_args(void)
     if (argv) LocalFree(argv);
 }
 
+/* 1.2.2 install-time shader seed (kit/installer/shader_seed.py): "--seed-harvest <n> [--harvest-seconds <s>] --mode <m>
+ * --bots <r>v<b> --quick-test" walks the same menus into a local bot match on the n-th stock map of the mode's New Game list
+ * (no scenario file), and closes the game <s> seconds (default 75) into the match. The installer runs it hidden, with its own
+ * save and shader folders, to make the player's shader seed from the player's own disc. A map index past the end of the list
+ * logs "[SEED-HARVEST] no map" and closes. Never set in play. */
+static struct { int on, map, seconds; char name[96]; } g_harvest = { 0, -1, 75, "" };
+static void harvest_args(void)
+{
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    for (int i = 1; argv && i + 1 < argc; i++) {
+        if (!_wcsicmp(argv[i], L"--seed-harvest")) { g_harvest.map = _wtoi(argv[i + 1]); g_harvest.on = g_harvest.map >= 0; }
+        else if (!_wcsicmp(argv[i], L"--harvest-seconds")) { int v = _wtoi(argv[i + 1]); if (v >= 5 && v <= 3600) g_harvest.seconds = v; }
+    }
+    if (argv) LocalFree(argv);
+}
+static void quick_close(const char *why);
+static DWORD WINAPI harvest_timer(LPVOID unused)
+{
+    (void)unused;
+    Sleep((DWORD)g_harvest.seconds * 1000u);
+    fprintf(stderr, "[SEED-HARVEST] done: %d s in the match on map %d '%s'\n", g_harvest.seconds, g_harvest.map, g_harvest.name); fflush(stderr);
+    quick_close("seed harvest done");
+    return 0;
+}
+/* After scan(): arm the walk for a seed harvest (returns 1), whatever scenarios there are. */
+static int harvest_arm(void)
+{
+    static int armed;
+    if (armed) return g_harvest.on;   /* a rescan keeps the walk where it is */
+    armed = 1;
+    harvest_args();
+    if (!g_harvest.on) return 0;
+    g_focus = -1;
+    test_args();
+    if (!g_auto.mode[0]) snprintf(g_auto.mode, sizeof g_auto.mode, "%s", "TeamDestruction");
+    g_auto.gametype = mode_number(g_auto.mode);
+    if (g_auto.gametype < 0) { fprintf(stderr, "[SEED-HARVEST] unknown mode %s\n", g_auto.mode); g_harvest.on = 0; return 1; }
+    int ffa = g_auto.red < 0 && g_auto.blue < 0 ? -1 : (g_auto.red > 0 ? g_auto.red : 0) + (g_auto.blue > 0 ? g_auto.blue : 0);
+    if (g_auto.red >= 0 || g_auto.blue >= 0 || g_auto.skill >= 0)
+        ma2_bots_test_config(g_auto.red, g_auto.blue, ffa, g_auto.skill > 4 ? 4 : g_auto.skill);
+    fprintf(stderr, "[SEED-HARVEST] armed: map %d as %s (type %d), bots red %d blue %d, %d s\n",
+            g_harvest.map, g_auto.mode, g_auto.gametype, g_auto.red, g_auto.blue, g_harvest.seconds); fflush(stderr);
+    g_auto.state = AUTO_RUN;
+    g_auto.since = GetTickCount();
+    return 1;
+}
+
 static void auto_arm_body(const Scn *s);
 /* After scan(): arm the walk for the loaded Test file. */
 static void auto_arm(void)
@@ -1250,6 +1298,7 @@ static void scan(void)
         if (g_focus >= 0) logf_("test scenario %ls -> %s '%ls' (slot %d)", test, g_scn[g_focus]->id, g_scn[g_focus]->name, g_focus);
         else logf_("test scenario %ls could not be loaded", test);
     }
+    if (harvest_arm()) return;
     if (!g_nscn) return;
     name_shown();
     build_index(0, 0);
@@ -1816,7 +1865,7 @@ static void auto_newgame(uint32_t menu)
 {
     uint32_t mode = MEM32(menu + 0x74), map = MEM32(menu + 0x70);
     if (!valid_widget(mode) || !valid_widget(map) || MEM32(mode) != GUI_BARREL_VT || MEM32(map) != GUI_BARREL_VT) return;
-    const Scn *s = g_scn[g_focus];
+    const Scn *s = g_harvest.on ? NULL : g_scn[g_focus];
     switch (g_auto.ng_phase) {
     case 0: {
         int want = g_auto.gametype, have = barrel_selected(mode);
@@ -1842,6 +1891,25 @@ static void auto_newgame(uint32_t menu)
     }
     case 1: {   /* the map list follows the mode; give it a few frames to be rebuilt */
         uint32_t n = barrel_items(map);
+        if (g_harvest.on) {   /* the n-th map of the list, by position */
+            if (++g_auto.ng_wait < 30) return;
+            if ((uint32_t)g_harvest.map >= n) {
+                fprintf(stderr, "[SEED-HARVEST] no map %d: the %s list has %u maps\n", g_harvest.map, g_auto.mode, n); fflush(stderr);
+                g_auto.state = AUTO_OFF; quick_close("seed harvest: no such map");
+                return;
+            }
+            uint32_t item = MEM32(map + 0xAC) + (uint32_t)g_harvest.map * 0x1C, value = MEM32(item + 0xC);
+            if (!g_harvest.name[0]) {
+                uint32_t p = MEM32(item), end = MEM32(item + 4); size_t k = 0;
+                if (valid_widget(p) && end >= p && end - p <= 512)
+                    for (; p + 2 <= end && k + 1 < sizeof g_harvest.name; p += 2) { uint16_t c = MEM16(p); if (!c) break; g_harvest.name[k++] = c < 128 ? (char)c : '?'; }
+                g_harvest.name[k] = 0;
+                fprintf(stderr, "[SEED-HARVEST] map %d of %u: '%s' (value %u)\n", g_harvest.map, n, g_harvest.name, value); fflush(stderr);
+            }
+            if ((uint32_t)barrel_selected(map) != value) barrel_pick(map, value, 1);
+            if ((uint32_t)barrel_selected(map) == value) { g_auto.ng_phase = 2; g_auto.ng_wait = 0; g_auto.since = GetTickCount(); }
+            return;
+        }
         for (uint32_t i = 0; i < n; i++) {
             if (!item_named(map, i, s->shown)) continue;
             uint32_t value = MEM32(MEM32(map + 0xAC) + i * 0x1C + 0xC);
@@ -1860,7 +1928,7 @@ static void auto_newgame(uint32_t menu)
     }
     case 2:   /* let the screen (bot rows, side placement) catch up with the choices */
         if (++g_auto.ng_wait < 20) return;
-        if (barrel_selected(map) < 0 || !item_named(map, MEM32(map + 0x154), s->shown)) { g_auto.ng_phase = 0; g_auto.ng_wait = 0; return; }
+        if (barrel_selected(map) < 0 || (g_harvest.on ? MEM32(map + 0x154) != (uint32_t)g_harvest.map : !item_named(map, MEM32(map + 0x154), s->shown))) { g_auto.ng_phase = 0; g_auto.ng_wait = 0; return; }
         post_key(VK_RETURN);
         g_auto.ng_phase = 3;
         pressed(menu, "New Game: start");
@@ -1873,6 +1941,15 @@ static void auto_frame(uint32_t object, uint32_t vtable)
 {
     if (g_auto.state == AUTO_OFF) return;
     if (vtable == INGAME_VT) {
+        if (g_harvest.on) {
+            fprintf(stderr, "[SEED-HARVEST] in the match on map %d '%s' (%u ms after the last step)\n", g_harvest.map, g_harvest.name, GetTickCount() - g_auto.since);
+            fflush(stderr);
+            HANDLE t = CreateThread(NULL, 0, harvest_timer, NULL, 0, NULL);
+            if (t) CloseHandle(t);
+            g_auto.state = AUTO_OFF;
+            ma2_bots_test_release(0);
+            return;
+        }
         auto_log("in the %s (%u ms after the last step)", g_scn[g_focus]->type ? "mission" : "match", GetTickCount() - g_auto.since);
         g_auto.state = AUTO_OFF;
         ma2_bots_test_release(0);
@@ -1914,7 +1991,7 @@ static void auto_frame(uint32_t object, uint32_t vtable)
         if (stall < 0) { const char *v = getenv("RECOMP_SCENARIO_AUTOSTART_STALL"); stall = v ? (long)strtoul(v, NULL, 16) : 0; }
         if (stall && (uint32_t)stall == vtable) return;
     }
-    const int mp = g_scn[g_focus]->type == 0;
+    const int mp = g_harvest.on || g_scn[g_focus]->type == 0;
     switch (vtable) {
     case HUB_START_VT:
         if (!may_press(object, AUTO_RETRY_MS)) return;

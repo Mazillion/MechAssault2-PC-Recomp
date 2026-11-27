@@ -5269,8 +5269,24 @@ static void bot_summary(void)
 /* No tank_repair: the "parked tanks with zeroed drive parameters" it filled in were the fixed gun
  * emplacements (tank_fixed), and a bot in one drove the gun across the map. */
 
-/* The human-autopilot test harness drove the human's pad; gone with the pads. */
-int ma2_bot_test_human_pad(float *v) { (void)v; return 0; }
+/* 1.2.2 install-time shader seed (kit/installer/shader_seed.py): RECOMP_SEED_HARVEST_TOUR=<s> is set on the installer's hidden
+ * harvest launches only, never in play. Every <s> seconds of match time the human is set down near the next bot (tour_tick below),
+ * and while the tour runs this pad turns the camera slowly, looks up and down, jumps and fires now and then, so the shaders of the
+ * fights (weapons, jump jets, explosions, death blasts) are drawn and harvested. Off: the pad is the player's as always. */
+static volatile LONG g_tour_on;
+int ma2_bot_test_human_pad(float *v)
+{
+    if (!InterlockedCompareExchange(&g_tour_on, 0, 0)) return 0;
+    for (int i = 0; i < 20; i++) v[i] = 0.f;
+    DWORD t = GetTickCount();
+    v[18] = 0.5f;                                   /* right stick: turn */
+    v[19] = (t / 2500) % 3 == 0 ? 0.35f : (t / 2500) % 3 == 1 ? -0.25f : 0.f;
+    v[17] = (t % 6000) < 2500 ? 0.6f : 0.f;         /* left stick: walk */
+    v[8]  = (t % 5000) < 700 ? 1.f : 0.f;           /* A: jump / jump jets */
+    v[15] = (t % 3000) < 1400 ? 1.f : 0.f;          /* right trigger: fire */
+    v[14] = (t % 7000) < 500 ? 1.f : 0.f;           /* left trigger */
+    return 1;
+}
 
 /* sub_17ED0 (patched in recomp_0000.c): the campaign pauses the whole world while a menu that asks
  * for it is up (the clock step sub_1DE70 then advances nothing); multiplayer never does, because on
@@ -5604,6 +5620,34 @@ void ma2_bot_player_tick(uint32_t player)
         if (w->time - logged >= 10.0) { logged = w->time; fprintf(stderr, "[TEST-KEEPALIVE] t=%.1f refills=%d\n", w->time, refills); }
     }
     if (index == 0) cam_watch_players();
+    if (index == 0) {   /* RECOMP_SEED_HARVEST_TOUR (see ma2_bot_test_human_pad): the human is set down 18-26 m behind the next live bot */
+        static double hop = -1.0, next; static int who, hops;
+        if (hop < 0.0) { const char *e = getenv("RECOMP_SEED_HARVEST_TOUR"); hop = e && *e ? atof(e) : 0.0; if (hop < 0.0) hop = 0.0; }
+        const Ma2World *w = &g_rt.world;
+        if (hop > 0.0) {
+            if (w->time < next - hop - 1.0) next = 0.0;   /* a new match */
+            InterlockedExchange(&g_tour_on, w->time > 3.0);
+            if (w->time > 6.0 && w->time >= next && w->nplayers > 0) {
+                next = w->time + hop;
+                const Ma2PlayerView *me = NULL;
+                for (int i = 0; i < w->nplayers; i++) if (w->players[i].is_human && !w->players[i].is_bot && w->players[i].alive && w->players[i].actor) { me = &w->players[i]; break; }
+                for (int tries = 0; me && tries < w->nplayers; tries++) {
+                    const Ma2PlayerView *q = &w->players[who++ % w->nplayers];
+                    if (!q->is_bot || !q->alive || !q->actor || q == me || q->riding) continue;
+                    float back = 18.f + (float)(hops % 3) * 4.f, side = (hops & 1) ? 6.f : -6.f;
+                    Ma2Vec3 to = q->pos;
+                    to.x += -sinf(q->yaw) * back + cosf(q->yaw) * side; to.z += -cosf(q->yaw) * back - sinf(q->yaw) * side;
+                    int ok = 0; float y = surface_height(to.x, to.z, &ok);
+                    if (!ok || !isfinite(y)) continue;
+                    to.y = y + 0.5f; hops++;
+                    body_teleport(me->actor, to);
+                    fprintf(stderr, "[SEED-HARVEST] t=%.1f tour %d: human (kind %d) set down near bot %08X (kind %d) at %.0f,%.0f,%.0f\n",
+                            w->time, hops, me->kind, q->actor, q->kind, to.x, to.y, to.z);
+                    break;
+                }
+            }
+        }
+    }
     {   /* Test hooks for the VTOL camera hijack: RECOMP_TEST_HUMAN_BOARD="t" -- from time t the human's
          * pilot is walked by its own AI into the nearest friendly free VTOL's entry zone (the harness
          * presses Q there); RECOMP_TEST_VTOL_FRAGILE="t" -- from t every bot VTOL keeps at most 5 health
