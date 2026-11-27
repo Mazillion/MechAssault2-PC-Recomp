@@ -325,15 +325,15 @@ class Harvest:
                                     loads += 1; self.levels += 1; last = now
                                     self.where = (m.group(3), int(m.group(4))); self.names.append(m.group(2))
                                 elif ALL_DONE in line:
-                                    got_all = True; all_at = all_at or now
+                                    got_all = 'time' if 'budget' in line else 'all done'; all_at = all_at or now   # its own budget: a part
                                 elif not fault and FAULT.search(line):
                                     fault = line.strip()[:160]
                             pos += cut + 1
                     if code is not None:
-                        end = 'all done' if got_all else 'fault: ' + fault if fault else 'no level' if not loads else 'exit %s' % code
+                        end = got_all if got_all else 'fault: ' + fault if fault else 'no level' if not loads else 'exit %s' % code
                         break
                     if fault: end = 'fault: ' + fault; break
-                    if got_all and now - all_at > 20: end = 'all done'; break     # it said so; closing is not needed
+                    if got_all and now - all_at > 20: end = got_all; break     # it said so; closing is not needed
                     if self.cancelled(): end = 'cancelled'; break
                     if now >= stop_at(): end = 'time'; break
                     if now - last > (o['boot_timeout'] if not loads else o['stall']): end = 'stalled' if loads else 'no level'; break

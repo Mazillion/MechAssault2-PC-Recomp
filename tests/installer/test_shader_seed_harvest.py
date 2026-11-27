@@ -122,6 +122,14 @@ class HarvestTests(Base):
         self.assertTrue(self.cmds and len(self.cmds) == 1)
         self.assertFalse(json.loads((self.dest / 'pc_assets' / ss.INFO).read_text())['complete'])
 
+    def test_the_games_own_budget_is_a_part_seed_not_a_restart(self):
+        ev = [(2, level(1, 'A.wdf'), 3), (4, '[SEED-HARVEST] all done: the time budget is used up; 1 level(s)', 0)]
+        r = self.seed([dict(events=ev, end_at=6)])
+        self.assertTrue(r['ok'], r)
+        self.assertEqual(len(self.cmds), 1)
+        self.assertEqual(r['why'], 'made (part: time)')
+        self.assertFalse(json.loads((self.dest / 'pc_assets' / ss.INFO).read_text())['complete'])
+
     def test_crash_restarts_once_after_the_failed_level(self):
         a = [(2, level(1, 'A.wdf', idx=0), 2), (6, level(2, 'B.wdf', idx=1), 2), (8, '[CRASH] access violation', 0)]
         b = [(2, level(1, 'C.wdf', idx=2), 2), (5, '[SEED-HARVEST] all done: past the last map', 0)]
