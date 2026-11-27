@@ -1169,6 +1169,9 @@ static void test_args(void)
 static struct {
     int on, map, mission, seconds; char name[96];
     int all, min, quiet, budget, ffa, maps_done, missions_done, levels, in_level, nseen, cfg_again;
+    int cine;                             /* --harvest-cine: a cutscene plays up to this many s while its shaders still come */
+    int map_min;                          /* --harvest-map-min: in-play floor on multiplayer maps (-1: --harvest-min) */
+    int hop, hopped; DWORD hop_at;        /* level exit: -1 the pause-menu walk, 0 a direct quit, 1 a campaign win hop */
     volatile LONG home;                   /* 0 in a level or walking into one; 1 leaving it; 2 it ended by itself */
     volatile LONG level_seq, level_at;    /* real level loads; tick of this level's first match frame (0: none yet) */
     DWORD start_at, press_at, hub_at;
@@ -1178,13 +1181,19 @@ static void harvest_args(void)
 {
     int argc = 0;
     LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    g_harvest.min = 6; g_harvest.quiet = 3; g_harvest.budget = 0;
+    g_harvest.min = 6; g_harvest.quiet = 3; g_harvest.budget = 0; g_harvest.map_min = -1; g_harvest.cine = 0;
+    {   /* RECOMP_SEED_HOP=0: leave through the pause menu as a player does; =q: direct quit only */
+        const char *h = getenv("RECOMP_SEED_HOP");
+        g_harvest.hop = h && !strcmp(h, "0") ? -1 : h && (*h == 'q' || *h == 'Q') ? 0 : 1;
+    }
     for (int i = 1; argv && i < argc; i++) if (!_wcsicmp(argv[i], L"--seed-harvest-all")) g_harvest.all = 1;
     for (int i = 1; argv && i + 1 < argc; i++) {
         if (!_wcsicmp(argv[i], L"--seed-harvest")) { g_harvest.map = _wtoi(argv[i + 1]); g_harvest.on = g_harvest.map >= 0; }
         else if (!_wcsicmp(argv[i], L"--seed-harvest-mission")) { g_harvest.mission = _wtoi(argv[i + 1]); g_harvest.on = g_harvest.mission >= 0; if (g_harvest.on) g_harvest.map = -1; }
         else if (!_wcsicmp(argv[i], L"--harvest-seconds")) { int v = _wtoi(argv[i + 1]); if (v >= 5 && v <= 3600) g_harvest.seconds = v; }
         else if (!_wcsicmp(argv[i], L"--harvest-min")) { int v = _wtoi(argv[i + 1]); if (v >= 0 && v <= 600) g_harvest.min = v; }
+        else if (!_wcsicmp(argv[i], L"--harvest-cine")) { int v = _wtoi(argv[i + 1]); if (v >= 0 && v <= 120) g_harvest.cine = v; }
+        else if (!_wcsicmp(argv[i], L"--harvest-map-min")) { int v = _wtoi(argv[i + 1]); if (v >= 0 && v <= 600) g_harvest.map_min = v; }
         else if (!_wcsicmp(argv[i], L"--harvest-quiet")) { int v = _wtoi(argv[i + 1]); if (v >= 1 && v <= 600) g_harvest.quiet = v; }
         else if (!_wcsicmp(argv[i], L"--harvest-budget")) { int v = _wtoi(argv[i + 1]); if (v >= 10 && v <= 36000) g_harvest.budget = v; }
     }
@@ -1215,7 +1224,7 @@ static void harvest_leave(LONG why)
     ma2_bot_seed_tour_hold(1);
     g_harvest.levels++;
     if (g_harvest.mission >= 0) g_harvest.mission++; else g_harvest.map++;
-    g_harvest.name[0] = 0; g_harvest.press_at = 0; g_harvest.hub_at = 0; g_harvest.cfg_again = 0;
+    g_harvest.name[0] = 0; g_harvest.press_at = 0; g_harvest.hub_at = 0; g_harvest.cfg_again = 0; g_harvest.hopped = 0;
     InterlockedExchange(&g_harvest.level_at, 0);
     InterlockedExchange(&g_harvest.home, why);
     if (!g_harvest.all) { harvest_finish("one level"); return; }
@@ -1249,8 +1258,11 @@ static DWORD WINAPI harvest_watch(LPVOID unused)
             live = now;
             fprintf(stderr, "[SEED-HARVEST] level '%s': in play %u ms after its first frame, %ld source(s) so far\n", g_harvest.world, now - at, c); fflush(stderr);
         }
-        if (!live && now - space > 400) { space = now; post_key(VK_SPACE); }   /* the player's cutscene skip */
-        const int flat = live && now - live >= (DWORD)g_harvest.min * 1000u && now - last_new >= (DWORD)g_harvest.quiet * 1000u;
+        /* the player's cutscene skip; with --harvest-cine the cutscene is drawn first while new shaders come (1.5 s quiet ends it) */
+        const int cine_on = g_harvest.cine > 0 && now - at < (DWORD)g_harvest.cine * 1000u && (now - at < 1000u || now - last_new < 1500u);
+        if (!live && !cine_on && now - space > 400) { space = now; post_key(VK_SPACE); }
+        const int floor_s = g_harvest.mission < 0 && g_harvest.map_min >= 0 ? g_harvest.map_min : g_harvest.min;
+        const int flat = live && now - live >= (DWORD)floor_s * 1000u && now - last_new >= (DWORD)g_harvest.quiet * 1000u;
         if (flat || now - at >= (DWORD)g_harvest.seconds * 1000u) {
             fprintf(stderr, "[SEED-HARVEST] level done: '%s' (%s) after %u ms, %u ms in play, %ld source(s) in all, the last new one %u ms before\n",
                     g_harvest.world, flat ? "no new shaders" : "time limit", now - at, live ? now - live : 0u, c, now - last_new); fflush(stderr);
@@ -2191,6 +2203,33 @@ static int harvest_frame(uint32_t object, uint32_t vtable)
         if (now - g_harvest.hub_at >= 1200u) harvest_rearm("the hub");
         return 1;
     }
+    /* The quick way out, from the HUD frame with the world running, writing what the game's own paths write
+     * (wiki t49 level-result-0x10c-values): in the campaign the quit result (4) with transition 3 (CampaignMgr_ApplyTransition:
+     * the next entry, as after a finished mission), so no menus and no picker; otherwise, or at the campaign's last entry, the pause
+     * menu's Quit (4, and +0x118 = 1 for the front end). The menu walk below takes over whatever screen comes next. */
+    if (vtable == INGAME_VT && g_harvest.hop >= 0 && !g_harvest.hopped) {
+        const uint32_t d = MEM32(VA_LEVEL_DESC), cm = MEM32(0x00524A68u);   /* LevelDesc, CampaignMgr */
+        if (d && !MEM32(d + 0x10C)) {
+            g_harvest.hopped = 1; g_harvest.hop_at = now;
+            uint32_t n = 0, cur = 0; int win = 0;
+            if (!next_map && g_harvest.hop > 0 && cm && MEM32(cm + 0x10) == 2u && MEM32(cm + 8) > MEM32(cm + 4)) {
+                n = (MEM32(cm + 8) - MEM32(cm + 4)) / 0x3Cu; cur = MEM32(cm + 0x14);   /* entries of 0x3C bytes; +0x14 current */
+                win = n <= 256u && cur + 1u < n;
+            }
+            if (win) {
+                MEM32(d + 0x10C) = 4; MEM32(d + 0x118) = 3;   /* result 4 ends the level at once (a win, 2, plays ~12 s on); transition 3 = next entry */
+                InterlockedExchange(&g_harvest.home, 2);   /* the next level load goes on from here, as after a cinema */
+                fprintf(stderr, "[SEED-HARVEST] leaving: on to campaign entry %u of %u\n", cur + 1u, n);
+            } else {
+                MEM32(d + 0x10C) = 4; MEM32(d + 0x118) = 1;
+                fprintf(stderr, "[SEED-HARVEST] leaving: quit to the front end\n");
+            }
+            fflush(stderr);
+            g_harvest.press_at = now;
+            return 1;
+        }
+    }
+    if (vtable == INGAME_VT && g_harvest.hopped && now - g_harvest.hop_at < 5000u) return 1;   /* the level ends ~0.5 s later */
     if (!form && vtable != INGAME_VT) return 1;
     if (g_harvest.press_at && now - g_harvest.press_at < 1200u) return 1;
     g_harvest.press_at = now;

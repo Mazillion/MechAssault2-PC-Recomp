@@ -5320,6 +5320,7 @@ int ma2_bot_test_human_pad(float *v)
 }
 
 /* Seed harvest tour helpers (RECOMP_SEED_HARVEST_TOUR only). */
+int nv2a_shader_harvest_only(void);   /* kernel/nv2a_shader_cache.c: 1 in the installer's black harvest-only runs */
 static double tour_period(void)
 {
     static double hop = -1.0;
@@ -5380,7 +5381,7 @@ static void tour_campaign(uint32_t player)
     if (!on) return;
     tour_hp(a, 1);
     if (now < next) return;
-    next = now + tour_period();
+    next = now + (nv2a_shader_harvest_only() && tour_period() > 1.0 ? 1.0 : tour_period());   /* harvest-only: a new spot every second */
     Ma2Vec3 p = actor_pos(a), to;
     if (!tour_spot(p, 90.f, &to)) return;
     body_teleport(a, to);
@@ -5735,6 +5736,29 @@ void ma2_bot_player_tick(uint32_t player)
         const Ma2PlayerView *me = NULL;
         for (int i = 0; i < w->nplayers; i++) if (w->players[i].is_human && !w->players[i].is_bot && w->players[i].alive && w->players[i].actor) { me = &w->players[i]; break; }
         if (me) tour_hp(me->actor, 1);
+        /* Harvest-only (nothing is shown): every 0.5 s of match time every other live bot on foot or in its own body is set
+         * down around a fresh random spot of the map (15-40 m apart, so they fight at once) at 1 health, so units are drawn
+         * under many of the map's light sets and fog, and die, eject and respawn as other kinds: death blasts, explosions,
+         * debris and pilots. The bot aimed at by the human below is left where it is. */
+        if (on && me && w->time > 4.0 && nv2a_shader_harvest_only()) {
+            static double scat; static int sweeps;
+            if (w->time < scat - 5.0) scat = 0.0;   /* a new match */
+            Ma2Vec3 c;
+            if (w->time >= scat && tour_spot(me->pos, 150.f, &c)) {
+                scat = w->time + 0.5; int moved = 0;
+                for (int i = 0; i < w->nplayers; i++) {
+                    const Ma2PlayerView *q = &w->players[i];
+                    if (!q->is_bot || !q->alive || !q->actor || q == me || q->riding || q->player == aimed_player) continue;
+                    float a = tour_rand() * 6.2831853f, r = 15.f + 25.f * tour_rand();
+                    Ma2Vec3 to = { c.x + sinf(a) * r, 0.f, c.z + cosf(a) * r };
+                    int ok = 0; float y = surface_height(to.x, to.z, &ok);
+                    if (!ok || !isfinite(y) || y < -5000.f || y > 5000.f) continue;
+                    to.y = y + 0.5f;
+                    body_teleport(q->actor, to); tour_hp(q->actor, 0); moved++;
+                }
+                if (++sweeps % 10 == 1) fprintf(stderr, "[SEED-HARVEST] t=%.1f sweep %d: %d bot(s) set down around %.0f,%.0f,%.0f\n", w->time, sweeps, moved, c.x, c.y, c.z);
+            }
+        }
         if (aimed_player) {   /* the bot set down last: destroyed yet? (the proof that the blasts happen in view) */
             const Ma2PlayerView *q = NULL;
             for (int i = 0; i < w->nplayers; i++) if (w->players[i].player == aimed_player) { q = &w->players[i]; break; }
