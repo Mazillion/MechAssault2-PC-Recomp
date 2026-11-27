@@ -1196,6 +1196,13 @@ static void post_key(unsigned vk);
 LONG nv2a_shader_harvest_count(void);      /* kernel/nv2a_shader_cache.c */
 LONG ma2_bot_seed_tour_ticks(void);        /* bots/ma2_bots_core.c */
 void ma2_bot_seed_tour_hold(int hold);
+/* Draw-all (the gen patch in recomp_0014.c, sub_0008C870/sub_0008C8D0): in a harvest-only run (RECOMP_SHADER_HARVEST_ONLY=1,
+ * nothing is drawn) the scene walk skips its frustum test, so every enabled node of a level asks for its shaders in a frame
+ * or two, and NodeSwitchLod steps through its LOD children (pc_draw_distance.c). RECOMP_SEED_DRAWALL=0 turns it off.
+ * 0 in every normal run: the hook is one load of a static int. */
+int nv2a_shader_harvest_only(void);      /* kernel/nv2a_shader_cache.c */
+static int g_drawall;
+int ma2_seed_drawall(void) { return g_drawall; }
 static void harvest_finish(const char *why)
 {
     fprintf(stderr, "[SEED-HARVEST] all done: %s; %d level(s), %ld source(s), %u s\n", why, g_harvest.levels, nv2a_shader_harvest_count(),
@@ -1259,6 +1266,11 @@ static int harvest_arm(void)
     armed = 1;
     harvest_args();
     if (!g_harvest.on) return 0;
+    {
+        const char *d = getenv("RECOMP_SEED_DRAWALL");
+        g_drawall = nv2a_shader_harvest_only() && !(d && !strcmp(d, "0"));
+        fprintf(stderr, "[SEED-HARVEST] draw-all %s\n", g_drawall ? "on (no frustum test, LOD stepping)" : "off"); fflush(stderr);
+    }
     g_focus = -1;
     test_args();   /* the bot rows for the maps (also when the walk starts with the missions) */
     if (!g_auto.mode[0]) snprintf(g_auto.mode, sizeof g_auto.mode, "%s", "TeamDestruction");
