@@ -7,22 +7,22 @@ hitch, worst at the first explosions. The seed holds those shaders already built
 instead of building them.
 
 Nothing of the game is in this file or the installer: the shaders are found by the game's own code, playing on the
-player's own disc. The step:
-  1. harvest: the installed game is started hidden (no window, no sound, CREATE_NO_WINDOW), with its own save, settings,
-     shader-cache and LOCALAPPDATA folders in the work folder, once per stock multiplayer map
-     ("--seed-harvest <n> --harvest-seconds <s> --mode <m> --bots <r>v<b> --quick-test"; ma2_scenario.c walks the
-     menus into a local bot match, the bots fight, RECOMP_SEED_HARVEST_TOUR moves the camera to the fights, and the game
-     closes itself after <s> seconds). RECOMP_SHADER_HARVEST makes it write the source of every shader it asks for;
-  2. every source's key is checked against its file name (the same key the runtime will look up);
-  3. the sources are compiled in parallel with the same compiler call the game makes (d3dcompiler_47, D3DCompile,
-     OPTIMIZATION_LEVEL3; under Wine the same source rewrite as the runtime's wine_hlsl_fixup);
-  4. shader-seed.pack ("NV2ASED1") and shader-levels.txt (each level's shaders, for "Pre-create shaders") are written
+player's own disc. The step, inside a hard wall-clock budget (default 5 minutes; a partial seed is a good seed):
+  1. harvest: the installed game is started ONCE, hidden (no window, no sound, CREATE_NO_WINDOW, below-normal priority), with
+     its own save, settings, shader-cache and LOCALAPPDATA folders in the work folder: "--seed-harvest-mission 0
+     --seed-harvest-all" (ma2_scenario.c) walks every campaign entry and then every multiplayer map that the game itself
+     lists, draws what each level holds and sets off its effects. RECOMP_SHADER_HARVEST makes it write the source of every
+     shader it asks for. After a crash or a stall it is started once more, from the next level; a shown window stops it;
+  2. while it runs, every new source's key is checked against its file name (the key the runtime will look up) and the
+     source is built on below-normal threads with the compiler call the game makes (d3dcompiler_47, D3DCompile,
+     OPTIMIZATION_LEVEL3; under Wine the same source rewrite as the runtime's wine_hlsl_fixup). The harvest stops early
+     enough for the backlog to finish inside the budget;
+  3. shader-seed.pack ("NV2ASED1") and shader-levels.txt (each level's shaders, for "Pre-create shaders") are written
      through .tmp files, with shader-seed.json (what it was made from).
 Fail-safe: any error, a cancel or a time-out leaves the game as it was without a seed (or with the shaders made so far);
 make_seed never raises. RECOMP_SHADER_SEED=0 makes the game ignore the seed.
 """
-import ctypes, hashlib, json, os, re, struct, subprocess, sys, threading, time
-from concurrent.futures import ThreadPoolExecutor
+import ctypes, hashlib, json, os, queue, re, struct, subprocess, sys, threading, time
 from pathlib import Path
 
 SEED = 'shader-seed.pack'
@@ -37,8 +37,11 @@ SRC_MAGIC = b'NV2ASRC1 '
 D3DCOMPILE_OPTIMIZATION_LEVEL3 = 1 << 15
 CREATE_NO_WINDOW = 0x08000000
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
-DEFAULTS = {'mode': 'TeamDestruction', 'bots': '4v4', 'seconds': 40, 'mission_seconds': 40, 'tour': 2.5, 'boot_timeout': 150,
-            'match_timeout': 240, 'budget_minutes': 45, 'max_maps': 40, 'max_missions': 60}
+# The harvest launch (ma2_scenario.c --harvest-*): s per level at most, s in play at least, s with no new shader that ends a
+# level, the floor on multiplayer maps, how long a cutscene may play; restarts after a crash; s to the first level; s
+# with no new level that count as a stall.
+DEFAULTS = {'mode': 'TeamDestruction', 'bots': '4v4', 'seconds': 30, 'min': 3, 'quiet': 3, 'map_min': 10, 'cine': 8,
+            'tour': 2.5, 'retries': 1, 'boot_timeout': 150, 'stall': 120}
 
 
 def fnv1a(data, h=FNV_OFFSET):
@@ -207,8 +210,10 @@ def fingerprint(kernel_dir):
     return h.hexdigest()
 
 
-# -- the harvest
-HARVEST_OF = re.compile(r'\[SEED-HARVEST\] (map|mission) (\d+) of (\d+)')
+# -- the harvest: one hidden launch of the installed game walks every level the disc holds
+LEVEL_LOAD = re.compile(r"\[SEED-HARVEST\] level load (\d+): '([^']*)' \((mission|map) (-?\d+)\)")
+ALL_DONE = '[SEED-HARVEST] all done'
+FAULT = re.compile(r"^\[CRASH\]|^\[HANG\] no frame|out of memory")
 
 
 def visible_windows(pid):
@@ -234,20 +239,28 @@ def visible_windows(pid):
 
 
 class Harvest:
-    """Hidden harvest launches of the installed game: every stock multiplayer map, then every campaign mission, one launch each
-    (the game itself says how many there are). launch(cmd, env, cwd, log_file) -> Popen-like (tests pass their own);
-    windows(pid) -> visible window class names (the default asks Windows)."""
-    def __init__(self, exe, work, log=print, status=lambda text: None, cancelled=lambda: False, opts=None, launch=None,
-                 clock=time.monotonic, sleep=time.sleep, windows=None):
+    """The hidden harvest. The installed game is started (no window, no sound, CREATE_NO_WINDOW, below-normal priority, its own
+    save, settings, shader-cache and LOCALAPPDATA folders under `work`) with "--seed-harvest-mission 0 --seed-harvest-all":
+    ma2_scenario.c walks every campaign entry and then every multiplayer map the game itself lists, draws what each level
+    holds, sets off its effects, and writes the source of every shader it asks for (RECOMP_SHADER_HARVEST; with
+    RECOMP_SHADER_HARVEST_ONLY nothing is built or shown). After a crash, a hang or a stall it is started once more, from the
+    level after the one it failed in. It stops at stop_at() (a clock time that the caller moves as the build backlog grows).
+    launch(cmd, env, cwd, log_file) -> Popen-like (tests pass their own); windows(pid) -> visible window class names."""
+    def __init__(self, exe, work, log=print, cancelled=lambda: False, opts=None, launch=None, clock=time.monotonic,
+                 sleep=time.sleep, windows=None, tick=lambda: None):
         self.exe, self.work = Path(exe), Path(work)
-        self.log, self.status, self.cancelled = log, status, cancelled
+        self.log, self.cancelled, self.tick = log, cancelled, tick
         self.opts = dict(DEFAULTS); self.opts.update(opts or {})
         self.launch = launch or self._popen
         self.windows = windows or visible_windows
         self.clock, self.sleep = clock, sleep
         self.src, self.cache = self.work / 'src', self.work / 'cache'
-        self.runs = []
-        self.shown = False           # a harvest launch showed a window: no more launches
+        self.levels = 0              # level loads seen, every launch
+        self.names = []
+        self.where = None            # (kind, index) of the last level loaded
+        self.done = False            # the game said "all done"
+        self.shown = False           # a window was shown: stop, and no seed
+        self.ends = []               # why each launch ended
 
     @staticmethod
     def _popen(cmd, env, cwd, log_file):
@@ -270,130 +283,159 @@ class Harvest:
                    RECOMP_WINDOW_WIDTH='640', RECOMP_WINDOW_HEIGHT='480', RECOMP_PC_SETTINGS_INI=str(ini),
                    RECOMP_SAVE_DIR=str(w / 'saves'), RECOMP_SCENARIO_DIR=str(w / 'scenarios'), RECOMP_CRASH_DIR=str(w / 'crash'),
                    RECOMP_SHADER_SEED='0', RECOMP_SHADER_CACHE_DIR=str(self.cache), RECOMP_SHADER_HARVEST=str(self.src),
-                   RECOMP_SEED_HARVEST_TOUR=str(self.opts['tour']), RECOMP_SHADER_PRELOAD='0', RECOMP_BOT_JET_SHOW='1',
+                   RECOMP_SHADER_HARVEST_ONLY='1', RECOMP_PACK_LEVEL_HOLD='0', RECOMP_SHADER_PRELOAD='0',
+                   RECOMP_SEED_HARVEST_TOUR=str(self.opts['tour']), RECOMP_BOT_JET_SHOW='1',
                    LOCALAPPDATA=str(w / 'localappdata'))
         return env
 
-    def one(self, kind, index):
-        """One launch: kind 'map' (a local bot match) or 'mission' (the campaign). Returns {'kind', 'index', 'count' (how many
-        the game lists, or None), 'match' (got in), 'end' (why it stopped), 'name', 'seconds', 'windows'}."""
+    def cmd(self, kind, index, seconds_left):
         o = self.opts
-        if kind == 'map':
-            cmd = [str(self.exe), '--seed-harvest', str(index), '--harvest-seconds', str(o['seconds']), '--mode', o['mode'],
-                   '--bots', o['bots'], '--quick-test']
-        else:
-            cmd = [str(self.exe), '--seed-harvest-mission', str(index), '--harvest-seconds', str(o['mission_seconds']),
-                   '--quick-test']
-        logp = self.work / ('run-%s-%02d.log' % (kind, index))
-        t0 = self.clock()
-        res = {'kind': kind, 'index': index, 'count': None, 'match': False, 'end': '', 'name': '', 'windows': []}
-        seconds = o['seconds'] if kind == 'map' else o['mission_seconds']
+        c = [str(self.exe)]
+        c += ['--seed-harvest-mission', str(index), '--seed-harvest-all'] if kind == 'mission' else ['--seed-harvest', str(index)]
+        c += ['--harvest-seconds', str(o['seconds']), '--harvest-min', str(o['min']), '--harvest-quiet', str(o['quiet']),
+              '--harvest-map-min', str(o['map_min']), '--harvest-cine', str(o['cine'])]
+        if seconds_left >= 10: c += ['--harvest-budget', str(int(min(seconds_left, 36000)))]   # the game stops itself too
+        return c + ['--mode', o['mode'], '--bots', o['bots'], '--quick-test']
+
+    def launch_once(self, kind, index, stop_at, n):
+        """One launch from (kind, index). Returns why it ended: 'all done', 'time', 'cancelled', 'window: ...', 'fault: ...',
+        'stalled', 'no level' or 'exit <code>'."""
+        o = self.opts
+        logp = self.work / ('harvest-%d.log' % n)
+        t0 = self.clock(); last = t0; loads = 0; got_all = False; fault = ''; end = ''; all_at = None
         with open(logp, 'wb') as lf:
-            proc = self.launch(cmd, self.env(), str(self.exe.parent), lf)
+            proc = self.launch(self.cmd(kind, index, stop_at() - t0 - 15), self.env(), str(self.exe.parent), lf)
             pid = getattr(proc, 'pid', 0)
-            pos, armed, in_match, deadline, read_at = 0, False, None, t0 + o['boot_timeout'], -1.0
+            pos, read_at = 0, -1.0
             try:
                 while True:
                     code = proc.poll()
                     shown = self.windows(pid) if code is None else []
-                    if shown:                     # never a window: stop this launch and every later one
-                        res['windows'] = shown; res['end'] = 'a window was shown (%s)' % ', '.join(shown[:3]); self.shown = True
-                        break
+                    if shown:                     # never a window: stop, and no seed from this
+                        self.shown = True; end = 'window: %s' % ', '.join(shown[:3]); break
                     now = self.clock()
-                    if code is not None or now - read_at >= 0.5:
+                    if code is not None or now - read_at >= 0.25:
                         read_at = now
-                        text = logp.read_bytes()[pos:].decode('utf-8', 'replace') if logp.is_file() else ''
-                        last = text.rfind('\n')
-                        if last >= 0:
-                            for line in text[:last].splitlines():
-                                if '[SEED-HARVEST] armed' in line: armed = True
-                                m = HARVEST_OF.search(line)
+                        data = logp.read_bytes()[pos:] if logp.is_file() else b''
+                        cut = data.rfind(b'\n')
+                        if cut >= 0:
+                            for line in data[:cut].decode('utf-8', 'replace').splitlines():
+                                m = LEVEL_LOAD.search(line)
                                 if m:
-                                    res['count'] = int(m.group(3)); n = line.split("'")
-                                    res['name'] = n[1] if len(n) > 2 else ''
-                                if '[SEED-HARVEST] no map' in line or '[SEED-HARVEST] no mission' in line: res['end'] = 'none left'
-                                if '[SEED-HARVEST] in the match' in line or '[SEED-HARVEST] in the mission' in line:
-                                    in_match = self.clock(); res['match'] = True
-                                    deadline = in_match + seconds + 60
-                            pos += len(text[:last + 1].encode('utf-8'))
+                                    loads += 1; self.levels += 1; last = now
+                                    self.where = (m.group(3), int(m.group(4))); self.names.append(m.group(2))
+                                elif ALL_DONE in line:
+                                    got_all = True; all_at = all_at or now
+                                elif not fault and FAULT.search(line):
+                                    fault = line.strip()[:160]
+                            pos += cut + 1
                     if code is not None:
-                        res['end'] = res['end'] or ('closed' if res['match'] else 'exit %s' % code); break
-                    if self.cancelled():
-                        res['end'] = 'cancelled'; break
-                    if not in_match and armed and deadline < t0 + o['match_timeout']: deadline = t0 + o['match_timeout']
-                    if now > deadline:
-                        res['end'] = 'timed out in the level' if in_match else 'timed out before the level'; break
-                    self.sleep(0.05)
+                        end = 'all done' if got_all else 'fault: ' + fault if fault else 'no level' if not loads else 'exit %s' % code
+                        break
+                    if fault: end = 'fault: ' + fault; break
+                    if got_all and now - all_at > 20: end = 'all done'; break     # it said so; closing is not needed
+                    if self.cancelled(): end = 'cancelled'; break
+                    if now >= stop_at(): end = 'time'; break
+                    if now - last > (o['boot_timeout'] if not loads else o['stall']): end = 'stalled' if loads else 'no level'; break
+                    self.tick()
+                    self.sleep(0.1)
             finally:
-                if proc.poll() is None:
+                if proc.poll() is None:          # only the process this step started
                     try: proc.kill()
                     except OSError: pass
                     try: proc.wait(30)
                     except Exception: pass
-        res['seconds'] = round(self.clock() - t0, 1)
-        self.runs.append(res)
-        return res
+        self.log('  shaders: harvest launch %d (%s %d): %s after %.0f s, %d level(s)' % (n, kind, index, end, self.clock() - t0, loads))
+        return end
 
-    def run(self):
-        """Maps 0, 1, ... then missions 0, 1, ... until each list ends, the time budget is used, a window shows, or two launches
-        in a row do not get in."""
-        o = self.opts
-        start = self.clock(); done = 0
-        for kind, most in (('map', o['max_maps']), ('mission', o['max_missions'])):
-            misses = 0; index = 0; total = None
-            while index < most:
-                if self.cancelled() or self.shown: return self.runs
-                if done and self.clock() - start > o['budget_minutes'] * 60:
-                    self.log('  shaders: the time for finding shaders is used up after %d level(s)' % done); return self.runs
-                self.status('finding shaders: %s %d%s' % (kind, index + 1, ' of %d' % total if total else ''))
-                r = self.one(kind, index)
-                total = r['count'] or total
-                self.log('  shaders: %s %d%s %s: %s, %d s, %d shader sources so far' % (
-                    kind, index + 1, ' of %d' % total if total else '', ("'%s'" % r['name']) if r['name'] else '', r['end'],
-                    r['seconds'], sum(1 for _ in self.src.glob('*.src'))))
-                if r['end'] == 'cancelled' or self.shown: return self.runs
-                if r['end'] == 'none left': break
-                done += 1
-                misses = 0 if r['match'] else misses + 1
-                if misses >= 2: self.log('  shaders: two %ss in a row did not start; going on' % kind); break
-                index += 1
-                if total is not None and index >= total: break
-        return self.runs
+    def run(self, stop_at):
+        kind, index = 'mission', 0
+        for n in range(1, 2 + max(0, int(self.opts['retries']))):
+            end = self.launch_once(kind, index, stop_at, n)
+            self.ends.append(end)
+            if end == 'all done': self.done = True
+            if end in ('all done', 'time', 'cancelled') or end.startswith('window'): break
+            if not self.where or stop_at() - self.clock() < 60: break
+            kind, index = self.where[0], self.where[1] + 1      # on from the level after the one it failed in
+        return self
 
 
-def compile_sources(src_dir, cache_dir, compiler, workers, log=print, status=lambda t: None, cancelled=lambda: False):
-    """{key: dxbc} for every valid harvested source: the game's own compile of it (cache_dir) when there is one, else compiled
-    here on `workers` threads (ctypes releases the GIL during D3DCompile)."""
-    jobs, out, bad = [], {}, 0
-    for f in sorted(Path(src_dir).glob('*.src')):
-        r = read_source(f)
-        if not r: bad += 1; continue
-        key, entry, profile, source = r
-        c = Path(cache_dir) / cache_name(key)
-        if c.is_file():
-            data = c.read_bytes()
-            if valid_dxbc(data): out[key] = data; continue
-        jobs.append(r)
-    if bad: log('  shaders: %d source file(s) did not match their key and were left out' % bad)
-    total, done, failed = len(jobs), [0], [0]
-    lock = threading.Lock()
+class Builder:
+    """Builds harvested sources while the harvest runs and after it, on `workers` threads below normal priority (ctypes
+    releases the GIL during D3DCompile); at most `limit` at once while the game still runs. {key: dxbc} in self.out."""
+    def __init__(self, src_dir, cache_dir, compiler, workers, limit, clock=time.monotonic):
+        self.src, self.cache, self.compiler, self.clock = Path(src_dir), Path(cache_dir), compiler, clock
+        self.out, self.seen, self.unread = {}, set(), {}
+        self.found = self.failed = self.bad = 0
+        self.spent, self.count = 0.0, 0
+        self.q = queue.Queue()
+        self.cv = threading.Condition()
+        self.active, self.limit, self.stop = 0, max(1, limit), False
+        self.threads = [threading.Thread(target=self._worker, daemon=True) for _ in range(max(1, workers))]
+        for t in self.threads: t.start()
 
-    def work(r):
-        if cancelled(): return
-        key, entry, profile, source = r
-        data, msg = compiler.compile(source, entry, profile)
-        with lock:
-            done[0] += 1
-            if data and valid_dxbc(data): out[key] = data
-            else: failed[0] += 1
-            if done[0] % 50 == 0 or done[0] == total: status('building shaders: %d / %d' % (done[0], total))
-    t0 = time.monotonic()
-    if jobs:
-        with ThreadPoolExecutor(max_workers=max(1, workers)) as ex: list(ex.map(work, jobs))
-    log('  shaders: %d made by the game, %d built here on %d thread(s) in %.0f s%s' % (
-        len(out) - (total - failed[0]), total - failed[0], workers, time.monotonic() - t0,
-        ', %d did not build' % failed[0] if failed[0] else ''))
-    return out
+    def scan(self, final=False):
+        for f in sorted(self.src.glob('*.src')) if self.src.is_dir() else []:
+            if f.name in self.seen: continue
+            try: r = read_source(f)
+            except OSError: r = None
+            if not r:                                 # the game may still be writing it: again on the next scan
+                if final: self.seen.add(f.name); self.bad += 1
+                continue
+            self.seen.add(f.name); self.found += 1
+            c = self.cache / cache_name(r[0])
+            try:
+                if c.is_file():
+                    data = c.read_bytes()
+                    if valid_dxbc(data):
+                        with self.cv: self.out[r[0]] = data
+                        continue
+            except OSError: pass
+            self.q.put(r)
+
+    def set_limit(self, n):
+        with self.cv: self.limit = max(1, n); self.cv.notify_all()
+
+    def _worker(self):
+        if os.name == 'nt':
+            try: ctypes.windll.kernel32.SetThreadPriority(ctypes.windll.kernel32.GetCurrentThread(), -1)  # BELOW_NORMAL
+            except Exception: pass
+        while True:
+            r = self.q.get()
+            if r is None: return
+            with self.cv:
+                while self.active >= self.limit and not self.stop: self.cv.wait(0.5)
+                if self.stop: continue
+                self.active += 1
+            t = self.clock()
+            try: data, _ = self.compiler.compile(r[3], r[1], r[2])
+            except Exception: data = None
+            with self.cv:
+                self.active -= 1; self.spent += self.clock() - t; self.count += 1
+                if data and valid_dxbc(data): self.out[r[0]] = data
+                else: self.failed += 1
+                self.cv.notify_all()
+
+    def backlog(self):
+        with self.cv: return self.q.qsize() + self.active
+
+    def tail(self, workers):
+        """Seconds the backlog still needs on `workers` threads (0.5 s a shader until there are timings)."""
+        per = self.spent / self.count if self.count >= 5 else 0.5
+        return self.backlog() * per / max(1, workers)
+
+    def built(self):
+        with self.cv: return len(self.out)
+
+    def close(self, deadline, sleep=time.sleep):
+        """Last scan, then build until the backlog is empty or the deadline; what is left is dropped. Returns self.out."""
+        self.scan(final=True)
+        self.set_limit(len(self.threads))
+        while self.backlog() and self.clock() < deadline: sleep(0.1)
+        with self.cv: self.stop = True; self.cv.notify_all()
+        for _ in self.threads: self.q.put(None)
+        for t in self.threads: t.join(5)
+        with self.cv: return dict(self.out)
 
 
 def workers_for(cpus=None):
@@ -401,22 +443,30 @@ def workers_for(cpus=None):
     return max(1, min(16, cpus - 1))
 
 
+def clock_text(s):
+    s = max(0, int(s + 0.5))
+    return '%d:%02d' % (s // 60, s % 60)
+
+
 def make_seed(dest, work, kernel_dir, log=print, status=lambda t: None, cancelled=lambda: False, opts=None, keep=None,
-              launch=None, compiler=None):
-    """The whole step. dest = the install folder (the game, pc_assets, game_files); work = an empty folder for this step;
-    kernel_dir = the kit's runtime kernel sources (fingerprint); keep = a folder holding the previous install's seed files
-    (an update keeps a seed still valid for this game). Returns {'ok', 'shaders', 'reused', 'why', 'seconds'}. Never raises."""
-    t0 = time.monotonic()
+              launch=None, compiler=None, budget=300, clock=time.monotonic, sleep=time.sleep, windows=None):
+    """The whole step, in at most `budget` seconds of wall clock (a partial seed is a good seed). dest = the install folder
+    (the game, pc_assets, game_files); work = an empty folder for this step; kernel_dir = the kit's runtime kernel sources
+    (fingerprint); keep = a folder holding the previous install's seed files (an update keeps a seed still valid for this
+    game). Returns {'ok', 'shaders', 'reused', 'why', 'seconds'}. Never raises."""
+    t0 = clock()
+    deadline = t0 + max(30, budget)
     dest, work = Path(dest), Path(work)
     out = dest / 'pc_assets'
     files = [out / SEED, out / LEVELS, out / INFO]
     res = {'ok': False, 'shaders': 0, 'reused': False, 'why': ''}
 
     def clear():
-        for f in files + [f.with_name(f.name + '.tmp') for f in files]:
+        for f in files + [f.with_name(f.name + '.tmp') for f in files] + [out / (SEED + '.part')]:
             try:
                 if f.exists(): f.unlink()
             except OSError: pass
+    builder = None
     try:
         exe = dest / 'MechAssault 2.exe'
         xbe = dest / 'game_files' / 'ma2.xbe'
@@ -441,45 +491,71 @@ def make_seed(dest, work, kernel_dir, log=print, status=lambda t: None, cancelle
         clear()
         if os.environ.get('MA2_SHADER_SEED', '1') == '0':
             res['why'] = 'switched off (MA2_SHADER_SEED=0)'; return res
+        if not fp:
+            res['why'] = 'the runtime sources are not in the kit'; return res
         work.mkdir(parents=True, exist_ok=True)
         compiler = compiler or Compiler(dest)
-        h = Harvest(exe, work, log=log, status=status, cancelled=cancelled, opts=opts, launch=launch)
-        runs = h.run()
+        o = dict(DEFAULTS); o.update(opts or {})
+        cpus = o.get('cpus') or os.cpu_count() or 2
+        workers = workers_for(cpus)
+        builder = Builder(work / 'src', work / 'cache', compiler, workers, max(1, cpus // 2), clock=clock)
+        shown_at = [-1.0]
+
+        def tick():
+            now = clock()
+            if now - shown_at[0] >= 1.0:
+                shown_at[0] = now
+                builder.scan()
+                status('Building shaders ahead of time: %d found, %d built, %s left' % (
+                    builder.found, builder.built(), clock_text(deadline - now)))
+
+        def stop_at():           # leave the time the backlog needs (on every thread once the game is closed), and 10 s to pack
+            return deadline - 10 - builder.tail(workers)
+        log('  shaders: finding and building the game\'s shaders, at most %s (%d build thread(s))' % (clock_text(deadline - t0), workers))
+        h = Harvest(exe, work, log=log, cancelled=cancelled, opts=o, launch=launch, clock=clock, sleep=sleep, windows=windows,
+                    tick=tick).run(stop_at)
         if h.shown:
             res['why'] = 'a harvest launch showed a window'; return res
-        if not any(r['match'] for r in runs):
-            res['why'] = 'the game did not reach a match (%s)' % (runs[-1]['end'] if runs else 'no launch'); return res
-        entries = compile_sources(h.src, h.cache, compiler, workers_for(), log=log, status=status, cancelled=cancelled)
+        if cancelled():
+            res['why'] = 'cancelled'; return res
+        if not h.levels:
+            res['why'] = 'the game did not reach a level (%s)' % '; '.join(h.ends or ['no launch']); return res
+        status('Building shaders ahead of time: %d found, %d built, %s left' % (builder.found, builder.built(), clock_text(deadline - clock())))
+        entries = builder.close(deadline - 5, sleep=sleep)
+        left = builder.backlog()
+        log('  shaders: %d found in %d level(s) (%s), %d built, %d did not build, %d unreadable, %d not built in time' % (
+            builder.found, h.levels, 'every level' if h.done else 'stopped: ' + '; '.join(h.ends), len(entries), builder.failed,
+            builder.bad, left))
+        if cancelled():
+            res['why'] = 'cancelled'; return res
         if not entries:
-            res['why'] = 'no shaders were found'; return res
+            res['why'] = 'no shaders were built'; return res
         size = write_pack(out / (SEED + '.part'), entries)
         if not read_pack(out / (SEED + '.part')):
             raise ValueError('the written seed does not read back')
-        lines = level_lines(h.cache / 'levels', set(entries))
+        lines = level_lines(work / 'cache' / 'levels', set(entries))
         (out / (LEVELS + '.tmp')).write_text(''.join(l + '\n' for l in lines), encoding='ascii')
-        info.update(shaders=len(entries), maps=sum(1 for r in runs if r['match'] and r['kind'] == 'map'),
-                    missions=sum(1 for r in runs if r['match'] and r['kind'] == 'mission'), made=time.strftime('%Y-%m-%dT%H:%M:%S'))
+        info.update(shaders=len(entries), levels=h.levels, complete=h.done, ends=h.ends, budget=int(budget),
+                    made=time.strftime('%Y-%m-%dT%H:%M:%S'))
         (out / (INFO + '.tmp')).write_text(json.dumps(info, indent=1), encoding='utf-8')
         (out / (SEED + '.part')).replace(out / SEED)
         (out / (LEVELS + '.tmp')).replace(out / LEVELS)
         (out / (INFO + '.tmp')).replace(out / INFO)
-        res.update(ok=True, shaders=len(entries), why='made')
-        log('  shaders: %s, %d shaders (%.1f MB), %d level list entries, from %d map(s) and %d mission(s)' % (
-            SEED, len(entries), size / 1e6, len(lines), info['maps'], info['missions']))
+        res.update(ok=True, shaders=len(entries), why='made' if h.done else 'made (part: %s)' % h.ends[-1])
+        log('  shaders: %s, %d shaders (%.1f MB), %d level list entries, %.0f s' % (SEED, len(entries), size / 1e6, len(lines), clock() - t0))
         return res
     except Exception as e:
         res['why'] = '%s: %s' % (type(e).__name__, e)
         clear()
-        try:
-            p = out / (SEED + '.part')
-            if p.exists(): p.unlink()
-        except OSError: pass
         return res
     finally:
-        res['seconds'] = round(time.monotonic() - t0, 1)
+        if builder is not None and not builder.stop:
+            with builder.cv: builder.stop = True; builder.cv.notify_all()
+            for _ in builder.threads: builder.q.put(None)
+        res['seconds'] = round(clock() - t0, 1)
 
 
 if __name__ == '__main__':
-    # maintainers: python shader_seed.py <install folder> <work folder> <kit kernel folder> [seconds per map]
-    o = {'seconds': int(sys.argv[4])} if len(sys.argv) > 4 else None
-    print(make_seed(sys.argv[1], sys.argv[2], sys.argv[3], opts=o, status=lambda t: print('   ', t)))
+    # maintainers: python shader_seed.py <install folder> <work folder> <kit kernel folder> [budget seconds]
+    b = int(sys.argv[4]) if len(sys.argv) > 4 else 300
+    print(make_seed(sys.argv[1], sys.argv[2], sys.argv[3], budget=b, status=lambda t: print('   ', t)))
