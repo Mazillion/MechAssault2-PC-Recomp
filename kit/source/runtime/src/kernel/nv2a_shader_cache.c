@@ -405,7 +405,10 @@ HRESULT nv2a_shader_compile(const char *source,size_t length,const char *entry,c
 {
     if(!initialize_compiler())return nv2a_shader_compile_blocking(source,length,entry,profile,code,errors);
     Nv2aShaderJob *job=nv2a_shader_find(key,kind);
-    if(job)return nv2a_shader_poll(job,code,errors);
+    if(job) {
+        if(nv2a_shader_harvest_only())nv2a_shader_note_level(&job->disk);   /* parked jobs are never created: list them per level here */
+        return nv2a_shader_poll(job,code,errors);
+    }
     if(cached_shader(source,length,entry,profile,code)==S_OK)return S_OK;
     job=calloc(1,sizeof(*job));
     if(!job)return E_OUTOFMEMORY;
@@ -417,7 +420,7 @@ HRESULT nv2a_shader_compile(const char *source,size_t length,const char *entry,c
     nv2a_shader_key(source,length,entry,profile,&job->disk);
     unsigned bucket=(unsigned)(key^(kind*0x9E3779B9u))&(JOB_BUCKETS-1);
     job->bucket_next=compiler.buckets[bucket];compiler.buckets[bucket]=job;
-    if(nv2a_shader_harvest_only()){free(job->source);job->source=NULL;return NV2A_SHADER_PENDING;}   /* parked: never compiled */
+    if(nv2a_shader_harvest_only()){free(job->source);job->source=NULL;nv2a_shader_note_level(&job->disk);return NV2A_SHADER_PENDING;}   /* parked: never compiled; listed for this level */
     AcquireSRWLockExclusive(&compiler.lock);
     if(compiler.last)compiler.last->queue_next=job;else compiler.first=job;
     compiler.last=job;

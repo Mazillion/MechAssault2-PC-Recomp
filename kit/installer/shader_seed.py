@@ -556,6 +556,19 @@ def make_seed(dest, work, kernel_dir, log=print, status=lambda t: None, cancelle
 
 
 if __name__ == '__main__':
-    # maintainers: python shader_seed.py <install folder> <work folder> <kit kernel folder> [budget seconds]
+    # maintainers: python shader_seed.py <install folder> <work folder> <kit kernel folder> [budget seconds] [cpus]
+    # cpus (timing only, a weak-PC model): this process and the game it starts keep to the first <cpus> logical CPUs.
     b = int(sys.argv[4]) if len(sys.argv) > 4 else 300
-    print(make_seed(sys.argv[1], sys.argv[2], sys.argv[3], budget=b, status=lambda t: print('   ', t)))
+    n = int(sys.argv[5]) if len(sys.argv) > 5 else 0
+    if n > 0 and os.name == 'nt':
+        import ctypes
+        k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        k32.SetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+        if not k32.SetProcessAffinityMask(k32.GetCurrentProcess(), (1 << n) - 1):
+            sys.exit('SetProcessAffinityMask failed: %d' % ctypes.get_last_error())
+        print('    timing: %d logical CPU(s) for this step and the game' % n)
+    t0 = time.monotonic()
+    r = make_seed(sys.argv[1], sys.argv[2], sys.argv[3], budget=b, status=lambda t: print('   ', t, flush=True),
+                  log=lambda t: print('%7.1f %s' % (time.monotonic() - t0, t), flush=True), opts={'cpus': n} if n > 0 else None)
+    print(r, flush=True)
