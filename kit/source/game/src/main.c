@@ -1074,6 +1074,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     g_overlay_from_env = getenv("RECOMP_GAME_OVERLAY") != NULL;
     if(!getenv("RECOMP_GAME_OVERLAY"))_putenv_s("RECOMP_GAME_OVERLAY",
         GetFileAttributesA("pc_assets\\common.mgf")!=INVALID_FILE_ATTRIBUTES?"pc_assets":"..\\pc_assets");
+    if(!getenv("RECOMP_APU_DSP_PARAMS")) {   /* 1.2.2: native sound settings made by the installer from the player's disc */
+        char ndsp[MAX_PATH];
+        snprintf(ndsp,sizeof(ndsp),"%s\\dsp_params.ndsp",getenv("RECOMP_GAME_OVERLAY"));
+        _putenv_s("RECOMP_APU_DSP_PARAMS",ndsp);
+    }
     if(!getenv("RECOMP_CACHE_NAMESPACE")) {
         char version_path[MAX_PATH], version[64]={0};
         snprintf(version_path,sizeof(version_path),"%s\\cache.version",getenv("RECOMP_GAME_OVERLAY"));
