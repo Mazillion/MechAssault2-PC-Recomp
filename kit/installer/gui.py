@@ -65,6 +65,7 @@ PHASES = [('read', 'Reading your disc', ('check', 'disc', 'extract', 'verify')),
           ('setup', 'Setting things up', ('analyze', 'recompile', 'generate', 'patch')),
           ('build', 'Building the game', ('build',)),
           ('install', 'Installing', ('assets', 'install')),
+          ('shaders', 'Building shaders ahead of time', ('shaders',)),
           ('textures-2x', 'HD textures', ('textures-2x',)),
           ('textures-4x', 'Ultra HD textures', ('textures-4x',)),
           ('videos', 'Upscaled movies', ('videos',)),
@@ -103,6 +104,10 @@ DISC_HINTS = {'not_xbox': ('That isn\'t an Xbox disc image', 'Choose an .iso or 
               'disc': ('The disc image couldn\'t be read', 'Choose it again, or make the disc image again')}
 BUILD_NOTE = 'High CPU use and fan noise for 10-60 minutes are normal.'          # 1.1.6 (I1): the build step looks busy, not stuck
 QUICK_NOTE = 'Only the parts that changed are compiled again.'                    # 1.1.7: the build step of a quick rebuild
+# 1.2.2 (STRINGS-seed.md, draft): Install options; the same label and note as the launcher's tick (recomplauncher.json)
+SEED_LABEL = 'Build shaders ahead of time'
+SEED_TEXT = 'Builds the game\'s shaders during install so the first play doesn\'t stutter (for example at the first explosion).'
+SEED_COST = 'Adds up to 5 minutes to the install.'
 REBUILD_TITLE = 'Rebuild the game from scratch'                                    # 1.1.7: Install options, on Update and Repair
 REBUILD_SUB = 'Slower. Every part of the game is made again instead of only what changed.'
 OVERRUN = 'Taking longer than estimated, still working'
@@ -250,7 +255,7 @@ class App:
 
     def __init__(self, root, scale=None, plain=None, launcher=None):
         self.root = root
-        # 1.2.0 RecompLauncher --window: {'dest', 'xiso', 'textures', 'videos', 'report', 'waiting'}; the window is locked to dest
+        # 1.2.0 RecompLauncher --window: {'dest', 'xiso', 'textures', 'videos', 'report', 'waiting', 'shaders' (1.2.2)}; the window is locked to dest
         # (no folder choice, no shortcuts, no uninstall, no self-update), and its runs feed the launcher's progress lines.
         self.launcher = launcher; self.lw = {'last': None, 'ran': False, 'extras': None}
         self.q = queue.Queue(); self.worker = None; self.inst = None
@@ -260,6 +265,7 @@ class App:
         self.disc = ''; self.image = None; self.disc_token = 0; self.disc_checking = False
         self.dest = ''; self.folder = None; self.dest_token = 0; self.dest_chosen = False; self.tried_other = False
         self.texture = 'original'; self.videos = False
+        self.seed = True                                     # 1.2.2: Build shaders ahead of time (on; the launcher's tick decides there)
         self.sc = {'desktop': True, 'start': True, 'editor': False}
         self.awake = True; self.lowprio = gentle_default(); self.merge = True; self.switch = True
         self.jobs = None; self.vs = None; self.keep_work = False; self.engine = 'auto'; self.upscaler = ''
@@ -401,6 +407,7 @@ class App:
         for t in ('4x', '2x'):
             if t in tex and not h.get(t): self.texture = t; break
         if L.get('videos') and not h.get('videos'): self.videos = True
+        self.seed = bool(L.get('shaders'))            # 1.2.2: the launcher's "Build shaders ahead of time" tick (absent = off, as 1.2.1)
         x = precheck.clean_path(L.get('xiso') or '')
         if x and precheck.is_absolute(x):
             self.disc = x; self.disc_checking = True; self.disc_token += 1; token = self.disc_token
@@ -490,7 +497,8 @@ class App:
         return dict(xiso=precheck.clean_path(self.disc) or None, dest=precheck.clean_path(self.dest),
                     textures=tex, videos=self.videos, update=action in ('update', 'repair'),
                     shortcuts=[k for k, v in self.sc.items() if v] if action in ('install', 'update', 'repair') else [],
-                    keep_awake=self.awake, low_priority=self.lowprio, merge_settings=self.merge, switch_textures=self.switch)
+                    keep_awake=self.awake, low_priority=self.lowprio, merge_settings=self.merge, switch_textures=self.switch,
+                    shaders=self.seed)
 
     # -- background facts
     def detect_hardware(self):
@@ -685,6 +693,16 @@ class App:
         for k in ('zone', 'browse'):
             if k in self.w: return self.w[k]
         return None
+
+    def wrap(self, text, font, width):
+        """text in lines that each fit `width` (logical px) in `font`, as Tk would wrap them (one row per line)."""
+        f, w = self.k.fonts[font], self.k.dp(width)
+        lines, cur = [], ''
+        for word in text.split():
+            nxt = (cur + ' ' + word) if cur else word
+            if cur and f.measure(nxt) > w: lines.append(cur); cur = word
+            else: cur = nxt
+        return lines + ([cur] if cur else [])
 
     def T(self, x, y, text, font='body', fill='text', anchor='nw', width=None, px=False):
         dp = (lambda v: v) if px else self.k.dp
@@ -1162,17 +1180,24 @@ class App:
         cv.create_rectangle(0, 0, dp(self.W), dp(self.H), fill=P['panel'], outline='', tags='s')
         self.T(40, 22, 'INSTALL OPTIONS', 'h1s')
         y = 66
-        secs = []
+        secs = []; pending = []
         def sec(title, subs, widget):
+            pending.append((title, subs, widget))
+        def lay_out():
+            # 1.2.2: with every section shown (Update / Repair) the rows close up a little so nothing runs into the footer
             nonlocal y
-            n = len(subs)
-            h = 30 + 18 * n
-            self.T(40, y + 11, title, 'row')
-            for i, (s, c) in enumerate(subs): self.T(40, y + 34 + 18 * i, s, 'small', c, width=520)
-            if widget is not None: self.put(widget, 840 + (4 if isinstance(widget, Link) else 0), y + h / 2 + 4, anchor='e')
-            y += h + 8
-            secs.append(y)
-            cv.create_line(dp(40), dp(y - 4), dp(840), dp(y - 4), fill=P['line'], width=k.line(), tags='s')
+            need = sum(30 + 18 * len(s) + 8 for _, s, _ in pending) + 34          # (+ the Troubleshooting link)
+            room = self.H - 64 - y
+            f = max(0.8, min(1.0, room / float(need))) if need else 1.0
+            for title, subs, widget in pending:
+                n = len(subs)
+                h = (30 + 18 * n) * f
+                self.T(40, y + 11 * f, title, 'row')
+                for i, (s, c) in enumerate(subs): self.T(40, y + (34 + 18 * i) * f, s, 'small', c, width=520)
+                if widget is not None: self.put(widget, 840 + (4 if isinstance(widget, Link) else 0), y + h / 2 + 4, anchor='e')
+                y += h + 8 * f
+                secs.append(y)
+                cv.create_line(dp(40), dp(y - 4), dp(840), dp(y - 4), fill=P['line'], width=k.line(), tags='s')
         dl, _ = self.drive_line()
         need = self.need_bytes() * 1.1 / precheck.GB
         loc = '%s \u00b7 %s \u00b7 needs %.1f GB' % (short_path(self.dest, 40), dl, need)
@@ -1202,6 +1227,8 @@ class App:
             tg = Toggle(cv, k, self.videos, self.set_videos, P['panel'], enabled=not h['videos'], key='o_vid')
             subs = [('Already installed.', 'text')] if h['videos'] else [('Sharpens the game\'s pre-rendered movies. In-game cutscenes are unaffected.', 'text'), ('+3.5 GB \u00b7 needs 25 GB free while it runs \u00b7 many hours \u00b7 uses your graphics card', 'muted')]
             sec('Upscaled movies', subs, tg)
+        sec(SEED_LABEL, [(s, 'text') for s in self.wrap(SEED_TEXT, 'small', 520)] + [(SEED_COST, 'muted')],
+            Toggle(cv, k, self.seed, lambda v: setattr(self, 'seed', v), P['panel'], key='o_seed'))
         if self.action() in ('install', 'update', 'repair') and not self.launcher:     # the launcher makes its own shortcuts
             f = tk.Frame(cv, bg=P['panel'])
             for key, label in (('desktop', 'Desktop'), ('start', 'Start menu'), ('editor', 'Scenario Editor')):
@@ -1212,6 +1239,7 @@ class App:
         if self.action() in ('update', 'repair'):          # 1.1.7: off = the quick rebuild when nothing it depends on changed
             sec(REBUILD_TITLE, [(REBUILD_SUB, 'muted')],
                 Toggle(cv, k, self.clean_build, lambda v: (setattr(self, 'clean_build', v), self.render()), P['panel'], key='o_clean'))
+        lay_out()
         self.put(self.link('trouble', 'Troubleshooting\u2026', lambda: self.go('trouble'), quiet=True, bg='panel'), 36, y + 4)
         self.footer([], [self.seg_total(), self.button('done', 'DONE', lambda: self.go('setup', focus='options'))])
 
@@ -1444,7 +1472,8 @@ class App:
         if self.action() == 'resume':
             st = self.state()
             o = st.get('options') or {}
-            p.update(textures=o.get('textures', []), videos=o.get('videos', False), update=bool(st.get('update')), xiso=p['xiso'] or st.get('xiso'))
+            p.update(textures=o.get('textures', []), videos=o.get('videos', False), update=bool(st.get('update')), xiso=p['xiso'] or st.get('xiso'),
+                     shaders=bool(st.get('shader_seed', p['shaders'])))
         extra = {}
         if self.jobs: extra['jobs'] = self.jobs
         if self.vs: extra['vs'] = self.vs
@@ -1465,7 +1494,8 @@ class App:
         else:
             self.inst = install.Installer(p['xiso'], p['dest'], p['textures'], p['videos'], install_build_tools=False, update=p['update'],
                                           shortcuts=p['shortcuts'], keep_awake=p['keep_awake'], low_priority=p['low_priority'],
-                                          merge_settings=p['merge_settings'], switch_textures=p['switch_textures'], **extra, **cb)
+                                          merge_settings=p['merge_settings'], switch_textures=p['switch_textures'],
+                                          shaders=p['shaders'], **extra, **cb)
             self.inst.on_status = lambda text: q.put(('status', text))
             self.inst.on_reuse = lambda mode: q.put(('reuse', mode))      # 1.1.7: the quick rebuild's shorter estimates
             self.inst.until = os.environ.get('MA2_INSTALLER_UNTIL')
@@ -1803,7 +1833,7 @@ class App:
     def save_resume(self):
         try:
             d = dict(disc=self.disc, dest=self.dest, texture=self.texture, videos=self.videos, sc=self.sc, awake=self.awake, lowprio=self.lowprio,
-                     merge=self.merge, switch=self.switch, time=time.time())
+                     merge=self.merge, switch=self.switch, seed=self.seed, time=time.time())
             self.marker().parent.mkdir(parents=True, exist_ok=True)
             self.marker().write_text(json.dumps(d), encoding='utf-8')
         except OSError as e:
@@ -1823,7 +1853,7 @@ class App:
         self.clear_signin()
         self.texture, self.videos = d.get('texture', 'original'), bool(d.get('videos'))
         self.sc.update(d.get('sc') or {}); self.awake = d.get('awake', True); self.lowprio = d.get('lowprio', False)
-        self.merge = d.get('merge', True); self.switch = d.get('switch', True)
+        self.merge = d.get('merge', True); self.switch = d.get('switch', True); self.seed = bool(d.get('seed', True))
         if d.get('dest'): self.set_dest(d['dest'])
         if d.get('disc'): self.disc = d['disc']; self.image = precheck.validate_image(d['disc'], install.RELEASE)
         self.facts['compiler'] = None
@@ -2537,7 +2567,7 @@ def start_legacy():
     gui_legacy.message_box = lambda text: message_box(text)
     gui_legacy.main()
 
-def launcher_window(dest, xiso, textures, videos, report=None, waiting=None, make_root=None):
+def launcher_window(dest, xiso, textures, videos, report=None, waiting=None, make_root=None, shaders=False):
     """1.2.0 RecompLauncher --window (install.py --recomplauncher --window): the window, locked to dest, pre-ticked from the
     launcher's ticks. Runs until the player closes it and returns {'last': None|'done'|'extras'|'stopped', 'ran', 'extras'}, or
     None when it could not start. The window's "ui:" lines go to its log; stdout stays the launcher's (progress lines only).
@@ -2558,7 +2588,7 @@ def launcher_window(dest, xiso, textures, videos, report=None, waiting=None, mak
             hidden = bool(test or os.environ.get('MA2_UI_OFFSCREEN'))      # tests: never visible, never activated (as tests/installer/rig.py)
             if hidden: root.attributes('-alpha', 0.0); root.attributes('-toolwindow', True)
             app = App(root, launcher=dict(dest=str(dest), xiso=xiso, textures=list(textures or []), videos=bool(videos),
-                                          report=report, waiting=waiting))
+                                          report=report, waiting=waiting, shaders=bool(shaders)))
             if hidden:
                 try: ctypes.windll.user32.SetWindowLongW(app.hwnd, -20, ctypes.windll.user32.GetWindowLongW(app.hwnd, -20) | 0x08000000)
                 except Exception: pass

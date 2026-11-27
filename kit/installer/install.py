@@ -21,6 +21,8 @@ toolkit, the way the PC release itself was made:
    9 assets     pc_assets: the PC menu overlay built from the disc's common.mgf (checked against
                 the release), the shader seed and level shader lists
   10 install    MechAssault 2.exe, FFmpeg and MSVC runtime DLLs, licenses, controls, defaults
+     shaders    on by default (--no-shader-seed: off): the game runs hidden for a few minutes to find its shaders, which are
+                then compiled into pc_assets (shader_seed.py; at most 5 minutes; an update keeps a seed that is still valid)
   11 textures   optional: Enhancer 2x and/or 4x texture packs (NVIDIA GPU with CUDA, or any other graphics
                 card through Vulkan with realesrgan-ncnn-vulkan, downloaded and checked; hours)
   12 videos     optional: Enhancer 2x cutscene videos (CUDA GPU, many hours)
@@ -32,7 +34,7 @@ run again with the same folders. Running it again on a finished install adds opt
   "MechAssault 2 Expanded Installer.exe" --xiso "MechAssault 2.xiso" --dest "C:/Games/MechAssault 2 Expanded"
         [--textures 2x,4x] [--videos] [--install-build-tools] [--jobs N] [--keep-work] [--allow-cpu]
         [--update] [--shortcuts desktop,start,editor] [--no-merge-settings] [--switch-textures] [--low-priority]
-        [--ffmpeg <ffmpeg-9.0.2-full_build-shared.zip, for a PC without internet>]
+        [--ffmpeg <ffmpeg-9.0.2-full_build-shared.zip, for a PC without internet>] [--no-shader-seed]
   --update      update an existing install in place (no disc needed when its game_files are intact); keeps settings
   --upscaler    the Vulkan texture upscaler, if this PC has no internet: realesrgan-ncnn-vulkan-20220424-windows.zip,
                 a folder with it extracted, or a URL (MA2_TEXTURE_ENGINE=vulkan|pytorch picks the texture upscaler)
@@ -199,6 +201,12 @@ class Stop(Exception):
 # Optional content: its failure never undoes or invalidates the game install.
 OPTIONAL_STEPS = ('textures-2x', 'textures-4x', 'videos')
 OPTIONAL_NAMES = {'textures-2x': 'The 2x enhanced textures', 'textures-4x': 'The 4x enhanced textures', 'videos': 'The enhanced cutscene videos'}
+# 1.2.2: shaders built ahead of time (shader_seed.make_seed). Never fails the install; the game builds them as it plays without them.
+SEED_FILES = ('shader-seed.pack', 'shader-levels.txt', 'shader-seed.json')       # in pc_assets, made on this PC (in the manifest)
+SEED_BUDGET = 300                                  # seconds: the step's hard time limit (shader_seed's own budget)
+SEED_TITLE = 'Building shaders ahead of time'      # STRINGS-seed.md (draft): the step and its progress lines
+SEED_FAILED = 'Shaders could not be built ahead of time (%s); the game builds them while you play, as before.'
+SEED_NOTE = 'Shaders were not built ahead of time; the game builds them while you play, as before.'
 NO_CONSOLE = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)   # no window to close, no shared Ctrl+C
 
 ENHANCER_HINT = ('Antivirus software may be blocking Python, which makes the enhanced content: allow the install folder in it, then try again. '
@@ -1536,7 +1544,7 @@ class Installer:
     def __init__(self, xiso, dest, textures=(), videos=False, jobs=None, keep_work=False, allow_cpu=False,
                  log=print, step=lambda *args: None, install_build_tools=False, vs=None, update=False,
                  shortcuts=(), keep_awake=True, low_priority=False, merge_settings=True, switch_textures=False,
-                 keep_build=True, clean_build=False):
+                 keep_build=True, clean_build=False, shaders=False):
         # step(index, total, title, name, skipped) is called as each engine step starts (or is skipped as already done)
         self.xiso = Path(precheck.clean_path(str(xiso))).resolve() if xiso else None      # a disc image, or a folder copied from the disc
         if self.xiso and self.xiso.is_file() and self.xiso.name.lower() == RELEASE['xbe'].lower(): self.xiso = self.xiso.parent     # ma2.xbe itself: its folder
@@ -1561,6 +1569,8 @@ class Installer:
         self.clean_build = clean_build or os.environ.get('MA2_FAST_UPDATE', '1') == '0'
         self.on_reuse = lambda mode: None        # 1.1.7: 'fast' / 'rebuild' / None once check() decided (the window's estimates)
         self.fp = None; self.repair_found = None; self.unchanged = 0
+        self.shaders = bool(shaders)             # 1.2.2: build the shaders ahead of time (the CLI and the window: on; off = 1.2.1)
+        self.seed_changed = False                # the seed files changed in this run: the manifest is written again
 
     # -- plumbing
     def cancel(self):
@@ -1772,7 +1782,7 @@ class Installer:
         try: self.record_cache()                   # 1.1.7: the kept build's record, before the old files move
         except Exception as e: self.log('  (the build record was not written: %s)' % e)
         try:
-            if 'install' in self.state.get('done', []) or not (self.dest / MANIFEST).is_file():
+            if 'install' in self.state.get('done', []) or not (self.dest / MANIFEST).is_file() or self.seed_changed:
                 write_manifest(self.dest, (precheck.read_stamp(self.dest) or {}).get('kit_id'))    # 1.1.7: installer-owned files, size + SHA-256
         except Exception as e:
             self.log('  (%s not written: %s)' % (MANIFEST, e))
@@ -2009,6 +2019,8 @@ class Installer:
                      ('build', 'Compiling the game', self.build_step),
                      ('assets', 'Building the PC menus', self.assets),
                      ('install', 'Installing the game files', self.install)]
+        if self.shaders:                              # 1.2.2: after the game and pc_assets are in place, before the long extras
+            core.append(('shaders', SEED_TITLE, self.shader_seed))
         for scale in self.opts['textures']:
             core.append(('textures-' + scale, 'Making %s enhanced textures' % scale,
                          lambda s=scale: self.textures(s)))
@@ -2090,6 +2102,7 @@ class Installer:
                        % (self.dest, e.strerror or e), 'access_denied')
         self.logfile = open(self.work / 'install.log', 'a', encoding='utf-8')
         self.state['options'] = self.opts
+        self.state['shader_seed'] = self.shaders
         self.save()
         self.remember_install()
         try:
@@ -2173,7 +2186,7 @@ class Installer:
             self.on_plan([n for n, _, _ in steps])
             for index, (name, title, fn) in enumerate(steps, 1):
                 if self.cancelled: raise Stop('Cancelled.', 'cancelled')
-                if (name in OPTIONAL_STEPS or name == 'finish') and not self.game_installed() and 'install' in self.state.get('done', []):
+                if (name in OPTIONAL_STEPS or name in ('shaders', 'finish')) and not self.game_installed() and 'install' in self.state.get('done', []):
                     self.stage = 'install'; self.finalize_core()          # before any optional step: the new game is final from here on
                 self.stage = name
                 self.state['last_title'], self.state['last_step'] = title, name      # Collect diagnostics names the step that failed
@@ -2910,6 +2923,7 @@ class Installer:
         sys.path.insert(0, str(HERE))
         import pc_assets
         out = self.dest / 'pc_assets'
+        if self.shaders: self.seed_aside()        # 1.2.2: an update keeps a seed that is still valid (the shaders step checks)
         if self.state.get('update'): self.keep_previous(out)
         if out.exists(): shutil.rmtree(out)
         try:
@@ -2919,7 +2933,7 @@ class Installer:
         for n in ('shader-seed.pack', 'shader-levels.txt'):          # optional (D-7): without them the game compiles its shaders as it plays
             src = KIT / 'assets' / n
             if src.is_file(): shutil.copy2(src, out / n)
-            else: self.log('  (%s is not part of this installer; the game builds its shaders as it plays)' % n)
+            elif not self.shaders: self.log('  (%s is not part of this installer; the game builds its shaders as it plays)' % n)
 
     def install(self):
         if not hasattr(self, 'vs'): self.vcvars, self.cmake, self.ninja, self.vs = find_visual_studio(self.vs_choice)
@@ -3212,6 +3226,92 @@ class Installer:
         except OSError as e:
             self.log('  (could not copy the enhancer licences: %s)' % e)
 
+    # -- 1.2.2: shaders built ahead of time
+    def seed_aside(self):
+        """Copy the installed seed files to _work/shader-seed-keep (an update replaces pc_assets before the shaders step runs).
+        Returns that folder when it holds a seed (the pack and its info file), else None. Never raises."""
+        keep = self.work / 'shader-seed-keep'
+        try:
+            src = self.dest / 'pc_assets'
+            if (src / SEED_FILES[0]).is_file() and (src / SEED_FILES[2]).is_file():
+                keep.mkdir(parents=True, exist_ok=True)
+                for n in SEED_FILES:
+                    if (src / n).is_file(): shutil.copy2(src / n, keep / n)
+                    elif (keep / n).exists(): (keep / n).unlink()
+            return keep if (keep / SEED_FILES[0]).is_file() and (keep / SEED_FILES[2]).is_file() else None
+        except Exception as e:
+            self.log('  (the installed shaders were not kept aside: %s)' % e)
+            return None
+
+    def drop_seed(self):
+        """The option is off: an earlier install's seed files go (the game then builds its shaders as it plays, as 1.2.1)."""
+        gone = []
+        for n in SEED_FILES:
+            for f in (self.dest / 'pc_assets' / n, self.dest / 'pc_assets' / (n + '.tmp'), self.dest / 'pc_assets' / (n + '.part')):
+                try:
+                    if f.is_file(): f.unlink(); gone.append(f.name)
+                except OSError as e:
+                    self.log('  (%s could not be removed: %s)' % (f.name, e))
+        if gone:
+            self.seed_changed = True
+            self.log('  shaders built ahead of time: off; removed %s' % ', '.join(gone))
+        shutil.rmtree(self.work / 'shader-seed-keep', ignore_errors=True)
+        return gone
+
+    def shader_seed(self):
+        """Run the game hidden for a few minutes to find its shaders and compile them into pc_assets (shader_seed.make_seed), so
+        the first play does not stutter. Never fails the install: any problem is logged and the game builds its shaders as it
+        plays, as in 1.2.1. An update passes the previous seed (kept when still valid). Only the installer's Cancel stops here."""
+        t0 = time.monotonic()
+        scratch, keep = self.work / 'shader-seed', None
+        res = {'ok': False, 'shaders': 0, 'reused': False, 'why': ''}
+        last = {'at': None, 'text': ''}
+        deadline = t0 + SEED_BUDGET + 60            # a second fence: the step's own budget is SEED_BUDGET
+        def status(text):
+            try: self.on_status(text)
+            except Exception: pass
+            now = time.monotonic()                  # the log (and the launcher's progress lines) every 10 s at most
+            if text != last['text'] and (last['at'] is None or now - last['at'] >= 10):
+                last['at'], last['text'] = now, text; self.log('  ' + text)
+        try:
+            keep = self.seed_aside()
+            shutil.rmtree(scratch, ignore_errors=True); scratch.mkdir(parents=True, exist_ok=True)
+            import shader_seed
+            kw = dict(log=self.log, status=status, cancelled=lambda: self.cancelled or time.monotonic() > deadline, keep=keep)
+            try:
+                import inspect
+                if 'budget' in inspect.signature(shader_seed.make_seed).parameters: kw['budget'] = SEED_BUDGET
+            except (TypeError, ValueError):
+                pass
+            got = shader_seed.make_seed(self.dest, scratch, KIT / 'source' / 'runtime' / 'src' / 'kernel', **kw)
+            if isinstance(got, dict): res.update(got)
+            else: res['why'] = 'no result'
+        except Exception as e:                      # (make_seed never raises; this is the fence around it)
+            res.update(ok=False, why='%s: %s' % (type(e).__name__, e))
+        finally:
+            self.seed_changed = True
+            try: self.on_status('')
+            except Exception: pass
+            shutil.rmtree(scratch, ignore_errors=True)
+            if not self.cancelled: shutil.rmtree(self.work / 'shader-seed-keep', ignore_errors=True)   # (Resume reuses it)
+        if self.cancelled:
+            raise Stop('Cancelled.', 'cancelled')
+        try:
+            secs = time.monotonic() - t0
+            self.event('shaders', '%s, %s shader(s)%s, %s (%s)' % ('ok' if res.get('ok') else 'not built', res.get('shaders', 0),
+                       ', kept' if res.get('reused') else '', res.get('why') or '-', duration(secs)))
+            if res.get('ok'):
+                self.log('  %s shaders built ahead of time%s' % (res.get('shaders', 0), ' (kept from the previous install)' if res.get('reused') else ''))
+                return
+            why = str(res.get('why') or 'no reason given').strip()
+            if why.startswith('switched off'):
+                self.log('  shaders not built ahead of time: %s' % why); return
+            if secs > SEED_BUDGET + 60: why = 'it took longer than %d minutes' % (SEED_BUDGET // 60)
+            self.log('  ' + SEED_FAILED % why)
+            self.notes.append(SEED_NOTE)
+        except Exception:
+            pass                                    # (a report line is never worth a failed install)
+
     def textures(self, scale):
         if (self.dest / 'game_files' / 'texture_packs' / scale / 'index.json').is_file():
             self.log('  the %s texture pack is already installed' % scale); self.qte_pack(scale); return
@@ -3292,6 +3392,7 @@ class Installer:
         self.install_enhancer_licenses(videos=True, vulkan=(engine == 'vulkan'))
 
     def finish(self):
+        if not self.shaders: self.drop_seed()
         self.settle()
         if clear_resume_after_restart(): self.log('  (the after-restart resume entry was removed)')
         try:
@@ -3553,7 +3654,7 @@ def launcher_text(sid, title, detail):
     our step under its own fixed "Getting the extras"); an enhanced-content stage is its own name.
       Building the game: compiling 111 of 283 files     Enhanced textures 2x: enhanced 120 of 600"""
     import progress as model_mod
-    head = model_mod.ENHANCED.get(sid, LAUNCHER_BUILD)
+    head = model_mod.ENHANCED.get(sid) or model_mod.OWN_HEAD.get(sid, LAUNCHER_BUILD)
     tail = detail or (title if head != title else '')
     if not tail: return head
     return '%s: %s' % (head, tail[:1].lower() + tail[1:])
@@ -3653,7 +3754,8 @@ def run_launcher_window(a, textures, dest, plan, write, report):
     report.wait(LAUNCHER_WAITING)
     threading.Thread(target=beat, daemon=True).start()
     try:
-        res = gui.launcher_window(dest, a.xiso, textures, a.videos, report=report, waiting=LAUNCHER_WAITING)
+        more = {'shaders': True} if shader_choice(a) else {}       # (unticked: the 1.2.0 call)
+        res = gui.launcher_window(dest, a.xiso, textures, a.videos, report=report, waiting=LAUNCHER_WAITING, **more)
     finally:
         stop.set()
     if res is None:
@@ -3669,6 +3771,13 @@ def run_launcher_window(a, textures, dest, plan, write, report):
         report.stopped(LAUNCHER_STOPPED)
         print(LAUNCHER_STOPPED, file=sys.stderr)
     return code
+
+def shader_choice(a):
+    """1.2.2: build the shaders ahead of time? On by default; --no-shader-seed turns it off. RecompLauncher passes --shader-seed
+    when its tick is on (a tick only adds args), so with --recomplauncher it is on only when given: an older recomplauncher.json
+    without the tick sets up as 1.2.1 did."""
+    if getattr(a, 'no_shader_seed', False): return False
+    return bool(getattr(a, 'shader_seed', False)) or not getattr(a, 'recomplauncher', False)
 
 def run_launcher(a, textures):
     """--recomplauncher (see above). Exit codes as the command line: 0 installed or already built, 1 stopped, 2 optional content failed."""
@@ -3705,7 +3814,7 @@ def run_launcher(a, textures):
     inst = Installer(a.xiso, dest, textures, a.videos, a.jobs, a.keep_work, a.allow_cpu, log=log, step=report.step,
                      install_build_tools=a.install_build_tools, vs=a.vs, update=(plan == 'update'), shortcuts=(),
                      merge_settings=not a.no_merge_settings, switch_textures=a.switch_textures, low_priority=a.low_priority,
-                     keep_build=not a.no_keep_build, clean_build=a.clean_build)
+                     keep_build=not a.no_keep_build, clean_build=a.clean_build, shaders=shader_choice(a))
     inst.launcher = True
     inst.on_plan, inst.on_reuse = report.plan, report.reuse
     inst.until = a.until
@@ -3754,6 +3863,10 @@ def main():
     ap.add_argument('--low-priority', action='store_true', help='run the compiler at low priority (keeps the PC responsive)')
     ap.add_argument('--ffmpeg', metavar='ZIP|FOLDER|URL', help='FFmpeg for the cutscenes, if this PC has no internet: the file %s '
                     '(download exactly %s on another PC), a folder with it extracted, or a URL of a local mirror' % (ffmpeg_fetch.SPEC['archive'], ffmpeg_fetch.SPEC['urls'][0]))
+    ap.add_argument('--shader-seed', action='store_true', help='build the shaders ahead of time during the install (the default; with '
+                    '--recomplauncher only when given: the launcher\'s tick)')
+    ap.add_argument('--no-shader-seed', action='store_true', help='do not build the shaders ahead of time (the game builds them as you '
+                    'play); an update removes the ones built earlier')
     ap.add_argument('--uninstall', action='store_true', help='remove the install in --dest: its shortcuts, the folder, the shader and route caches (needs --yes)')
     ap.add_argument('--delete-user-data', action='store_true', help='with --uninstall: also delete your settings and saves (%%LOCALAPPDATA%%\\MechAssault2)')
     ap.add_argument('--diagnostics', action='store_true', help='write MA2-diagnostics-<time>.zip (logs, settings, system facts) to the Desktop for a problem report')
@@ -3776,7 +3889,8 @@ def main():
     except Exception: pass
     if a.self_update:
         if not a.dest: ap.error('--self-update needs --dest (the install to update)')
-        sys.exit(run_self_update(a.dest, extra=(['--low-priority'] if a.low_priority else []) + (['--jobs', str(a.jobs)] if a.jobs else [])))
+        sys.exit(run_self_update(a.dest, extra=(['--low-priority'] if a.low_priority else []) + (['--jobs', str(a.jobs)] if a.jobs else [])
+                                 + (['--no-shader-seed'] if a.no_shader_seed else [])))
     if a.ffmpeg:                                  # a URL is passed as it is; a file or folder as a full path
         os.environ['MA2_FFMPEG_SOURCE'] = (a.ffmpeg.strip() if ffmpeg_fetch.is_url(a.ffmpeg.strip())
                                            else str(Path(precheck.clean_path(a.ffmpeg)).resolve()))
@@ -3809,7 +3923,7 @@ def main():
                      log=lambda line: print(line, flush=True), install_build_tools=a.install_build_tools, vs=a.vs,
                      update=a.update, shortcuts=shortcuts, merge_settings=not a.no_merge_settings,
                      switch_textures=a.switch_textures, low_priority=a.low_priority,
-                     keep_build=not a.no_keep_build, clean_build=a.clean_build)
+                     keep_build=not a.no_keep_build, clean_build=a.clean_build, shaders=shader_choice(a))
     inst.until = a.until
     try:
         inst.run()

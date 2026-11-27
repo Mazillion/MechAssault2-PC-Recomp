@@ -6,7 +6,8 @@ generate 52-110 s, build 540 s at 8-12 jobs, everything else seconds). Edit STEP
 import re, time
 
 STEP_SECONDS = {'check': 2, 'disc': 3, 'extract': 20, 'verify': 3, 'analyze': 85, 'recompile': 225, 'generate': 80, 'patch': 20,
-                'build': 540, 'assets': 5, 'install': 4, 'finish': 3}
+                'build': 540, 'assets': 5, 'install': 4, 'finish': 3,
+                'shaders': 180}  # 1.2.2: shaders built ahead of time (a hard limit of 300 s)
 QUICK_BUILD_SECONDS = 90         # 1.1.7: a quick rebuild (a few changed files and the link), measured in the release gate
 QUICK_MINUTES = 3                 # 1.1.7: a whole update that reuses the kept build (checks, quick rebuild, menus, install)
 # (id, title shown, engine steps)
@@ -15,8 +16,11 @@ CORE_STAGES = [('read', 'Reading your disc', ('check', 'disc', 'extract')),
                ('translate', 'Translating to C', ('recompile', 'generate')),
                ('compile', 'Compiling the game', ('patch', 'build')),
                ('menus', 'Building PC menus', ('assets',)),
-               ('install', 'Installing', ('install', 'finish'))]
+               ('install', 'Installing', ('install', 'finish')),
+               ('shaders', 'Building shaders ahead of time', ('shaders',))]
 ENHANCED = {'textures-2x': 'Enhanced textures 2x', 'textures-4x': 'Enhanced textures 4x', 'videos': 'Enhanced cutscenes'}
+OWN_HEAD = {'shaders': 'Building shaders ahead of time'}    # 1.2.2: a core stage whose launcher text names itself, not "Building the game"
+SEED_LINE = re.compile(r'Building shaders ahead of time: (.+?)\s*$')    # shader_seed's status lines, as the shaders step logs them
 
 def fmt_eta(seconds):
     if seconds is None: return 'Estimating...'
@@ -83,6 +87,15 @@ class ProgressModel:
             n, total = int(m.group(1)), max(1, int(m.group(2)))
             self.sub['build'] = min(0.99, n / float(total))
             self.detail['build'] = 'Compiling %d of %d files' % (n, total)
+            return
+        if cur == 'shaders':                 # "Building shaders ahead of time: 212 found, 180 built, 3:10 left"
+            m = SEED_LINE.search(line)
+            if m:
+                self.detail['shaders'] = m.group(1)
+                t = re.search(r'(\d+):(\d\d) left', m.group(1))
+                if t:
+                    left = int(t.group(1)) * 60 + int(t.group(2)); el = self.clock() - self.start_at.get('shaders', self.clock())
+                    if el + left > 0: self.sub['shaders'] = max(self.sub.get('shaders', 0.0), min(0.99, el / float(el + left)))
             return
         m = re.search(r'Translating ([\d,]+) functions', line)
         if m and cur == 'recompile':
