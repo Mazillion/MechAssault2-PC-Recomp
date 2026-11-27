@@ -5753,7 +5753,7 @@ void ma2_bot_player_tick(uint32_t player)
                 for (int tries = 0; tries < w->nplayers; tries++) {
                     const Ma2PlayerView *q = &w->players[who++ % w->nplayers];
                     if (!q->is_bot || !q->alive || !q->actor || q == me || q->riding) continue;
-                    Ma2Vec3 to = { me->pos.x + sinf(me->yaw) * 28.f, 0.f, me->pos.z + cosf(me->yaw) * 28.f };
+                    Ma2Vec3 to = { me->pos.x + sinf(me->yaw) * 55.f, 0.f, me->pos.z + cosf(me->yaw) * 55.f };
                     int ok = 0; float y = surface_height(to.x, to.z, &ok);
                     if (!ok || !isfinite(y)) continue;
                     to.y = y + 0.5f;
