@@ -196,9 +196,9 @@ def scenario_engine():
         args, kw = Recorder.calls[-1]
         check('engine: positional xiso, dest, textures, videos as 1.1.3', args == (str(XISO), dest, [], False), args)
         want = dict(install_build_tools=False, update=False, shortcuts=['desktop', 'start'], keep_awake=True, low_priority=False,
-                    merge_settings=True, switch_textures=True)
+                    merge_settings=True, switch_textures=True, shaders=True)       # 1.2.2: + Build shaders ahead of time (on)
         kw2 = {k: v for k, v in kw.items() if k not in ('log', 'step')}
-        check('engine: keywords exactly as 1.1.3 for the defaults (no new flags)', kw2 == want, kw2)
+        check('engine: keywords exactly as 1.1.3 for the defaults (+ the 1.2.2 shaders flag, on)', kw2 == want, kw2)
         check('engine: the 1.1.3 hooks are set (on_plan, on_status, until)', callable(app.inst.on_plan) and callable(app.inst.on_status))
         root.destroy()
         # Install options and Troubleshooting map to the same flags the 1.1.3 window passed (and the CLI's --jobs / --vs / --keep-work / --allow-cpu)
@@ -211,7 +211,7 @@ def scenario_engine():
         kw2 = {k: v for k, v in kw.items() if k not in ('log', 'step')}
         check('engine: options -> textures 2x, videos', args[2:] == (['2x'], True), args)
         check('engine: shortcuts, priority, awake, jobs, keep_work, allow_cpu', kw2 == dict(install_build_tools=False, update=False, shortcuts=['desktop', 'start', 'editor'],
-              keep_awake=False, low_priority=True, merge_settings=True, switch_textures=True, jobs=4, keep_work=True, allow_cpu=True), kw2)
+              keep_awake=False, low_priority=True, merge_settings=True, switch_textures=True, shaders=True, jobs=4, keep_work=True, allow_cpu=True), kw2)
         check('engine: "Processor only" sets the engine variables like the CLI', os.environ.get('MA2_TEXTURE_ENGINE') == 'pytorch')
         root.destroy()
     finally:

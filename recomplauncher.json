@@ -14,7 +14,7 @@
   "prepare": {
     "program": ["MechAssault 2 Expanded Installer.exe"],
     "args": ["--recomplauncher", "--xiso={input:game}", "--dest", "{install}/MechAssault 2 Expanded"],
-    "label": "Building the game from your disc (about 15 to 30 minutes)",
+    "label": "Building the game from your disc (about 15 to 35 minutes)",
     "done": ["{install}/MechAssault 2 Expanded/MechAssault 2.exe", "{install}/MechAssault 2 Expanded/recomp-install.json"],
     "keeps_copy": true,
     "options": [
@@ -44,6 +44,14 @@
         "required": true,
         "default": false,
         "args": []
+      },
+      {
+        "id": "shader_seed",
+        "label": "Build shaders ahead of time",
+        "os": ["windows", "linux"],
+        "note": "Builds the game's shaders during install so the first play doesn't stutter (for example at the first explosion). Adds up to 5 minutes to the install.",
+        "default": true,
+        "args": ["--shader-seed"]
       },
       {
         "id": "enhanced_textures_2x",

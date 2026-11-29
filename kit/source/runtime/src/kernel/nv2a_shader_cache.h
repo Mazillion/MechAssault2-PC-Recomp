@@ -13,6 +13,10 @@ HRESULT nv2a_shader_compile(const char *source,size_t length,const char *entry,c
                             uint64_t key,unsigned kind,ID3DBlob **code,ID3DBlob **errors);
 HRESULT nv2a_shader_compile_blocking(const char *source,size_t length,const char *entry,
                                      const char *profile,ID3DBlob **code,ID3DBlob **errors);
+/* 1.2.2 install-time seed harvest (RECOMP_SHADER_HARVEST): sources written so far, and whether this run only harvests
+ * (RECOMP_SHADER_HARVEST_ONLY=1: nothing is compiled and guest draws are skipped; the installer compiles alongside). */
+LONG nv2a_shader_harvest_count(void);
+int nv2a_shader_harvest_only(void);
 
 /* Shader preloading (PC setting "Pre-create shaders"; see nv2a_shader_cache.c). A key names a
  * compiled shader as the disk cache does: source hash, source length, kind (0 vertex, 1 pixel). */
