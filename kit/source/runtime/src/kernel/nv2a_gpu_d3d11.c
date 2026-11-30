@@ -259,7 +259,7 @@ static struct {
     ID3D11Buffer *scratch_constants;
     ID3D11InputLayout *layout;
     ID3D11Buffer *vertices, *indices, *constants, *vertex_constants, *fetch_constants;
-    struct { Nv2aVshProgram key; ID3D11VertexShader *shader; ID3D11InputLayout *layout; ID3D11GeometryShader *verify_shader; uint64_t hash,used; uint8_t formats[16]; uint32_t inputs,verified; int pulling; Nv2aShaderKey disk; LONG epoch; } programs[GPU_PROGRAMS];
+    struct { Nv2aVshProgram key; ID3D11VertexShader *shader; ID3D11InputLayout *layout; ID3D11GeometryShader *verify_shader; uint64_t hash,used; uint8_t formats[16]; uint32_t inputs,verified; int pulling; Nv2aShaderKey disk; LONG epoch; Nv2aShaderJob *upgrade; } programs[GPU_PROGRAMS];
     uint16_t program_index[GPU_PROGRAM_INDEX];
     unsigned program_count, last_program_slot;
     int last_program_valid;
@@ -2336,6 +2336,37 @@ unbounded:
     memset(s.feedback_bounds,0,sizeof(s.feedback_bounds));
 }
 
+/* 1.2.2 shader tier (nv2a_shader_cache.c): a vertex program first built without optimisation is replaced by its
+ * optimised build once that is ready, on the next draw that uses it. Any failure keeps the quick build (it is correct,
+ * only slower on the GPU). 1 = the slot now holds the optimised shader. */
+static int program_upgrade(unsigned slot)
+{
+    ID3DBlob *code=NULL;
+    int state=nv2a_shader_upgrade(s.programs[slot].upgrade,&code);
+    if(!state)return 0;
+    s.programs[slot].upgrade=NULL;
+    if(state<0 || !code)return 0;
+    double start=nv2a_gpu_cpu_begin();
+    ID3D11VertexShader *shader=NULL;ID3D11InputLayout *layout=NULL;
+    HRESULT hr=ID3D11Device_CreateVertexShader(s.device,ID3D10Blob_GetBufferPointer(code),ID3D10Blob_GetBufferSize(code),NULL,&shader);
+    if(SUCCEEDED(hr) && s.programs[slot].layout) {
+        D3D11_INPUT_ELEMENT_DESC elements[16]={0};
+        for(UINT i=0;i<16;i++) {
+            elements[i].SemanticName="ATTR";elements[i].SemanticIndex=i;
+            elements[i].Format=DXGI_FORMAT_R32G32B32A32_FLOAT;elements[i].AlignedByteOffset=i*16;
+        }
+        hr=ID3D11Device_CreateInputLayout(s.device,elements,16,ID3D10Blob_GetBufferPointer(code),ID3D10Blob_GetBufferSize(code),&layout);
+    }
+    nv2a_gpu_cpu_end(NV2A_CPU_SHADER_RESOURCE,start,0);
+    RELEASE(code);
+    if(FAILED(hr)){RELEASE(shader);RELEASE(layout);return 0;}
+    RELEASE(s.programs[slot].shader);s.programs[slot].shader=shader;
+    if(layout){RELEASE(s.programs[slot].layout);s.programs[slot].layout=layout;}
+    static LONG swapped;LONG n=InterlockedIncrement(&swapped);
+    if(n<=4 || (n&63)==0)fprintf(stderr,"[GPU-D3D11] vertex program %u: optimised build in use (%ld so far)\n",slot+1,n);
+    return 1;
+}
+
 static int program_draw(const Nv2aGpuState *g,const Nv2aGpuRawVertex *vertices,uint32_t vertex_count,
                           const uint32_t *indices,uint32_t count,uint32_t primitive,Nv2aGpuTexel decode,
                           const Nv2aVshProgram *program,const float constants[NV2A_VSH_CONSTANTS][4],
@@ -2477,9 +2508,11 @@ static int program_draw(const Nv2aGpuState *g,const Nv2aGpuRawVertex *vertices,u
         s.programs[slot].inputs=inputs;s.programs[slot].pulling=pulling;memcpy(s.programs[slot].formats,formats,sizeof(formats));
         s.programs[slot].hash=hash;s.programs[slot].used=++s.serial;index_program(slot);
         s.programs[slot].disk=disk;s.programs[slot].epoch=0;nv2a_shader_resident(&disk,1);
+        s.programs[slot].upgrade=nv2a_shader_provisional(job)?job:NULL;   /* 1.2.2 shader tier: quick build for now */
         nv2a_gpu_cpu_end(NV2A_CPU_PROGRAM_MISS,miss_start,0);
         fprintf(stderr,"[GPU-D3D11] loaded vertex program %u (%u instructions, %s)\n",slot+1,program->count,pulling?"native buffers":"expanded attributes");
     }
+    if(s.programs[program_slot].upgrade && program_upgrade(program_slot))shader=s.programs[program_slot].shader;
     s.programs[program_slot].used=++s.serial;
     if(s.programs[program_slot].epoch!=nv2a_shader_level_epoch) {
         s.programs[program_slot].epoch=nv2a_shader_level_epoch;nv2a_shader_note_level(&s.programs[program_slot].disk);
