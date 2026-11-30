@@ -452,6 +452,65 @@ static void test_reverb_memory_safety(void)
     CHECK(!rs.fault, "sane reverb stage runs without a fault");
 }
 
+/* The native EP frame reads the GP->EP scratch ring in the format it was
+ * written in. With the SuperExec's ring DMA chain (NDSP v7) or the
+ * interpreter's GP the samples are right-justified 24-bit words; only the old
+ * C ring writer stores them << 8. Reading a right-justified ring with >> 8
+ * turned the whole mix into a constant rumble (owner report 2026-11-30). */
+static uint32_t ep_frame_left(uint32_t ring_word, uint32_t ring_dma_desc, uint32_t ring_stride, bool gp_fault)
+{
+    static DspNativeCtx ctx;
+    static TestScratch ts;
+    static uint32_t xram[1024], yram[64], mixbuf[64], pram[64];
+    memset(&ctx, 0, sizeof(ctx));
+    memset(&ts, 0, sizeof(ts));
+    memset(xram, 0, sizeof(xram));
+    memset(pram, 0, sizeof(pram));
+    ctx.enabled = true;
+    ctx.params_loaded = true;
+    ctx.ep_hash_matched = true;
+    ctx.gp_fault = gp_fault;
+    ctx.params.gp_commit.ring_dma_desc_xram = ring_dma_desc;
+    ctx.params.gp_ring_stride_bytes = ring_stride;
+    DspEpParams *ep = &ctx.params.ep;
+    ep->valid = 1u;
+    ep->stereo_l_coeffs[0] = 0x7FFFFFu;
+    ep->stereo_r_coeffs[2] = 0x7FFFFFu;
+    ep->config_xram_base = 0x300u;
+    ep->config_pl_idx = 0u;
+    ep->config_ac3_idx = 1u;
+    ep->config_mode_idx = 2u;
+    ep->config_prescale_idx = 3u;
+    ep->config_prescale_gain_idx = 4u;
+    ep->ring_toc_pram_addr = 1u;
+    ep->pingpong_pram_addr = 2u;
+    ep->peak_rms_pram_base = 10u;
+    ep->out_xram_l = 0x100u;
+    ep->out_xram_r = 0x200u;
+    xram[0x302u] = 2u; /* stereo */
+    for (uint32_t i = 0u; i < DSP_EP_BLOCK_SAMPLES; i++) {
+        store_u32_le(ts.buf + i * 4u, ring_word); /* channel 0 (L): ring base 0, ping-pong 0 */
+    }
+    DspMemView mem = { xram, 1024u, yram, 64u, mixbuf, 64u, test_scratch_rw, &ts };
+    if (!dsp_native_run_ep_frame(&ctx, pram, 64u, &mem, NULL, NULL, NULL)) {
+        return 0xDEADu;
+    }
+    return xram[0x100u];
+}
+
+static void test_ep_ring_word_format(void)
+{
+    /* -0.25 right-justified, as the ring DMA chain and the interpreter write it. */
+    uint32_t l = ep_frame_left(0x00E00000u, 0x20u, 0x800u, false);
+    CHECK(l == 0xE00000u || l == 0xE00001u, "EP reads a right-justified ring (DMA chain) at full level, sign kept");
+    /* No ring chain, but the GP stopped: the interpreter wrote the ring. */
+    l = ep_frame_left(0x00E00000u, 0u, 0x800u, true);
+    CHECK(l == 0xE00000u || l == 0xE00001u, "EP reads the interpreter's right-justified ring after a GP fault");
+    /* The old C ring writer stores samples << 8. */
+    l = ep_frame_left(0xE0000000u, 0u, 0x800u, false);
+    CHECK(l == 0xE00000u || l == 0xE00001u, "EP reads the C ring writer's left-justified ring");
+}
+
 int main(void)
 {
     test_arith();
@@ -459,6 +518,7 @@ int main(void)
     test_blocks_live_xram_and_ep();
     test_superexec_doorbell_commit();
     test_hash_fallback_and_ep_ranges();
+    test_ep_ring_word_format();
     if (g_failures == 0) {
         printf("dsp_native_test: all checks passed\n");
         return 0;

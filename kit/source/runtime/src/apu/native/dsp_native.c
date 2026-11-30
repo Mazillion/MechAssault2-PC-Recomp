@@ -404,12 +404,23 @@ bool dsp_native_run_ep_frame(DspNativeCtx *ctx,
     uint32_t ch_buf[DSP_PARAMS_EP_CHANS][DSP_EP_BLOCK_SAMPLES];
     uint8_t raw[DSP_EP_BLOCK_SAMPLES * 4u];
 
+    /* Ring word format. The interpreter's GP and the SuperExec's own ring DMA
+     * chain (ring_dma_desc_xram, NDSP v7) write each 24-bit sample right-
+     * justified in a 32-bit word, and the EP's DMA reads it back as
+     * word & 0xFFFFFF. Only the old C ring writer (gp_dma_output_ring, used when
+     * there is no ring chain) stores samples shifted left by 8. Reading a
+     * right-justified ring with >> 8 dropped the signal to 1/256 and turned
+     * every negative sample into a positive offset: a constant loud rumble
+     * instead of the game's sound (owner report 2026-11-30). */
+    bool ring_left_justified = ctx->params.gp_commit.ring_dma_desc_xram == 0u &&
+                               ctx->params.gp_ring_stride_bytes != 0u &&
+                               !ctx->gp_fault;
     for (uint32_t ch = 0u; ch < DSP_PARAMS_EP_CHANS; ch++) {
         uint32_t byte_addr = (ring_base_words + (ch << 9) + pp_word_off) * 4u;
         mem->scratch_rw(mem->scratch_opaque, raw, byte_addr, sizeof(raw), false);
         for (uint32_t i = 0u; i < DSP_EP_BLOCK_SAMPLES; i++) {
             uint32_t v = rd_le32_u8(raw + i * 4u);
-            ch_buf[ch][i] = (v >> 8) & DSP56_MASK24;
+            ch_buf[ch][i] = (ring_left_justified ? (v >> 8) : v) & DSP56_MASK24;
         }
     }
 
