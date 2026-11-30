@@ -34,6 +34,10 @@ You have version {{VERSION}} (build {{BUILD}}).
   play stutters much less, for example at the first explosion. It adds up
   to 5 minutes to the install. In my tests it covered over 90% of the
   shaders the first campaign mission uses.
+- Shaders the game still has to build while you play are now ready
+  sooner. PCs with 12 or more CPU threads use more of them to build
+  shaders. In my tests on a 12-thread CPU, the slow frames at the start
+  of the first mission dropped by about 40%.
 - Installer problem reports now list what's in the install folder, and
   say when the report was made while an install was running.
 
