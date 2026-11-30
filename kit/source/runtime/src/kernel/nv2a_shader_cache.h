@@ -15,6 +15,12 @@ HRESULT nv2a_shader_compile_blocking(const char *source,size_t length,const char
                                      const char *profile,ID3DBlob **code,ID3DBlob **errors);
 /* 1.2.2 install-time seed harvest (RECOMP_SHADER_HARVEST): sources written so far, and whether this run only harvests
  * (RECOMP_SHADER_HARVEST_ONLY=1: nothing is compiled and guest draws are skipped; the installer compiles alongside). */
+/* 1.2.2 shader tier (see nv2a_shader_cache.c): a vertex program job may first hand out a quick build
+ * (D3DCOMPILE_SKIP_OPTIMIZATION) and later the optimised one. nv2a_shader_provisional: the blob polled from this job
+ * is the quick one and an optimised one is still to come. nv2a_shader_upgrade (render thread): 0 = not yet,
+ * 1 = *code is the optimised blob (AddRef'd), -1 = none will come (keep what you have). */
+int nv2a_shader_provisional(const Nv2aShaderJob *job);
+int nv2a_shader_upgrade(Nv2aShaderJob *job,ID3DBlob **code);
 LONG nv2a_shader_harvest_count(void);
 int nv2a_shader_harvest_only(void);
 
