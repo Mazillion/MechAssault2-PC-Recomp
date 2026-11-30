@@ -4,6 +4,39 @@ MechAssault 2 PC recompilation - changes
 You have version {{VERSION}} (build {{BUILD}}).
 
 
+1.2.2
+-----
+- Language setting. Settings > Audio and language > Language switches the
+  game between English, Japanese, German, French, Spanish and Italian (the
+  languages the original game shipped with). Everything this PC version
+  adds in the game (settings pages, messages, prompts, the report screen)
+  follows it. It takes effect the next time the game starts. The installer,
+  MA2 Report and RecompLauncher stay in English for now.
+- PlayStation controllers now work (DualSense, DualShock 4 and others,
+  over USB or Bluetooth), along with other controllers that Windows doesn't
+  see as Xbox controllers. Xbox controllers work as before.
+- New Button prompts setting (Settings > Controller): Automatic follows
+  the last device you used, or pick Xbox or PlayStation. On-screen
+  button names and icons follow it.
+- Hijack button prompts now show the key or controller button on the
+  button itself, in the game's own style, for keyboard and mouse, Xbox
+  and PlayStation. Before, on some PCs the key letters didn't show at all.
+- The mouse wheel can now be bound to actions.
+- Fixed the Speech and Music volume rows changing each other's volume.
+- The game's sound effects and final mix now run natively instead of
+  through emulation. In my tests the sound is identical and takes much less
+  CPU time. On a PC limited to slow or few cores, the crackling and
+  dropouts stopped, and the frame rate went up by about a third when the
+  game and the sound were sharing the CPU. If native sound can't run, the
+  game falls back to the emulated sound automatically.
+- New install setting, Build shaders ahead of time (on by default). The
+  installer builds many of the game's shaders from your disc, so the first
+  play stutters much less, for example at the first explosion. It adds up
+  to 5 minutes to the install. In my tests it covered over 90% of the
+  shaders the first campaign mission uses.
+- Installer problem reports now list what's in the install folder, and
+  say when the report was made while an install was running.
+
 1.2.1
 -----
 - Initial Linux support through Proton. The installer and the game now
