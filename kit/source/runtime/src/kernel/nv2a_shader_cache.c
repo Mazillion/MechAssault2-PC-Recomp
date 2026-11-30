@@ -373,9 +373,23 @@ static int initialize_compiler(void)
     compiler.wake=CreateEventW(NULL,FALSE,FALSE,NULL);
     if(!compiler.wake)return 0;
     /* 2026-11-18: a first launch compiles a level's vertex programs while its first frames wait
-     * (nv2a_texture_pack_hold); a quarter of the logical processors, 2 to 4 compilers. */
+     * (nv2a_texture_pack_hold); a quarter of the logical processors, 2 to 4 compilers.
+     * 1.2.3 (shader tier): first-use builds in play come in bursts (a player's 7600X: 547 builds, median 110 ms, on 3
+     * compilers for 12 threads; 100 ms frames while they ran), and while a shader is pending its draws go through the
+     * slow CPU path. With 12 or more logical CPUs (counted under the process affinity mask) half of them compile, at most
+     * 8; below 12 nothing changes (2). The workers stay below normal priority. RECOMP_SHADER_SCALE=0: the old count;
+     * RECOMP_SHADER_WORKERS=<1..16> (test): exactly that many. */
     DWORD processors=GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
     unsigned workers=processors>=16?4:processors>=12?3:2;
+    const char *scale=getenv("RECOMP_SHADER_SCALE"),*forced=getenv("RECOMP_SHADER_WORKERS");
+    if(!scale || !*scale || atoi(scale)!=0) {
+        unsigned logical=pc_cpu_logical();
+        if(logical<12)workers=2;
+        else workers=logical/2>8?8:logical/2;
+    }
+    if(forced && *forced && atoi(forced)>=1)workers=atoi(forced)>16?16:(unsigned)atoi(forced);
+    fprintf(stderr,"[GPU-SHADER] %u shader build threads (%u logical CPUs usable, %lu on the system)%s\n",workers,
+        pc_cpu_logical(),(unsigned long)processors,scale && *scale && atoi(scale)==0?" (RECOMP_SHADER_SCALE=0)":"");
     for(unsigned i=0;i<workers;i++) {
         HANDLE thread=CreateThread(NULL,0,shader_worker,NULL,0,NULL);
         if(thread){CloseHandle(thread);compiler.enabled=1;}
