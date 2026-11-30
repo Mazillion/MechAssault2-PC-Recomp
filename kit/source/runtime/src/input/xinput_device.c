@@ -1064,6 +1064,22 @@ static DWORD xi_get_state_core(DWORD dwPort, XBOX_INPUT_STATE *pState)
     pState->Gamepad.bAnalogButtons[XBOX_BUTTON_LTRIGGER] = xi_state.Gamepad.bLeftTrigger;
     pState->Gamepad.bAnalogButtons[XBOX_BUTTON_RTRIGGER] = xi_state.Gamepad.bRightTrigger;
 
+    /* 1.2.2: on the main menu a pad's START (Xbox Menu, PlayStation Options) opens Player Options,
+     * like the White button (RB / R1); the original game used START there as a second Select.
+     * Latched until START is let go, so the press that opened Player Options never reaches it
+     * as a START. Player 1's pad only: a free pad's START still joins split screen, and the
+     * keyboard's Enter (merged below) still selects. */
+    if (dwPort == 0) {
+        static int start_as_white;
+        if (!(pState->Gamepad.wButtons & XBOX_GAMEPAD_START)) start_as_white = 0;
+        else if (start_as_white || pc_input_hub_menu((unsigned)GetTickCount())) {
+            if (!start_as_white) fprintf(stderr, "[PC-INPUT] main menu: START opens Player Options\n");
+            start_as_white = 1;
+            pState->Gamepad.wButtons &= (WORD)~XBOX_GAMEPAD_START;
+            pState->Gamepad.bAnalogButtons[XBOX_BUTTON_WHITE] = 255;
+        }
+    }
+
     pState->Gamepad.sThumbLX = xi_state.Gamepad.sThumbLX;
     pState->Gamepad.sThumbLY = xi_state.Gamepad.sThumbLY;
     pState->Gamepad.sThumbRX = xi_state.Gamepad.sThumbRX;

@@ -1099,6 +1099,8 @@ static void reply_pulse(uint32_t vtable){
     static WORD last_pad;
     msg_merge_update();
     if(vtable==0x481B70)reply_keep_menu_awake();
+    // 1.2.2: a pad's START opens Player Options on the main menu (runtime xi_get_state_core).
+    pc_input_set_hub_menu(reply_state==0&&vtable==0x481B70&&envelope_visible()&&!pc_input_text_captured(),(unsigned)GetTickCount());
     XINPUT_STATE pad={};WORD buttons=(WORD)(test_pad_held|test_pad_tapped.load());
     if(xbox_InputPollHostState(&pad)==ERROR_SUCCESS)buttons|=pad.Gamepad.wButtons;
     WORD pressed=buttons&~last_pad;last_pad=buttons;

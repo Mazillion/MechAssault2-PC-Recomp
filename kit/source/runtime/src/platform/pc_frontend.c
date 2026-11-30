@@ -200,6 +200,12 @@ void pc_input_set_context(enum PcInputContext c) {
     }
 }
 enum PcInputContext pc_input_context(void) { return (enum PcInputContext)pc_load(&input_context); }
+static PcAtomic hub_menu_ms;
+void pc_input_set_hub_menu(int on, unsigned now_ms) { pc_store(&hub_menu_ms,on?(int)(now_ms|1u):0); }
+int pc_input_hub_menu(unsigned now_ms) {
+    unsigned at=(unsigned)pc_load(&hub_menu_ms);
+    return at!=0 && now_ms-at<250u;
+}
 static void pc_input_note(enum PcInputDevice d) {
     if(pc_exchange(&input_device,(int)d)!=(int)d) {
         pc_increment(&input_revision);pc_input_output_policy_changed();

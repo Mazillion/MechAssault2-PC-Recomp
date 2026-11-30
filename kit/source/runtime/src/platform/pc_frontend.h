@@ -65,6 +65,11 @@ typedef void (*PcInputOutputPolicyCallback)(void);
 void pc_input_register_output_policy_callback(PcInputOutputPolicyCallback callback);
 void pc_input_set_context(enum PcInputContext context);
 enum PcInputContext pc_input_context(void);
+/* 1.2.2: the game's main menu (hub) is up and idle: a pad's START opens Player Options there, as the
+ * White button (RB / R1) does. The game calls the setter every menu frame with its own millisecond
+ * clock; the flag lapses 250 ms after the last 'on'. */
+void pc_input_set_hub_menu(int on, unsigned now_ms);
+int pc_input_hub_menu(unsigned now_ms);
 void pc_input_note_keyboard(void);
 void pc_input_note_keyboard_press(void);          /* a key or mouse button: also player 1's device (split screen) */
 enum PcInputDevice pc_input_p1_device(void);       /* keyboard/mouse or pad, by the last key, click or pad press */
