@@ -9,8 +9,13 @@
  * Under Wine, before trying 256 MB, xbox_layout_scan_base() looks at what is really mapped (VirtualQuery) and picks
  * the lowest 64 KB-aligned base for which every window the layout maps is free: base + RAM + mirrors, the contiguous
  * window (guest 0x80000000), the tiled aperture (0xF0000000), NV2A (0xFD000000), MCPX (0xFE800000) and flash
- * (0xFF000000). Windows never runs this: xbox_layout_under_wine() is false there, and the fixed bases are tried
- * exactly as before. xbox_layout_pick_base() is the pure part (tests/game/layout_pick_test.c).
+ * (0xFF000000). xbox_layout_pick_base() is the pure part (tests/game/layout_pick_test.c).
+ *
+ * Windows (1.2.2, report OQJ672): the 256 MB fixed base can never work there either, because its mirror 27 covers
+ * host 0x7C000000-0x80000000 and every Windows process has the shared user data page at 0x7FFE0000. A PC with
+ * anything in the low 96 MB therefore could not start. Windows now uses the same search twice: first thing in WinMain
+ * (xbox_MemoryLayoutEarlyHold: pick, then reserve every window until it is mapped; 0x10000 on a normal PC), and again
+ * in place of the 256 MB base if the held base was lost. Under Wine only the search at the 256 MB entry runs.
  */
 #ifndef XBOX_LAYOUT_PICK_H
 #define XBOX_LAYOUT_PICK_H

@@ -57,6 +57,27 @@ class LayoutPick(unittest.TestCase):
         self.assertEqual(keys, want)
         self.assertIn('if (!launcher || !*launcher || !running_under_wine()) return;', src)
 
+    def test_windows_early_hold_and_search(self):
+        """1.2.2 (report OQJ672): on Windows the layout is held from the first line of WinMain, the 256 MB fixed base (dead
+        there: mirror 27 covers the shared user data page at 0x7FFE0000) is preceded by the free-base search, every held
+        window is released just before it is mapped, and a failure logs what is in the way."""
+        src = (KERNEL / 'xbox_memory_layout.c').read_text(encoding='utf-8')
+        self.assertIn('if (try_bases[i] == 0x10000000 && !s_layout_legacy && !xbox_layout_under_wine()) {', src)
+        self.assertIn('if (xbox_layout_under_wine()) return;              /* Wine/Proton: unchanged', src)
+        for window in ('contig_native, XBOX_CONTIG_SIZE', 'nv2a_native, XBOX_NV2A_SIZE', 'mcpx_native, XBOX_MCPX_SIZE',
+                       'flash_native, XBOX_FLASH_SIZE', 'mirror_base, g_memory_size', 'tiled_native, tiled_size',
+                       's_hold_base, g_memory_size'):
+            self.assertIn('LAYOUT_HOLD_RELEASE(%s);' % window, src)
+        self.assertEqual(src.count('layout_report_occupants();'), 2)               # base view failed, or a required window
+        init = src[src.index('BOOL xbox_MemoryLayoutInit('):]
+        self.assertLess(init.index('layout_hold_release_all();          /* anything not mapped over'),
+                        init.index('if (s_layout_failed) {'))
+        main = (REPO / 'kit' / 'source' / 'game' / 'src' / 'main.c').read_text(encoding='utf-8')
+        winmain = main[main.index('int WINAPI WinMain('):]
+        self.assertLess(winmain.index('xbox_MemoryLayoutEarlyHold();'), winmain.index('configure_logging();'))
+        self.assertLess(winmain.index('xbox_MemoryLayoutEarlyHold();'), winmain.index('xbox_MemoryLayoutInit('))
+        self.assertIn('"%s, loaded into the game by another program, is in the way. "', main)
+
     def test_c_unit_test(self):
         PowerThrottle.c_test(self, 'layout_pick_test')
 

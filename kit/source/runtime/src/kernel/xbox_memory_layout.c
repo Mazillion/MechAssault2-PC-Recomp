@@ -15,7 +15,10 @@
 #include "xbox_memory_layout.h"
 #include "kernel.h"
 #include "guest_vmem.h"
-#include "xbox_layout_pick.h"   /* Wine/Proton: a free base when the fixed ones fail */
+#include "xbox_layout_pick.h"   /* a free base when the fixed ones fail (Wine/Proton; Windows since 1.2.2) */
+#ifdef _WIN32
+#include <psapi.h>              /* K32GetMappedFileNameW: naming what is in the way */
+#endif
 #include "nv2a_gpu_memory.h"
 #include "../platform/pc_cpu_topo.h"
 #include "../platform/pc_switch.h"   /* T2-2: [Render] ExecWake */
@@ -1939,6 +1942,205 @@ volatile uint64_t g_icall_count = 0;
 /* W-11: each window the game needs; a failed one used to warn and go on to a generic crash later. */
 static unsigned s_layout_failed;
 
+/* 1.2.2 (report OQJ672): holding the layout from the first line of WinMain, and naming what is in the way.
+ *
+ * On Windows the fixed bases were 0x10000, 8, 16 and 32 MB, then 256 MB. The 256 MB base can never work there: its
+ * 27th RAM mirror covers host 0x7C000000-0x80000000, and every Windows process has the shared user data page at
+ * 0x7FFE0000. So once anything sat in the low 96 MB (in that report: all three launches mapped the base at 256 MB and
+ * lost mirror 27 with error 487), the game could not start at all.
+ *
+ * xbox_MemoryLayoutEarlyHold(), called first thing in WinMain, picks the lowest base whose every window is free
+ * (xbox_layout_pick.h; 0x10000 on a normal PC, so the layout is exactly what it was) and reserves those windows, so
+ * nothing the game does before xbox_MemoryLayoutInit (threads, the update check, DLLs) can land in them. Each hold is
+ * released just before its window is mapped. If low memory is already taken before main (a DLL loaded into the
+ * process, or Windows placing allocations low), the pick is simply a higher free base. Under Wine nothing here runs:
+ * Wine keeps its own search below. If the layout still fails, layout_report_occupants() logs what holds each window
+ * (module name, mapped file name or kind of memory; names only, no folders). */
+#ifdef _WIN32
+typedef struct { void *p; uintptr_t lo, hi; } LayoutHold;
+static LayoutHold s_hold[XBOX_NUM_MIRRORS + 8];
+static int s_hold_count, s_hold_wanted;
+static uintptr_t s_hold_base;          /* the base the holds were made for, 0 = none */
+static uintptr_t s_hold_pick;          /* what the early scan picked (0 = no base fits, or not run) */
+static int s_hold_ran, s_layout_legacy;
+static char s_blocker[64];             /* the first DLL found in the way, for the message box */
+static char s_test_note[256];          /* what the test hooks did (logged later: the log is not open yet) */
+
+static void layout_hold_release(uintptr_t lo, uintptr_t hi)
+{
+    for (int i = 0; i < s_hold_count; i++)
+        if (s_hold[i].p && s_hold[i].lo < hi && lo < s_hold[i].hi) {
+            VirtualFree(s_hold[i].p, 0, MEM_RELEASE);
+            s_hold[i].p = NULL;
+        }
+}
+
+static void layout_hold_release_all(void) { layout_hold_release(0, UINTPTR_MAX); }
+
+static void layout_hold_add(uintptr_t lo, size_t size)
+{
+    if (s_hold_count >= (int)(sizeof s_hold / sizeof s_hold[0])) return;
+    s_hold_wanted++;
+    void *p = VirtualAlloc((LPVOID)lo, size, MEM_RESERVE, PAGE_NOACCESS);
+    if (p && (uintptr_t)p != lo) { VirtualFree(p, 0, MEM_RELEASE); p = NULL; }
+    if (!p) return;
+    s_hold[s_hold_count].p = p; s_hold[s_hold_count].lo = lo; s_hold[s_hold_count].hi = lo + size;
+    s_hold_count++;
+}
+
+/* Reserve every window of the layout at `base` (the RAM slot and each mirror slot separately, so each can be released
+ * on its own). skip_base: the base slot is already mapped. */
+static void layout_hold_windows(uintptr_t base, size_t map_size, int skip_base)
+{
+    XboxBusyRange w[6];
+    size_t nw = xbox_layout_windows(map_size, XBOX_NUM_MIRRORS, w);
+    for (uint64_t off = skip_base ? map_size : 0; off + map_size <= w[0].hi; off += map_size)
+        layout_hold_add(base + (uintptr_t)off, map_size);
+    for (size_t i = 1; i < nw; i++)
+        layout_hold_add(base + (uintptr_t)w[i].lo, (size_t)(w[i].hi - w[i].lo));
+}
+
+static int layout_is_ours(const void *alloc)
+{
+    if (!alloc) return 0;
+    if (alloc == g_memory_base || alloc == g_contig_memory || alloc == g_tiled_view || alloc == g_nv2a_memory ||
+        alloc == g_mcpx_memory || alloc == g_flash_memory)
+        return 1;
+    for (int m = 0; m < XBOX_NUM_MIRRORS; m++)
+        if (alloc == g_mirror_views[m]) return 1;
+    return 0;
+}
+
+static const wchar_t *layout_basename(const wchar_t *path)
+{
+    const wchar_t *b = path;
+    for (const wchar_t *s = path; *s; s++)
+        if (*s == L'\\' || *s == L'/') b = s + 1;
+    return b;
+}
+
+/* What holds [lo, hi) of one window of the layout at `base`, one line per allocation (at most `*budget` lines). */
+static void layout_report_window(uintptr_t base, const char *what, uint64_t guest_lo, uint64_t guest_hi, int *budget)
+{
+    uintptr_t a = base + (uintptr_t)guest_lo, hi = base + (uintptr_t)guest_hi;
+    const void *last = NULL;
+    while (a < hi && *budget > 0) {
+        MEMORY_BASIC_INFORMATION m;
+        if (!VirtualQuery((LPCVOID)a, &m, sizeof m)) break;
+        uintptr_t rlo = (uintptr_t)m.BaseAddress, rhi = rlo + m.RegionSize;
+        if (rhi <= a) break;
+        if (m.State != MEM_FREE && m.AllocationBase != last && !layout_is_ours(m.AllocationBase)) {
+            wchar_t path[MAX_PATH] = L"";
+            char name[96] = "";
+            const char *kind;
+            last = m.AllocationBase;
+            if (m.Type == MEM_IMAGE) {
+                kind = "DLL";
+                if (!GetModuleFileNameW((HMODULE)m.AllocationBase, path, MAX_PATH))
+                    K32GetMappedFileNameW(GetCurrentProcess(), m.AllocationBase, path, MAX_PATH);
+            } else if (m.Type == MEM_MAPPED) {
+                kind = "mapped file";
+                if (!K32GetMappedFileNameW(GetCurrentProcess(), m.AllocationBase, path, MAX_PATH)) kind = "shared memory";
+            } else if (rlo >= 0x7FFE0000u && rhi <= 0x7FFF0000u) {
+                kind = "a Windows shared page (fixed in every process)";
+            } else {
+                kind = m.State == MEM_COMMIT ? "private memory (in use)" : "private memory (reserved)";
+            }
+            if (path[0]) WideCharToMultiByte(CP_UTF8, 0, layout_basename(path), -1, name, sizeof name, NULL, NULL);
+            fprintf(stderr, "[LAYOUT] in the way: %p-%p in the %s window (guest 0x%08llX): %s%s%s\n",
+                    (void *)rlo, (void *)rhi, what, (unsigned long long)(rlo - base), kind, name[0] ? " " : "", name);
+            if (m.Type == MEM_IMAGE && name[0] && !s_blocker[0])
+                snprintf(s_blocker, sizeof s_blocker, "%s", name);
+            (*budget)--;
+        }
+        a = rhi;
+    }
+}
+
+/* Logged when the layout fails: what holds the windows of the layout at 0x10000 (the one a normal PC uses) and, if
+ * the game was trying another base, of that one too. Our own views are left out. */
+static void layout_report_occupants(void)
+{
+    static const char *names[6] = {"RAM", "contiguous", "tiled", "NV2A", "MCPX", "flash"};
+    uintptr_t bases[2] = {XBOX_BASE_ADDRESS, g_memory_base ? (uintptr_t)g_memory_base : s_hold_pick};
+    size_t size = g_memory_size ? g_memory_size : (g_xbox_map_size ? g_xbox_map_size : g_xbox_total_ram);
+    int budget = 24, before;
+    layout_hold_release_all();
+    fprintf(stderr, "[LAYOUT] early hold: base %p, %d/%d windows held; scan pick %p%s\n", (void *)s_hold_base,
+            s_hold_count, s_hold_wanted, (void *)s_hold_pick, s_layout_legacy ? " (legacy order, test)" : "");
+    before = budget;
+    for (int b = 0; b < 2; b++) {
+        XboxBusyRange w[6];
+        size_t nw;
+        if (!bases[b] || (b == 1 && bases[1] == bases[0])) continue;
+        nw = xbox_layout_windows(size, XBOX_NUM_MIRRORS, w);
+        fprintf(stderr, "[LAYOUT] windows of the layout at %p:\n", (void *)bases[b]);
+        for (size_t i = 0; i < nw; i++)
+            layout_report_window(bases[b], names[i], w[i].lo, w[i].hi, &budget);
+    }
+    if (budget == before) fprintf(stderr, "[LAYOUT] nothing in the way now (taken while starting, then freed)\n");
+    if (s_blocker[0]) fprintf(stderr, "[LAYOUT] blocker: %s\n", s_blocker);
+}
+
+/* RECOMP_TEST_LAYOUT_OCCUPY=<addr>[:<size>][,...] (hex) reserves those ranges, and RECOMP_TEST_LAYOUT_OCCUPY_DLL=<path>
+ * loads that DLL, before the early hold: something already in low memory before main, as on the OQJ672 PC.
+ * RECOMP_TEST_LAYOUT_LEGACY=1 skips the early hold and the Windows search: the 1.2.1 order, to show the failure. */
+static void layout_test_occupy(void)
+{
+    const char *s = getenv("RECOMP_TEST_LAYOUT_OCCUPY");
+    while (s && *s) {
+        char *end;
+        unsigned long long lo = strtoull(s, &end, 16), size = 0x1000000;
+        if (end == s) break;
+        if (*end == ':') size = strtoull(end + 1, &end, 16);
+        void *p = VirtualAlloc((LPVOID)(uintptr_t)lo, (SIZE_T)size, MEM_RESERVE, PAGE_NOACCESS);
+        size_t used = strlen(s_test_note);
+        snprintf(s_test_note + used, sizeof s_test_note - used, " occupied %p+%llX:%s", (void *)(uintptr_t)lo, size,
+                 p ? "yes" : "no");
+        s = end;
+        while (*s == ',' || *s == ' ') s++;
+    }
+    s = getenv("RECOMP_TEST_LAYOUT_OCCUPY_DLL");
+    if (s && *s && getenv("RECOMP_SAVE_DIR")) {          /* harness runs only */
+        HMODULE h = LoadLibraryA(s);
+        size_t used = strlen(s_test_note);
+        snprintf(s_test_note + used, sizeof s_test_note - used, " DLL at %p", (void *)h);
+    }
+}
+#endif
+
+void xbox_MemoryLayoutEarlyHold(void)
+{
+#ifdef _WIN32
+    size_t size = g_xbox_map_size ? g_xbox_map_size : g_xbox_total_ram;
+    if (s_hold_ran) return;
+    s_hold_ran = 1;
+    layout_test_occupy();
+    if (getenv("RECOMP_TEST_LAYOUT_LEGACY")) { s_layout_legacy = 1; return; }
+    if (xbox_layout_under_wine()) return;              /* Wine/Proton: unchanged, see xbox_layout_pick.h */
+    s_hold_pick = xbox_layout_scan_base(size, XBOX_NUM_MIRRORS);
+    if (!s_hold_pick) return;                          /* no base fits now: the fixed bases are tried as before */
+    layout_hold_windows(s_hold_pick, size, 0);
+    if (s_hold_count && s_hold[0].p && s_hold[0].lo == s_hold_pick) s_hold_base = s_hold_pick;
+    else layout_hold_release_all();
+#endif
+}
+
+const char *xbox_MemoryLayoutBlocker(void)
+{
+#ifdef _WIN32
+    return s_blocker[0] ? s_blocker : NULL;
+#else
+    return NULL;
+#endif
+}
+
+#ifdef _WIN32
+#define LAYOUT_HOLD_RELEASE(lo, size) layout_hold_release((uintptr_t)(lo), (uintptr_t)(lo) + (uintptr_t)(size))
+#else
+#define LAYOUT_HOLD_RELEASE(lo, size) ((void)0)
+#endif
+
 BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
 {
     g_force_return = getenv("RECOMP_FORCE_RETURN") != NULL;
@@ -1949,6 +2151,12 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
         fprintf(stderr, "xbox_MemoryLayoutInit: already initialized\n");
         return FALSE;
     }
+#ifdef _WIN32
+    if (s_test_note[0]) fprintf(stderr, "[LAYOUT] test:%s\n", s_test_note);
+    if (s_hold_ran)
+        fprintf(stderr, "[LAYOUT] early hold: base %p, %d/%d windows held%s\n", (void *)s_hold_base, s_hold_count,
+                s_hold_wanted, s_layout_legacy ? " (legacy order, test)" : "");
+#endif
 
     /*
      * Calculate the full range we need to map.
@@ -2039,9 +2247,36 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
         }
 #endif
 
+#ifdef _WIN32
+        /* 1.2.2: the base held since the start of WinMain (0x10000 on a normal PC: the same layout as before). */
+        if (s_hold_base) {
+            LAYOUT_HOLD_RELEASE(s_hold_base, g_memory_size);
+            g_memory_base = MapViewOfFileEx(g_mapping_handle, FILE_MAP_ALL_ACCESS, 0, 0, g_memory_size, (LPVOID)s_hold_base);
+            if (g_memory_base && (uintptr_t)g_memory_base != s_hold_base) { UnmapViewOfFile(g_memory_base); g_memory_base = NULL; }
+            if (!g_memory_base || s_hold_base != XBOX_BASE_ADDRESS)
+                fprintf(stderr, "xbox_MemoryLayoutInit: base %p held from start (%d/%d windows held): %s\n",
+                        (void *)s_hold_base, s_hold_count, s_hold_wanted, g_memory_base ? "used" : "lost, trying the fixed bases");
+            if (!g_memory_base) layout_hold_release_all();
+        }
+#endif
         const size_t n_bases = sizeof(try_bases) / sizeof(try_bases[0]);
         for (size_t i = 0; !g_memory_base && i < n_bases; i++) {
 #ifdef _WIN32
+            /* Windows (1.2.2): the 256 MB base cannot work here (its mirror 27 covers the shared user data page at
+             * 0x7FFE0000), so first a base chosen from the free address space, every window checked. */
+            if (try_bases[i] == 0x10000000 && !s_layout_legacy && !xbox_layout_under_wine()) {
+                uintptr_t pick = xbox_layout_scan_base(g_memory_size, XBOX_NUM_MIRRORS);
+                if (pick) {
+                    g_memory_base = MapViewOfFileEx(g_mapping_handle, FILE_MAP_ALL_ACCESS, 0, 0, g_memory_size, (LPVOID)pick);
+                    if (g_memory_base && (uintptr_t)g_memory_base != pick) { UnmapViewOfFile(g_memory_base); g_memory_base = NULL; }
+                }
+                fprintf(stderr, "xbox_MemoryLayoutInit: fixed low bases taken; free base %p %s\n",
+                        (void *)pick, g_memory_base ? "used" : "not usable, trying the next fixed base");
+                if (g_memory_base) {
+                    layout_hold_windows(pick, g_memory_size, 1);
+                    break;
+                }
+            }
             /* Wine/Proton only (never on Windows): before the 256 MB base, whose mirrors and tiled aperture collide
              * with Wine 11's own reservations, a base chosen from the real free address space (xbox_layout_pick.h). */
             if (try_bases[i] == 0x10000000 && xbox_layout_under_wine()) {
@@ -2085,6 +2320,9 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
     if (!g_memory_base) {
         fprintf(stderr, "xbox_MemoryLayoutInit: failed to map base view (%zu KB)\n",
                 g_memory_size / 1024);
+#ifdef _WIN32
+        layout_report_occupants();
+#endif
         CloseHandle(g_mapping_handle);
         g_mapping_handle = NULL;
         return FALSE;
@@ -2530,6 +2768,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
      */
     {
         uintptr_t contig_native = XBOX_CONTIG_BASE + g_memory_offset;
+        LAYOUT_HOLD_RELEASE(contig_native, XBOX_CONTIG_SIZE);
         g_contig_mapping = CreateFileMappingW(
             INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE,
             0, (DWORD)XBOX_CONTIG_SIZE, NULL);
@@ -2575,6 +2814,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
      */
     {
         uintptr_t nv2a_native = XBOX_NV2A_BASE + g_memory_offset;
+        LAYOUT_HOLD_RELEASE(nv2a_native, XBOX_NV2A_SIZE);
         g_nv2a_memory = VirtualAlloc(
             (LPVOID)nv2a_native,
             XBOX_NV2A_SIZE,
@@ -2619,6 +2859,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
      */
     {
         uintptr_t mcpx_native = XBOX_MCPX_BASE + g_memory_offset;
+        LAYOUT_HOLD_RELEASE(mcpx_native, XBOX_MCPX_SIZE);
         g_mcpx_memory = VirtualAlloc(
             (LPVOID)mcpx_native,
             XBOX_MCPX_SIZE,
@@ -2718,6 +2959,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
     /* Flash ROM aperture -- see XBOX_FLASH_BASE for why. */
     {
         uintptr_t flash_native = XBOX_FLASH_BASE + g_memory_offset;
+        LAYOUT_HOLD_RELEASE(flash_native, XBOX_FLASH_SIZE);
 
         g_flash_memory = VirtualAlloc(
             (LPVOID)flash_native,
@@ -2754,6 +2996,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
         #define XBOX_KERNEL_BASE 0x80010000u
         #define KERNEL_PAGE_SIZE 4096
         uintptr_t kernel_native = XBOX_KERNEL_BASE + g_memory_offset;
+        if (!g_contig_memory) LAYOUT_HOLD_RELEASE(kernel_native, KERNEL_PAGE_SIZE);
         /* Already committed if the contiguous window above succeeded -
          * 0x80010000 sits inside it - so just use that storage. */
         g_kernel_memory = g_contig_memory
@@ -2828,6 +3071,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
              * address we never held. */
             if (g_span_base)
                 VirtualFree((LPVOID)mirror_base, g_memory_size, MEM_RELEASE);
+            LAYOUT_HOLD_RELEASE(mirror_base, g_memory_size);
 #ifdef _WIN32
             if (g_wine_mirror_hold[m]) {                /* Wine only: our own hold on this slot, released just before the view */
                 VirtualFree(g_wine_mirror_hold[m], 0, MEM_RELEASE);
@@ -2896,6 +3140,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
          */
         if (tiled_size > XBOX_CONTIG_SIZE)
             tiled_size = XBOX_CONTIG_SIZE;
+        LAYOUT_HOLD_RELEASE(tiled_native, tiled_size);
         g_tiled_view = g_contig_mapping
             ? MapViewOfFileEx(
                 g_contig_mapping,
@@ -2948,8 +3193,14 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
         const char *t = getenv("RECOMP_TEST_LAYOUT_FAIL");
         if (t && *t) s_layout_failed |= (unsigned)strtoul(t, NULL, 0);
     }
+#ifdef _WIN32
+    layout_hold_release_all();          /* anything not mapped over (a skipped mirror) goes back */
+#endif
     if (s_layout_failed) {
         fprintf(stderr, "xbox_MemoryLayoutInit: required windows failed mask=%02X\n", s_layout_failed);
+#ifdef _WIN32
+        layout_report_occupants();
+#endif
         return FALSE;
     }
     fprintf(stderr, "xbox_MemoryLayoutInit: complete\n");
