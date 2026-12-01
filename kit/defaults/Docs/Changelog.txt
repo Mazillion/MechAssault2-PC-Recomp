@@ -8,6 +8,7 @@ You have version {{VERSION}} (build {{BUILD}}).
 -----
 - Fixed the game freezing while loading a level after a long play
   session without going back to the main menu.
+- Keyboard and mouse hijack prompts are easier to read.
 - Problem reports now show whether the game's sound ran natively or
   through emulation.
 
