@@ -715,6 +715,170 @@ test("owner routes stay absent without OWNER_KEY (DELETE too)", async () => {
   assert.equal(res.status, 404);
 });
 
+// ---------------------------------------------------------------- read-only pull key (1.2.3)
+
+const PULL = "pull-secret-for-tests-0123456789abcdef";
+function pull(path, init = {}, key = PULL) {
+  const h = { ...(init.headers || {}) };
+  if (key !== null) h["x-ma2-pull-key"] = key;
+  return new Request("https://relay.example.test" + path, { ...init, headers: h });
+}
+const month = () => new Date().toISOString().slice(0, 7);
+
+test("pull key: the list, the zip and the info answer exactly as for the owner key", async () => {
+  env = makeEnv({ PULL_KEY: PULL });
+  const zip = tinyZip(700);
+  const r = await send(await reportRequest({ zip, text: "Stopped at mission 3." }));
+  const id = r.body.id;
+  const list = await worker.fetch(pull("/v1/admin/reports?days=14"), env, ctx);
+  assert.equal(list.status, 200);
+  const lb = await list.json();
+  assert.deepEqual(lb, await (await worker.fetch(owner("/v1/admin/reports?days=14"), env, ctx)).json());
+  assert.deepEqual(lb.reports.map((x) => [x.id, x.kind, x.version]), [[id, "crash", "1.1.6"]]);
+  const dl = await worker.fetch(pull(`/v1/report/${id}`), env, ctx);
+  assert.equal(dl.status, 200);
+  assert.equal(dl.headers.get("content-type"), "application/zip");
+  assert.equal(dl.headers.get("content-disposition"), `attachment; filename="${id}.zip"`);
+  assert.equal(dl.headers.get("cache-control"), "no-store");
+  assert.deepEqual(new Uint8Array(await dl.arrayBuffer()), zip);
+  const info = await worker.fetch(pull(`/v1/report/${id}/info`), env, ctx);
+  assert.equal(info.status, 200);
+  const ib = await info.json();
+  assert.equal(ib.id, id);
+  assert.equal(ib.text, "Stopped at mission 3.");
+  assert.equal((await worker.fetch(pull("/v1/report/MA2-ZZZZZZ"), env, ctx)).status, 404);
+  assert.equal((await worker.fetch(pull("/v1/report/MA2-000000"), env, ctx)).status, 404);
+  // whitespace around the key (a secret pasted with a newline) still matches, as for the owner key
+  assert.equal((await worker.fetch(pull("/v1/admin/reports", {}, ` ${PULL}\t`), env, ctx)).status, 200);
+});
+
+test("pull key: every other owner route is refused with 403 and nothing changes", async () => {
+  env = makeEnv({ PULL_KEY: PULL });
+  const secret = "d".repeat(64);
+  const r = await send(await reportRequest({ fields: { reply_secret: secret } }));
+  const id = r.body.id;
+  gh.mode = "down";
+  const p = await send(await reportRequest({ ip: "203.0.113.8" }));
+  gh.mode = "up";
+  const issuesBefore = gh.issues.length;
+  const json = (o) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(o) });
+  const routes = [
+    ["DELETE", `/v1/report/${id}`],
+    ["DELETE", `/v1/report/${p.body.id}`],
+    ["HEAD", `/v1/report/${id}`],
+    ["POST", `/v1/report/${id}`, json({})],
+    ["PUT", `/v1/report/${id}`, json({})],
+    ["POST", `/v1/report/${id}/info`, json({})],
+    ["GET", "/v1/admin/pending"],
+    ["POST", "/v1/admin/retry"],
+    ["POST", "/v1/admin/expire"],
+    ["GET", "/v1/admin/switch"],
+    ["POST", "/v1/admin/switch", json({ on: false, message: "x" })],
+    ["GET", "/v1/admin/latest"],
+    ["POST", "/v1/admin/latest", json({ version: "9.9.9", sha256: "a".repeat(64), size: 123 })],
+    ["POST", "/v1/admin/latest", json({ undo: true })],
+    ["GET", "/v1/admin/conversations"],
+    ["GET", `/v1/report/${id}/conversation`],
+    ["POST", `/v1/report/${id}/reply`, json({ text: "Hello from the pull key" })],
+    ["POST", `/v1/report/${id}/reply`, json({ text: "edit", edit: 1 })],
+    ["GET", `/v1/report/${id}/logs/1`],
+    ["POST", "/v1/admin/reports"],
+    ["DELETE", "/v1/admin/reports"],
+    ["GET", "/v1/admin/unknown"],
+  ];
+  for (const [method, path, init] of routes) {
+    const res = await worker.fetch(pull(path, { method, ...(init || {}) }), env, ctx);
+    await ctx.drain();
+    assert.equal(res.status, 403, `${method} ${path}`);
+    if (method !== "HEAD") assert.equal((await res.json()).message, "the pull key may only list and download reports");
+  }
+  assert.ok(await env.REPORTS.get(`reports/${month()}/${id}.zip`), "nothing deleted");
+  assert.ok(await env.REPORTS.get(`reports/${month()}/${id}.json`), "nothing deleted");
+  assert.ok(await env.REPORTS.get(`pending/${p.body.id}.json`), "pending marker kept, retry not run");
+  assert.equal(gh.issues.length, issuesBefore, "no issue opened or changed");
+  assert.equal(await env.REPORTS.get("config/latest.json"), null, "nothing announced");
+  const conv = await (await worker.fetch(owner(`/v1/report/${id}/conversation`), env, ctx)).json();
+  assert.deepEqual(conv.conversation.messages, [], "no reply stored");
+  const sw = await (await worker.fetch(owner("/v1/admin/switch"), env, ctx)).json();
+  assert.equal(sw.switch.on, true, "switch unchanged");
+});
+
+test("pull key: /v1/open never takes it (form key refused, header unlocks nothing, no cookie)", async () => {
+  env = makeEnv({ PULL_KEY: PULL });
+  const r = await send(await reportRequest());
+  const id = r.body.id;
+  const res = await worker.fetch(formReq(id, { key: PULL, remember: "1" }), env, ctx);
+  assert.equal(res.status, 401);
+  assert.equal(res.headers.get("set-cookie"), null);
+  for (const path of [`/v1/open/${id}`, `/v1/open/${id}/zip`]) {
+    const g = await worker.fetch(pull(path), env, ctx);
+    assert.equal(g.status, 200, path);
+    const html = await g.text();
+    assert.ok(html.includes('type="password"') && !html.includes("PK"), `${path}: the key page, never the zip`);
+  }
+  const rep = await worker.fetch(pull(`/v1/open/${id}/reply`, {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: BASE }, body: "text=hi" }), env, ctx);
+  assert.equal(rep.status, 401);
+});
+
+test("pull key unset or wrong: the header does nothing (owner answers: 401 with OWNER_KEY, 404 without)", async () => {
+  for (const unset of [{}, { PULL_KEY: "" }, { PULL_KEY: "  \n" }]) {
+    env = makeEnv(unset);
+    const r = await send(await reportRequest());
+    for (const path of ["/v1/admin/reports", `/v1/report/${r.body.id}`, `/v1/report/${r.body.id}/info`]) {
+      assert.equal((await worker.fetch(pull(path), env, ctx)).status, 401, path);
+      assert.equal((await worker.fetch(pull(path, {}, ""), env, ctx)).status, 401, path);
+      assert.equal((await worker.fetch(pull(path, {}, "  "), env, ctx)).status, 401, path);
+    }
+    assert.equal((await worker.fetch(pull(`/v1/report/${r.body.id}`, { method: "DELETE" }), env, ctx)).status, 401);
+    const noOwner = makeEnv({ ...unset, OWNER_KEY: "" });
+    assert.equal((await worker.fetch(pull("/v1/admin/reports"), noOwner, ctx)).status, 404);
+  }
+  env = makeEnv({ PULL_KEY: PULL });
+  const r = await send(await reportRequest());
+  for (const wrong of ["wrong", PULL + "x", PULL.slice(0, -1), env.OWNER_KEY.toUpperCase()]) {
+    assert.equal((await worker.fetch(pull("/v1/admin/reports", {}, wrong), env, ctx)).status, 401, wrong);
+    assert.equal((await worker.fetch(pull(`/v1/report/${r.body.id}`, {}, wrong), env, ctx)).status, 401, wrong);
+  }
+  // the pull key is not an owner key: sent in the owner header it is refused
+  assert.equal((await worker.fetch(owner("/v1/admin/reports", {}, PULL), env, ctx)).status, 401);
+  assert.equal((await worker.fetch(owner(`/v1/report/${r.body.id}`, { method: "DELETE" }, PULL), env, ctx)).status, 401);
+  assert.ok(await env.REPORTS.get(`reports/${month()}/${r.body.id}.zip`), "nothing deleted");
+});
+
+test("pull key with OWNER_KEY unset: the three read routes work, the rest is 403", async () => {
+  env = makeEnv({ OWNER_KEY: "", PULL_KEY: PULL });
+  const r = await send(await reportRequest());
+  assert.equal((await worker.fetch(pull("/v1/admin/reports"), env, ctx)).status, 200);
+  assert.equal((await worker.fetch(pull(`/v1/report/${r.body.id}`), env, ctx)).status, 200);
+  assert.equal((await worker.fetch(pull(`/v1/report/${r.body.id}/info`), env, ctx)).status, 200);
+  assert.equal((await worker.fetch(pull(`/v1/report/${r.body.id}`, { method: "DELETE" }), env, ctx)).status, 403);
+  assert.equal((await worker.fetch(owner("/v1/admin/reports", {}, "x"), env, ctx)).status, 404);
+});
+
+test("owner key unchanged with PULL_KEY set: every owner route still works; a valid owner key wins over the pull key", async () => {
+  env = makeEnv({ PULL_KEY: PULL });
+  gh.mode = "down";
+  const p = await send(await reportRequest());
+  gh.mode = "up";
+  const r = await send(await reportRequest({ ip: "203.0.113.9" }));
+  assert.equal((await worker.fetch(owner("/v1/admin/pending"), env, ctx)).status, 200);
+  assert.equal((await worker.fetch(owner("/v1/admin/switch"), env, ctx)).status, 200);
+  assert.equal((await worker.fetch(owner("/v1/admin/conversations"), env, ctx)).status, 200);
+  assert.equal((await worker.fetch(owner(`/v1/report/${r.body.id}`), env, ctx)).status, 200);
+  assert.equal((await worker.fetch(owner("/v1/admin/reports", {}, "wrong"), env, ctx)).status, 401);
+  // both headers: the owner key decides (DELETE works); a wrong owner key + a valid pull key = read-only
+  const both = (path, init = {}, ownerKey = env.OWNER_KEY) =>
+    new Request("https://relay.example.test" + path, { ...init, headers: { "x-ma2-owner-key": ownerKey, "x-ma2-pull-key": PULL } });
+  assert.equal((await worker.fetch(both(`/v1/report/${p.body.id}`, { method: "DELETE" }, "wrong"), env, ctx)).status, 403);
+  assert.ok(await env.REPORTS.get(`reports/${month()}/${p.body.id}.zip`), "not deleted by the pull key");
+  assert.equal((await worker.fetch(both(`/v1/report/${p.body.id}`, {}, "wrong"), env, ctx)).status, 200);
+  const del = await worker.fetch(both(`/v1/report/${p.body.id}`, { method: "DELETE" }), env, ctx);
+  await ctx.drain();
+  assert.equal(del.status, 200);
+  assert.equal(await env.REPORTS.get(`reports/${month()}/${p.body.id}.zip`), null, "the owner key deleted it");
+});
+
 // ---------------------------------------------------------------- one-click owner download (11-22)
 
 import { ownerCookieValue, OPEN_TEXT } from "../src/worker.js";

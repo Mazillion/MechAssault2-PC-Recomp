@@ -28,7 +28,7 @@ Before you send, **What's included?** lists the exact files. **Save a copy inste
 ## Where it goes and how long it is kept
 
 1. A small service on Cloudflare receives the report. Its code is in [`relay/`](relay/).
-2. The report file is stored in Cloudflare storage and **deleted automatically 60 days after the last message** (60 days after it arrived when nobody replied; see [Replies to your report](#replies-to-your-report)).
+2. The report file is stored in Cloudflare storage and **deleted automatically 60 days after the last message** (60 days after it arrived when nobody replied; see [Replies to your report](#replies-to-your-report)). Only the developer can download it, with a private key. A second key, which can only list and download reports and can't change or delete anything, is used by the developer's own tools on the developer's PC.
 3. A short entry is opened in a **private** GitHub repository that only the developer can see. It holds the report number, what you typed, and a short summary: version, Windows, CPU, memory, graphics card, and the error. This entry is kept until the developer deletes it.
 
 A copy of every report also stays on your PC, in `%LOCALAPPDATA%\MechAssault2\Diagnostics`. You can delete it there at any time.
