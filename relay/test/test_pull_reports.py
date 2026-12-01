@@ -20,6 +20,8 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import pull_reports  # noqa: E402
 import set_pull_key  # noqa: E402
 
+pull_reports.RETRY_401 = (0.05, 0.05)   # the wrong-key checks need not wait 13 s each
+
 PORT = 8797
 BASE = f"http://127.0.0.1:{PORT}"
 PULL = "0123456789abcdef" * 4
@@ -262,8 +264,55 @@ def check_set_key():
     return n
 
 
+def check_retry_401():
+    """A key that some Cloudflare instances do not have yet (401 first, then 200) is asked again, not refused;
+    a 401 every time is refused after the retries, and a 403 at once."""
+    import http.server
+    import threading
+    n = 0
+    answers = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            code = answers.pop(0) if answers else 200
+            assert self.headers.get("X-MA2-Pull-Key") == PULL and "?" in self.path and PULL not in self.path
+            body = b'{"ok": true, "reports": []}' if code == 200 else b'{"ok": false, "message": "owner key required"}'
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        r = pull_reports.Relay(base, PULL, retry_401=(0.01, 0.01))
+        answers[:] = [401, 401]
+        assert r.list(14) == [] and answers == []; n += 1
+        answers[:] = [401, 401, 401]
+        try:
+            r.list(14)
+            raise AssertionError("three 401s accepted")
+        except pull_reports.PullError as e:
+            assert str(e) == pull_reports.REFUSED and answers == []; n += 1
+        answers[:] = [403, 200]
+        try:
+            r.list(14)
+            raise AssertionError("403 retried")
+        except pull_reports.PullError as e:
+            assert str(e) == pull_reports.REFUSED and answers == [200]; n += 1
+    finally:
+        srv.shutdown()
+    print(f"test_pull_reports: retry {n} checks passed")
+    return n
+
+
 def main():
-    total = check_pull() + check_set_key()
+    total = check_pull() + check_retry_401() + check_set_key()
     print(f"test_pull_reports: {total} checks passed")
     return 0
 

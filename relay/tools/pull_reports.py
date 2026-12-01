@@ -12,7 +12,8 @@ only, never in a URL, and never printed.
 Every report of the last N days whose zip is not in the destination folder yet is downloaded to <id>.zip.part, checked
 with zipfile (never extracted), then renamed to <id>.zip. An existing file is never overwritten. One line is printed per
 new report: id, kind, version, received date (UTC). Exit code 0 when nothing failed, 1 when a download failed, 2 when
-the list could not be fetched (no key, key refused, relay unreachable).
+the list could not be fetched (no key, key refused, relay unreachable). For a minute after set_pull_key.py some
+Cloudflare servers may not have the new key yet: a 401 is asked again after 3 and 10 seconds before it counts.
 """
 
 import argparse
@@ -20,6 +21,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -30,6 +32,7 @@ DEFAULT_RELAY = "https://ma2-report-relay.ma2-relay.workers.dev"
 ENV_KEY = "MA2_PULL_KEY"
 HEADER = "X-MA2-Pull-Key"
 USER_AGENT = "ma2-pull-reports"
+RETRY_401 = (3, 10)                # seconds to wait before asking again after a 401 (new key still spreading)
 REFUSED = ("The relay refused the pull key. It is not set on this relay yet, or it was changed: "
            "run set_pull_key.py again (it writes a new key file).")
 
@@ -68,7 +71,7 @@ class PullError(Exception):
 
 
 class Relay:
-    def __init__(self, url, key, timeout=120):
+    def __init__(self, url, key, timeout=120, retry_401=None):
         u = urllib.parse.urlparse(url)
         local = u.hostname in ("localhost", "127.0.0.1", "::1")
         if u.scheme != "https" and not (u.scheme == "http" and local):
@@ -78,27 +81,38 @@ class Relay:
         self.base = url.rstrip("/")
         self.key = key
         self.timeout = timeout
+        self.retry_401 = tuple(RETRY_401 if retry_401 is None else retry_401)
 
     def open(self, path):
-        req = urllib.request.Request(self.base + path, method="GET")
-        req.add_header(HEADER, self.key)
-        req.add_header("User-Agent", USER_AGENT)
-        try:
-            return urllib.request.urlopen(req, timeout=self.timeout)
-        except urllib.error.HTTPError as e:
-            body = e.read()[:300].decode("utf-8", "replace")
-            e.close()
-            if e.code in (401, 403) or (e.code == 404 and path.startswith("/v1/admin/")):
-                raise PullError(REFUSED)
+        # Right after set_pull_key.py, some Cloudflare instances still run without the new secret for a minute and
+        # answer 401: ask again a little later before calling the key refused.
+        for wait in self.retry_401 + (None,):
+            req = urllib.request.Request(self.base + path, method="GET")
+            req.add_header(HEADER, self.key)
+            req.add_header("User-Agent", USER_AGENT)
             try:
-                body = json.loads(body).get("message") or body
-            except (ValueError, AttributeError):
-                pass
-            raise PullError(f"relay error {e.code}: {body}")
-        except urllib.error.URLError as e:
-            raise PullError(f"cannot reach the relay: {e.reason}")
-        except OSError as e:
-            raise PullError(f"cannot reach the relay: {e}")
+                return urllib.request.urlopen(req, timeout=self.timeout)
+            except urllib.error.HTTPError as e:
+                if e.code != 401 or wait is None:
+                    return self._fail(path, e)
+                e.close()
+                time.sleep(wait)
+            except urllib.error.URLError as e:
+                raise PullError(f"cannot reach the relay: {e.reason}")
+            except OSError as e:
+                raise PullError(f"cannot reach the relay: {e}")
+
+    @staticmethod
+    def _fail(path, e):
+        body = e.read()[:300].decode("utf-8", "replace")
+        e.close()
+        if e.code in (401, 403) or (e.code == 404 and path.startswith("/v1/admin/")):
+            raise PullError(REFUSED)
+        try:
+            body = json.loads(body).get("message") or body
+        except (ValueError, AttributeError):
+            pass
+        raise PullError(f"relay error {e.code}: {body}")
 
     def list(self, days):
         with self.open(f"/v1/admin/reports?days={int(days)}") as r:

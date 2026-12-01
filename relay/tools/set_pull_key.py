@@ -113,6 +113,7 @@ def main(argv=None, run=subprocess.run, make_key=lambda: secrets.token_hex(32)):
     print(f"Done: made a new random pull key and set it as the secret {SECRET} on the {target}.")
     print(f"Saved it to {keyfile} (readable only by your Windows account). The key was not shown.")
     print("This key can only list and download reports. Any key made before this run no longer works.")
+    print("Cloudflare may take a minute to have it everywhere; pull_reports.py waits and asks again meanwhile.")
     print("Run this again at any time to change the key.")
     return 0
 
