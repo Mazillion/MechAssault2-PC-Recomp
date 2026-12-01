@@ -14,7 +14,16 @@ Where the parts come from, in order:
   1. the target folder, when the part is already complete
   2. MA2_TOOLCHAIN_SOURCE: a folder holding the pinned archives (the same file names), or the parts already laid out
      (llvm\\, cmake\\, ninja\\, xwin\\); nothing is downloaded then (tests, players without internet)
-  3. the published URLs (download.py: resume, retries, the per-user download cache)
+  3. a copy the player put in place by hand (1.2.2, MA2-7JSHIA): the pinned archive under its published name in the target
+     folder, in the part's own folder there, or in the Downloads folder; for Ninja also ninja.exe itself ("loose" in the
+     spec). Used only when its SHA-256 is the recorded one; any other file of that name is left alone (and logged).
+  4. the published URLs (download.py: resume, retries, the per-user download cache). A download whose SHA-256 differs is
+     deleted and downloaded once more.
+
+Each archive is opened with the reader for the format its pinned name says (.zip: zipfile; .tar.xz / .tar.gz: tarfile), never
+by the name of the file on disk. 1.2.1 went by the file name, and a download is saved as <archive>.download, so every .zip
+(CMake, Ninja) went to tarfile and failed with "ReadError: invalid header" after its SHA-256 had matched (MA2-7JSHIA,
+MA2-PTWN24: every Proton install that downloaded the toolchain stopped there).
 """
 import hashlib, json, os, shutil, subprocess, tarfile, zipfile
 from pathlib import Path, PurePosixPath
@@ -69,18 +78,30 @@ def _wanted(spec, name):
     return None
 
 
+class BadFile(FetchError):
+    """The file at hand is not the published archive (its SHA-256 differs): a damaged or changed download, fetched once more."""
+
+
+def archive_format(spec):
+    """'zip' or 'tar': the format of the published archive, from its pinned name in data/toolchain.json. Never from the name of
+    the file on disk: a download is saved as <archive>.download, a cached copy under its cache name."""
+    return 'zip' if spec['archive'].lower().endswith('.zip') else 'tar'
+
+
 def unpack(archive, spec, target, cancelled=lambda: False):
-    """Check `archive` against the spec's SHA-256, then write the members the spec takes into `target` (replaced as a whole)."""
+    """In this order: the part must be pinned; `archive` must have the pinned SHA-256 (else BadFile, and nothing is opened); only
+    then is it opened, with the reader for the published format (archive_format), and the members the spec takes are written
+    into `target` (replaced as a whole, only after every member was read)."""
     archive, target = Path(archive), Path(target)
-    if spec.get('sha256') and sha256(archive) != spec['sha256']:
-        raise FetchError('%s is not the published %s (its SHA-256 differs)' % (archive.name, spec['archive']))
     if not spec.get('sha256'):
         raise FetchError('%s %s is not pinned in this installer yet' % (spec['archive'], spec['version']))
+    if sha256(archive) != spec['sha256']:
+        raise BadFile('%s is not the published %s (its SHA-256 differs)' % (archive.name, spec['archive']))
     tmp = target.with_name(target.name + '.new')
     if tmp.exists(): shutil.rmtree(tmp)
     got = 0
     try:
-        if archive.name.lower().endswith('.zip'):
+        if archive_format(spec) == 'zip':
             with zipfile.ZipFile(archive) as z:
                 for info in z.infolist():
                     if cancelled(): raise Cancelled()
@@ -173,11 +194,12 @@ def ensure(target, log=print, cancelled=lambda: False, accept_licence=True):
             if not accept_licence:
                 raise FetchError('The Microsoft C runtime and Windows SDK need your yes to Microsoft\'s licence terms first.')
             xspec = dict(spec)
-            if not (target / spec['dest'] / 'xwin.exe').is_file():
+            if not (target / spec['dest'] / 'xwin.exe').is_file() and not _placed(xspec, target, log, cancelled):
                 _download(xspec, target, log, cancelled)
             run_xwin(target, log, cancelled)
             if not _part_ok(target, 'xwin'): raise FetchError('xwin finished, but the Windows SDK it laid out is incomplete')
             continue
+        if _placed(spec, target, log, cancelled) and _part_ok(target, name): continue
         _download(spec, target, log, cancelled)
     miss = wine_host.toolchain_missing(target)
     if miss: raise FetchError('the toolchain is still incomplete: %s' % ', '.join(miss))
@@ -185,23 +207,105 @@ def ensure(target, log=print, cancelled=lambda: False, accept_licence=True):
     return target
 
 
+def _drop_dirs(target, spec):
+    """Where a player may have put a part's archive (or Ninja's ninja.exe) by hand: the Toolchain folder, the part's own folder
+    in it, and this (Wine) user's Downloads folder (under plain Wine usually the Linux Downloads folder)."""
+    dirs = [Path(target), Path(target) / spec['dest']]
+    home = os.environ.get('USERPROFILE', '').strip()
+    if home: dirs.append(Path(home) / 'Downloads')
+    return dirs
+
+
+def _placed(spec, target, log, cancelled):
+    """A copy of the part the player put in place by hand (_drop_dirs): the pinned archive under its published name, or for a
+    one-file part each file in spec['loose'] (name: SHA-256 of that file itself). Used only when the SHA-256 is the recorded
+    one; another file of that name is logged and left alone. The player's file is never moved or deleted. True when the part
+    was laid out from one."""
+    if not spec.get('sha256'): return False
+    target = Path(target); dest = target / spec['dest']
+    seen = set()
+    for d in _drop_dirs(target, spec):
+        a = d / spec['archive']
+        try:
+            if not a.is_file(): continue
+            key = os.path.normcase(str(a.resolve()))
+            if key in seen: continue
+            seen.add(key)
+            if sha256(a) != spec['sha256']:
+                log('    %s in %s is not the published file (its SHA-256 differs); not used' % (a.name, d)); continue
+            src = a
+            if d == dest:                              # unpack replaces this folder as a whole: read a copy from beside it
+                src = target / (spec['archive'] + '.placed'); shutil.copyfile(a, src)
+            try:
+                unpack(src, spec, dest, cancelled)
+            finally:
+                if src != a: src.unlink(missing_ok=True)
+            log('    %s %s: the copy in %s (SHA-256 checked)' % (spec['archive'], spec['version'], d))
+            return True
+        except Cancelled:
+            raise
+        except (OSError, FetchError) as e:
+            log('    %s in %s not used (%s)' % (spec['archive'], d, e))
+    loose = spec.get('loose') or {}
+    files = [t for t in spec['take'] if not t.endswith('/')]
+    if not loose or len(files) != len(spec['take']) or set(files) - set(loose): return False
+    for d in _drop_dirs(target, spec):
+        if d == dest: continue                         # files already there count as the part (wine_host.toolchain_missing)
+        try:
+            if not all((d / n).is_file() for n in files): continue
+            if any(sha256(d / n) != loose[n] for n in files):
+                log('    %s in %s is not the published file (its SHA-256 differs); not used' % (', '.join(files), d)); continue
+            tmp = dest.with_name(dest.name + '.new')
+            if tmp.exists(): shutil.rmtree(tmp)
+            for n in files:
+                (tmp / n).parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(d / n, tmp / n)
+            if any(sha256(tmp / n) != loose[n] for n in files):       # changed while it was copied
+                shutil.rmtree(tmp, ignore_errors=True); continue
+            if dest.exists(): shutil.rmtree(dest)
+            os.replace(tmp, dest)
+            log('    %s %s: %s in %s (SHA-256 checked)' % (spec['dest'], spec['version'], ', '.join(files), d))
+            return True
+        except OSError as e:
+            log('    %s in %s not used (%s)' % (', '.join(files), d, e))
+    return False
+
+
+def failed_text(spec, target, why):
+    """The stop text when a part could not be had: the cause, then what to do (try again, or put the file in place by hand)."""
+    return ('Could not get %s: %s. Check the internet connection and press Resume. If it keeps failing, download %s yourself and put '
+            'it, unchanged, in %s, then press Resume (it is used when its SHA-256 matches).'
+            % (spec['archive'], why, spec['urls'][0], target))
+
+
 def _download(spec, target, log, cancelled):
+    """Download the part's archive and unpack it (unpack checks its SHA-256 first). A file that is not the published one (BadFile:
+    a damaged or changed download) is deleted and downloaded once more; anything else goes on to the next URL."""
     if not spec.get('sha256'):
         raise FetchError('%s %s is not pinned in this installer yet, so it is not downloaded. Put %s in the folder named by '
                          'MA2_TOOLCHAIN_SOURCE.' % (spec['archive'], spec['version'], spec['archive']))
     ext = Path(spec['archive']).suffix.lower()
+    out = Path(target) / (spec['archive'] + '.download')
+    for old in (out, out.with_name(out.name + '.part')):          # what a stopped earlier run left: never read again
+        try: old.unlink()
+        except OSError: pass
     last = None
     for url in spec['urls']:
-        log('    downloading %s' % url)
-        try:
-            dl.fetch_and_use(url, target / (spec['archive'] + '.download'), lambda a: unpack(a, spec, target / spec['dest'], cancelled),
-                             log, cancelled, cache_key='toolchain-%s-%s' % (spec['sha256'][:16], spec['archive']),
-                             max_bytes=MAX_BYTES, magic=MAGIC.get(ext))
-            return
-        except dl.Cancelled:
-            raise Cancelled()
-        except Cancelled:
-            raise
-        except Exception as e:
-            last = e; log('    not used (%s)' % e)
-    raise FetchError('Could not get %s: %s. Check the internet connection and press Resume.' % (spec['archive'], last))
+        for again in (False, True):
+            if again: log('    downloading it once more (that copy was damaged and is deleted)')
+            log('    downloading %s' % url)
+            try:
+                dl.fetch_and_use(url, out, lambda a: unpack(a, spec, Path(target) / spec['dest'], cancelled),
+                                 log, cancelled, cache_key='toolchain-%s-%s' % (spec['sha256'][:16], spec['archive']),
+                                 max_bytes=MAX_BYTES, magic=MAGIC.get(ext))
+                return
+            except dl.Cancelled:
+                raise Cancelled()
+            except Cancelled:
+                raise
+            except BadFile as e:                       # fetch_and_use has deleted the .download already
+                last = e; log('    not used (%s)' % e)
+                if again: break
+            except Exception as e:
+                last = e; log('    not used (%s)' % e)
+                break
+    raise FetchError(failed_text(spec, target, last))

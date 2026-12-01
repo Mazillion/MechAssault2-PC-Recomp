@@ -25,6 +25,14 @@ Detection: `wine_host.is_wine()` (ntdll exports `wine_get_version`); `MA2_TEST_W
 toolchain folder that is already laid out; `MA2_TOOLCHAIN_SOURCE=<folder>` takes the pinned archives (and a laid-out
 `xwin\`) from a folder instead of the internet.
 
+Toolchain archives by hand (1.2.2): a player whose download keeps failing can put the pinned archive itself (the file name in
+`toolchain.json`, unchanged) in the Toolchain folder, in the part's own folder there, or in the prefix user's `Downloads`
+folder, and press Resume; it is used when its SHA-256 matches the pin. For Ninja and xwin, `ninja.exe` / `xwin.exe` alone
+work too (`loose`: the hash of the file inside the pinned archive). A file of that name with another hash is logged and left
+alone. The stop text names the URL and the folder. 1.2.1 opened every `.zip` with tarfile (it went by the name on disk,
+`<archive>.download`) and stopped with `ReadError: invalid header` (MA2-7JSHIA, MA2-PTWN24); archives are now read by the
+format of their pinned name, after the SHA-256 check, and a download whose SHA-256 differs is deleted and fetched once more.
+
 ## A Linux player without RecompLauncher (UNTESTED on real hardware)
 
 The simplest route is Steam: *Games > Add a Non-Steam Game to My Library*, choose `MechAssault 2 Expanded Installer.exe`,
