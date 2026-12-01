@@ -28,6 +28,14 @@ You have version {{VERSION}} (build {{BUILD}}).
 - Less stutter while the game builds new shaders, mainly on PCs with many
   CPU threads.
 - Installer problem reports now include more detail.
+- Fixed a "dirty disc" error right after the intro on PCs whose drive
+  uses 4 KB sectors.
+- Fixed the game not starting with "could not reserve the memory it
+  needs" when another program had taken part of the memory it uses. If
+  it still can't start, the message names the program in the way.
+- Fixed installing on Linux / Steam Deck (Proton): the build tools
+  download no longer stops with "invalid header", and copies you
+  download yourself are used.
 
 1.2.1
 -----
