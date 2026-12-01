@@ -51,6 +51,10 @@
   "take": [
    "ninja.exe"
   ],
+  "loose": {
+   "ninja.exe": "68865c3276d449d746cea5065fdec2baf755d7813e161ab04205b0907b2629b8"
+  },
+  "_loose_about": "loose: the SHA-256 of each file the part takes, as it is inside the pinned archive (hashed 2026-11-30 from the archive above, whose SHA-256 matched). A player who puts ninja.exe itself in the Toolchain folder (or Downloads) gets it used when it matches (MA2-7JSHIA).",
   "dest": "ninja"
  },
  "xwin": {
@@ -67,6 +71,9 @@
   "take": [
    "xwin.exe"
   ],
+  "loose": {
+   "xwin.exe": "1e611e167e4cd79478c523229e49f97dbeb0f5f9e2ae373cc360c5075a48690a"
+  },
   "dest": "xwin-tool",
   "args": [
    "--accept-license",
