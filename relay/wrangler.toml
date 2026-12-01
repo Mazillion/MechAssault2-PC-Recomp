@@ -1,5 +1,6 @@
 # Production relay. Deploy: npx wrangler deploy            (staging: npx wrangler deploy -c wrangler.staging.toml)
 # Secrets (never in this file): npx wrangler secret put GITHUB_TOKEN ; npx wrangler secret put OWNER_KEY
+# Read-only pull key (1.2.3): py -3.13 -I tools/set_pull_key.py (sets PULL_KEY; never by hand)
 name = "ma2-report-relay"
 main = "src/worker.js"
 compatibility_date = "2025-06-01"

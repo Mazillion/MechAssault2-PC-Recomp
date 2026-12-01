@@ -27,6 +27,17 @@
 //   DELETE /v1/report/<id>       delete one report now: zip, stored text and summary, pending marker, and its issue
 //                                (deleted if the token may, else emptied, closed and locked). 1.1.7.
 //
+// Read-only pull key (1.2.3; header X-MA2-Pull-Key = the PULL_KEY secret): the developer's own download tool
+// (tools/pull_reports.py) fetches new reports with it, without the owner key. It allows exactly three routes:
+//   GET  /v1/admin/reports?days=N   the list
+//   GET  /v1/report/<id>            the zip
+//   GET  /v1/report/<id>/info       the stored text, summary and metadata (JSON)
+// Every other /v1/report/ or /v1/admin/ request with a valid pull key gets 403 (no delete, reply, edit, announce,
+// switch, retry, expire or conversations); /v1/open/ never looks at it (its form takes only the owner key). A valid
+// owner key in the same request wins. When PULL_KEY is not set, or the header is wrong, the header does nothing: the
+// request is answered exactly as without it. Compared in constant time like the owner key; no rate limit, like the
+// owner header routes (both keys are long random secrets). Rotating PULL_KEY (tools/set_pull_key.py) revokes the old one.
+//
 // One-click download for the owner (11-22), the link in every issue:
 //   GET  /v1/open/<id>           with the owner cookie: the zip (attachment MA2-XXXXXX.zip); without it: a small page
 //                                that asks for the owner key (the page looks the same whether the report exists or not)
@@ -249,6 +260,16 @@ function ownerKey(env) {
 async function ownerOk(request, env) {
   const key = (request.headers.get("x-ma2-owner-key") || "").trim();
   return ownerKey(env).length > 0 && key.length > 0 && (await sameSecret(key, ownerKey(env)));
+}
+
+// 1.2.3: the read-only pull key (list and download only). Trimmed like the owner key.
+function pullKey(env) {
+  return String(env.PULL_KEY ?? "").trim();
+}
+
+async function pullOk(request, env) {
+  const key = (request.headers.get("x-ma2-pull-key") || "").trim();
+  return pullKey(env).length > 0 && key.length > 0 && (await sameSecret(key, pullKey(env)));
 }
 
 function gate(env) {
@@ -1508,54 +1529,10 @@ async function handleOwner(request, env, url) {
     return json({ ok: true, conversations: out });
   }
 
-  let m = p.match(/^\/v1\/report\/(MA2-[0-9A-Z]{6})(\/info)?$/);
-  if (m && request.method === "GET") {
-    if (!ID_RE.test(m[1])) return fail(404, "not found");
-    const obj = await findReport(env, m[1], m[2] ? "json" : "zip");
-    if (!obj) return fail(404, "not found (reports are kept 60 days)");
-    if (m[2]) return new Response(obj.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
-    return new Response(obj.body, {
-      headers: {
-        "content-type": "application/zip",
-        "content-disposition": `attachment; filename="${m[1]}.zip"`,
-        "cache-control": "no-store",
-      },
-    });
-  }
+  let m = p.match(REPORT_GET_RE);
+  if (m && request.method === "GET") return await reportGet(env, m[1], !!m[2]);
 
-  if (p === "/v1/admin/reports" && request.method === "GET") {
-    const days = Math.min(Math.max(parseInt(url.searchParams.get("days") || "7", 10) || 7, 1), 92);
-    const since = Date.now() - days * 86400e3;
-    const pending = new Set();
-    let cur;
-    do {
-      const l = await env.REPORTS.list({ prefix: "pending/", cursor: cur, limit: 1000 });
-      for (const o of l.objects) pending.add(o.key.slice(8, -5));
-      cur = l.truncated ? l.cursor : undefined;
-    } while (cur);
-    const out = [];
-    for (const mo of lastMonths(Math.ceil(days / 28) + 1)) {
-      let c;
-      do {
-        const l = await env.REPORTS.list({ prefix: `reports/${mo}/`, cursor: c, limit: 1000, include: ["customMetadata"] });
-        for (const o of l.objects) {
-          if (!o.key.endsWith(".zip")) continue;
-          const t = new Date(o.uploaded).getTime();
-          if (t < since) continue;
-          const id = o.key.split("/").pop().slice(0, -4);
-          const cm = o.customMetadata || {};
-          out.push({
-            id, key: o.key, bytes: o.size, received: cm.received || new Date(o.uploaded).toISOString(),
-            client: cm.client, version: cm.version, build: cm.build, kind: cm.kind, signature: cm.signature,
-            issue: pending.has(id) ? "pending" : cm.issue === "none" ? "none" : "opened",
-          });
-        }
-        c = l.truncated ? l.cursor : undefined;
-      } while (c);
-    }
-    out.sort((a, b) => (a.received < b.received ? 1 : -1));
-    return json({ ok: true, reports: out });
-  }
+  if (p === "/v1/admin/reports" && request.method === "GET") return await reportList(env, url);
 
   if (p === "/v1/admin/pending" && request.method === "GET") {
     const l = await env.REPORTS.list({ prefix: "pending/", limit: 1000 });
@@ -1596,6 +1573,69 @@ async function handleOwner(request, env, url) {
   return fail(404, "not found");
 }
 
+// 1.2.3: the pull key's three read-only routes (shared with the owner routes above); anything else is refused.
+async function handlePull(request, env, url) {
+  const p = url.pathname;
+  if (request.method === "GET") {
+    if (p === "/v1/admin/reports") return await reportList(env, url);
+    const m = p.match(REPORT_GET_RE);
+    if (m) return await reportGet(env, m[1], !!m[2]);
+  }
+  return fail(403, "the pull key may only list and download reports");
+}
+
+// GET /v1/report/<id> (the zip) or /v1/report/<id>/info (the stored JSON): owner key or pull key.
+const REPORT_GET_RE = /^\/v1\/report\/(MA2-[0-9A-Z]{6})(\/info)?$/;
+
+async function reportGet(env, id, info) {
+  if (!ID_RE.test(id)) return fail(404, "not found");
+  const obj = await findReport(env, id, info ? "json" : "zip");
+  if (!obj) return fail(404, "not found (reports are kept 60 days)");
+  if (info) return new Response(obj.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  return new Response(obj.body, {
+    headers: {
+      "content-type": "application/zip",
+      "content-disposition": `attachment; filename="${id}.zip"`,
+      "cache-control": "no-store",
+    },
+  });
+}
+
+// GET /v1/admin/reports?days=N: owner key or pull key.
+async function reportList(env, url) {
+  const days = Math.min(Math.max(parseInt(url.searchParams.get("days") || "7", 10) || 7, 1), 92);
+  const since = Date.now() - days * 86400e3;
+  const pending = new Set();
+  let cur;
+  do {
+    const l = await env.REPORTS.list({ prefix: "pending/", cursor: cur, limit: 1000 });
+    for (const o of l.objects) pending.add(o.key.slice(8, -5));
+    cur = l.truncated ? l.cursor : undefined;
+  } while (cur);
+  const out = [];
+  for (const mo of lastMonths(Math.ceil(days / 28) + 1)) {
+    let c;
+    do {
+      const l = await env.REPORTS.list({ prefix: `reports/${mo}/`, cursor: c, limit: 1000, include: ["customMetadata"] });
+      for (const o of l.objects) {
+        if (!o.key.endsWith(".zip")) continue;
+        const t = new Date(o.uploaded).getTime();
+        if (t < since) continue;
+        const id = o.key.split("/").pop().slice(0, -4);
+        const cm = o.customMetadata || {};
+        out.push({
+          id, key: o.key, bytes: o.size, received: cm.received || new Date(o.uploaded).toISOString(),
+          client: cm.client, version: cm.version, build: cm.build, kind: cm.kind, signature: cm.signature,
+          issue: pending.has(id) ? "pending" : cm.issue === "none" ? "none" : "opened",
+        });
+      }
+      c = l.truncated ? l.cursor : undefined;
+    } while (c);
+  }
+  out.sort((a, b) => (a.received < b.received ? 1 : -1));
+  return json({ ok: true, reports: out });
+}
+
 // ---------------------------------------------------------------- entry points
 
 export default {
@@ -1610,8 +1650,11 @@ export default {
         if (request.method !== "POST") return fail(405, "POST only");
         return await handleUpload(request, env, ctx);
       }
-      if (url.pathname.startsWith("/v1/report/") || url.pathname.startsWith("/v1/admin/"))
+      if (url.pathname.startsWith("/v1/report/") || url.pathname.startsWith("/v1/admin/")) {
+        // 1.2.3: a valid pull key (and no valid owner key) gets the read-only routes only.
+        if ((await pullOk(request, env)) && !(await ownerOk(request, env))) return await handlePull(request, env, url);
         return await handleOwner(request, env, url);
+      }
       return fail(404, "not found");
     } catch (e) {
       return fail(500, MSG.store);

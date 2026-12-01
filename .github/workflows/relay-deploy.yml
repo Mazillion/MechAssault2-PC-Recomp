@@ -38,6 +38,7 @@ jobs:
           node --version
           node --test test/relay.test.mjs
           python3 test/test_triage.py
+          python3 test/test_pull_reports.py
 
   staging:
     needs: test

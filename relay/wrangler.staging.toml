@@ -1,6 +1,7 @@
 # Staging relay: separate Worker, bucket and GitHub repo, used for test runs only.
 # Deploy: npx wrangler deploy -c wrangler.staging.toml
 # Secrets: npx wrangler secret put GITHUB_TOKEN -c wrangler.staging.toml ; same for OWNER_KEY
+# Read-only pull key (1.2.3): py -3.13 -I tools/set_pull_key.py --staging (sets PULL_KEY)
 name = "ma2-report-relay-staging"
 main = "src/worker.js"
 compatibility_date = "2025-06-01"
