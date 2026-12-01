@@ -1773,8 +1773,9 @@ def fault_run(g, exe, faults, case):
     extra = []
     if fresh and fresh.get('manifest') and m:
         a, b, diff = compare_manifests(fresh['manifest'], m)
-        # (the installer copy kept for later updates is a fail-safe extra: a faulted copy step leaves it out, as 1.1.6 did)
-        extra = [k for k in a + b + diff if not match_any(k, BUILD_IDENTITY + FAULT_MAY_LACK)]
+        # (the installer copy kept for later updates is a fail-safe extra: a faulted copy step leaves it out, as 1.1.6 did;
+        # the config's identity_files vary between two installs of one installer, e.g. the time-capped 1.2.2 shader seed)
+        extra = [k for k in a + b + diff if not match_any(k, BUILD_IDENTITY + FAULT_MAY_LACK + g.cfg['identity_files'])]
         det.append('vs the fresh candidate install: %d differ (%s)%s' % (len(diff), ', '.join(diff[:6]),
                                                                        '; other differences: %s' % ', '.join(extra[:8]) if extra else ''))
     return {'code': r['code'], 'dcode': d['code'], 'seconds': r['seconds'], 'patched': patched, 'want': len(want),
