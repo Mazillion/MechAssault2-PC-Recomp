@@ -118,6 +118,159 @@ static NTSTATUS file_error(PXBOX_IO_STATUS_BLOCK io, DWORD error)
     return file_complete(io,status);
 }
 
+/* Unbuffered host I/O on volumes with large sectors (1.2.2).
+ *
+ * The title opens its streaming wave banks and its cache copies with
+ * FILE_NO_INTERMEDIATE_BUFFERING and reads them in Xbox-sized pieces: a
+ * 2048-byte bank header, 18432-byte packets. Passed straight to the host, the
+ * flag makes Windows require every offset and length to be a multiple of the
+ * HOST volume's logical sector size. With 512-byte sectors that always holds.
+ * On a volume with larger sectors (4 KB native drives, some RAID or virtual
+ * disks) the 2048-byte header read fails with ERROR_INVALID_PARAMETER, XACT's
+ * completion check (sub_000BE690 -> GetOverlappedResult) sees the error and
+ * the title shows the dirty-disc screen after the intro, on every launch.
+ *
+ * For the host the flag is only a caching hint; the bytes are the same. So:
+ *   1. an unbuffered open on a volume whose logical sector is larger than the
+ *      Xbox's 512 bytes is opened cached instead;
+ *   2. a read or write that still fails with ERROR_INVALID_PARAMETER is
+ *      retried once through a cached reopen of the same file (a write only
+ *      when the title's share mode lets a second handle write).
+ * Volumes with 512-byte sectors open and read exactly as before.
+ *
+ * RECOMP_HOST_SECTOR_FIX=0 turns both off, =2 keeps only step 2 (tests).
+ * RECOMP_TEST_HOST_SECTOR=N (tests): act as if the volume had N-byte sectors:
+ * an unbuffered read or write whose offset or length is not a multiple of N
+ * fails with ERROR_INVALID_PARAMETER, as Windows does on such a volume. */
+static int host_sector_fix_mode(void)
+{
+    static int mode = -1;
+    if (mode < 0) { const char *e = getenv("RECOMP_HOST_SECTOR_FIX"); mode = e && *e ? atoi(e) : 1; }
+    return mode;
+}
+
+static DWORD test_host_sector(void)
+{
+    static LONG sector = -1;
+    if (sector < 0) { const char *e = getenv("RECOMP_TEST_HOST_SECTOR"); sector = e && *e ? atol(e) : 0; if (sector < 0) sector = 0; }
+    return (DWORD)sector;
+}
+
+/* The volume's logical sector size, 0 when unknown (treated as before). */
+static DWORD host_volume_sector(HANDLE h)
+{
+    FILE_STORAGE_INFO si;
+    if (test_host_sector()) return test_host_sector();
+    if (GetFileInformationByHandleEx(h, FileStorageInfo, &si, sizeof(si)))
+        return si.LogicalBytesPerSector;
+    return 0;
+}
+
+/* Handles still open unbuffered, kept only for RECOMP_TEST_HOST_SECTOR. */
+#define UNBUF_TEST_MAX 64
+static PVOID volatile g_unbuf_test[UNBUF_TEST_MAX];
+static void unbuf_test_note(HANDLE h)
+{
+    for (int i = 0; i < UNBUF_TEST_MAX; i++)
+        if (!InterlockedCompareExchangePointer(&g_unbuf_test[i], h, NULL)) return;
+}
+static void unbuf_test_forget(HANDLE h)
+{
+    for (int i = 0; i < UNBUF_TEST_MAX; i++)
+        InterlockedCompareExchangePointer(&g_unbuf_test[i], NULL, h);
+}
+/* 1 = this read/write would fail on a volume with test_host_sector() sectors. */
+static int unbuf_test_misaligned(HANDLE h, ULONG length, PLARGE_INTEGER offset)
+{
+    DWORD n = test_host_sector();
+    LARGE_INTEGER pos;
+    int found = 0;
+    if (!n) return 0;
+    for (int i = 0; i < UNBUF_TEST_MAX && !found; i++) found = g_unbuf_test[i] == h;
+    if (!found) return 0;
+    if (offset && offset->QuadPart >= 0) pos = *offset;
+    else { LARGE_INTEGER zero = {0}; if (!SetFilePointerEx(h, zero, &pos, FILE_CURRENT)) return 0; }
+    return (pos.QuadPart % n) != 0 || (length % n) != 0;
+}
+
+/* Step 2: one read or write through a cached reopen of the same file, at the
+ * same offset (or the handle's own file position, which is then advanced). */
+static BOOL file_cached_io(HANDLE h, int write, PVOID buffer, ULONG length,
+                           PLARGE_INTEGER offset, DWORD *done)
+{
+    LARGE_INTEGER pos;
+    OVERLAPPED ov;
+    BOOL ok;
+    DWORD error;
+    int sequential = !(offset && offset->QuadPart >= 0);
+    HANDLE cached = ReOpenFile(h, write ? GENERIC_WRITE : GENERIC_READ,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
+    *done = 0;
+    if (cached == INVALID_HANDLE_VALUE) return FALSE;
+    if (sequential) {
+        LARGE_INTEGER zero = {0};
+        if (!SetFilePointerEx(h, zero, &pos, FILE_CURRENT)) { error = GetLastError(); CloseHandle(cached); SetLastError(error); return FALSE; }
+    } else pos = *offset;
+    memset(&ov, 0, sizeof(ov));
+    ov.Offset = pos.LowPart;
+    ov.OffsetHigh = (DWORD)pos.HighPart;
+    ok = write ? WriteFile(cached, buffer, length, done, &ov)
+               : ReadFile(cached, buffer, length, done, &ov);
+    error = GetLastError();
+    if (sequential && (ok || error == ERROR_HANDLE_EOF)) {
+        LARGE_INTEGER next;
+        next.QuadPart = pos.QuadPart + *done;
+        SetFilePointerEx(h, next, NULL, FILE_BEGIN);
+    }
+    CloseHandle(cached);
+    SetLastError(error);
+    return ok;
+}
+
+static void file_cached_io_log(int write, DWORD error, ULONG length, PLARGE_INTEGER offset, BOOL ok)
+{
+    static LONG logged;
+    if (InterlockedIncrement(&logged) > 8) return;
+    fprintf(stderr, "[FILE] unbuffered %s failed (err=%lu len=%u at %lld): cached retry %s\n",
+            write ? "write" : "read", (unsigned long)error, (unsigned)length,
+            offset && offset->QuadPart >= 0 ? (long long)offset->QuadPart : -1LL,
+            ok ? "ok" : "failed too");
+}
+
+/* Step 1, after an unbuffered open succeeded: on a volume whose logical sector
+ * is larger than 512 bytes, swap the handle for a cached one on the same file.
+ * Tries ReOpenFile first (no window where the file is closed), then a plain
+ * open of the now existing file; if neither works the unbuffered handle is
+ * kept, as before. Returns the handle to use (INVALID_HANDLE_VALUE only when
+ * the file could not be opened again at all; *open_error then says why). */
+static HANDLE file_unbuffered_open_check(HANDLE h, const WCHAR *path, DWORD access, DWORD share,
+                                         DWORD flags_and_attrs, DWORD *open_error)
+{
+    static LONG first_logged;
+    static volatile LONG large_logged;
+    DWORD sector = host_volume_sector(h);
+    HANDLE cached;
+    if (!InterlockedExchange(&first_logged, 1))
+        fprintf(stderr, "[FILE] unbuffered open: host volume sector %lu bytes%s\n", (unsigned long)sector,
+                sector > XBOX_BYTES_PER_SECTOR && host_sector_fix_mode() == 1 ? " (opened cached)" : "");
+    if (sector <= XBOX_BYTES_PER_SECTOR || host_sector_fix_mode() != 1) {
+        if (test_host_sector()) unbuf_test_note(h);
+        return h;
+    }
+    if (InterlockedCompareExchange(&large_logged, (LONG)sector, 0) == 0)
+        fprintf(stderr, "[FILE] host volume has %lu-byte sectors: files the title opens unbuffered are opened cached\n",
+                (unsigned long)sector);
+    cached = ReOpenFile(h, access, share, 0);
+    if (cached != INVALID_HANDLE_VALUE) { CloseHandle(h); return cached; }
+    CloseHandle(h);
+    cached = CreateFileW(path, access, share, NULL, OPEN_EXISTING, flags_and_attrs & ~FILE_FLAG_NO_BUFFERING, NULL);
+    if (cached != INVALID_HANDLE_VALUE) return cached;
+    cached = CreateFileW(path, access, share, NULL, OPEN_EXISTING, flags_and_attrs, NULL);   /* as before */
+    if (cached == INVALID_HANDLE_VALUE) *open_error = GetLastError();
+    else if (test_host_sector()) unbuf_test_note(cached);
+    return cached;
+}
+
 /* Convert Xbox create disposition to Win32 */
 static DWORD xbox_disposition_to_win32(ULONG Disposition)
 {
@@ -294,6 +447,10 @@ NTSTATUS __stdcall xbox_NtCreateFile(
                 case XBOX_FILE_OVERWRITE_IF: completion=open_error==ERROR_ALREADY_EXISTS?3:2; break;
                 case XBOX_FILE_SUPERSEDE: completion=open_error==ERROR_ALREADY_EXISTS?0:2; break;
             }
+            if (flags_and_attrs & FILE_FLAG_NO_BUFFERING)
+                h = file_unbuffered_open_check(h, win_path, xbox_access_to_win32(DesiredAccess),
+                                               xbox_share_to_win32(ShareAccess), flags_and_attrs,
+                                               &open_error);
         }
     }
 
@@ -341,7 +498,10 @@ NTSTATUS __stdcall xbox_NtReadFile(
     for (int attempt = 0; ; attempt++) {
         DWORD read_error;
         bytes_read = 0;
-        if (ByteOffset && ByteOffset->QuadPart >= 0) {
+        if (unbuf_test_misaligned(FileHandle, Length, ByteOffset)) {
+            result = FALSE;
+            SetLastError(ERROR_INVALID_PARAMETER);
+        } else if (ByteOffset && ByteOffset->QuadPart >= 0) {
             memset(&ov, 0, sizeof(ov));
             ov.Offset = ByteOffset->LowPart;
             ov.OffsetHigh = ByteOffset->HighPart;
@@ -361,6 +521,15 @@ NTSTATUS __stdcall xbox_NtReadFile(
         Sleep(20);
     }
 
+    if (!result && GetLastError() == ERROR_INVALID_PARAMETER && Length && host_sector_fix_mode()) {
+        DWORD retry_error;
+        result = file_cached_io(FileHandle, 0, Buffer, Length, ByteOffset, &bytes_read);
+        retry_error = result ? 0 : GetLastError();
+        file_cached_io_log(0, ERROR_INVALID_PARAMETER, Length, ByteOffset,
+                           result || retry_error == ERROR_HANDLE_EOF);
+        if (!result) SetLastError(retry_error == ERROR_HANDLE_EOF ? ERROR_HANDLE_EOF : ERROR_INVALID_PARAMETER);
+    }
+
     if (result || GetLastError() == ERROR_HANDLE_EOF) {
         IoStatusBlock->Information = bytes_read;
         if (bytes_read == 0 && Length > 0) {
@@ -375,6 +544,13 @@ NTSTATUS __stdcall xbox_NtReadFile(
     DWORD error=GetLastError();
     XBOX_TRACE(XBOX_LOG_FILE, "NtReadFile(handle=%p, len=%u) failed err=%u",
                FileHandle, Length, error);
+    {   /* 1.2.2: a failed read becomes the dirty-disc screen, so it shows in a normal log */
+        static LONG logged;
+        if (InterlockedIncrement(&logged) <= 8)
+            fprintf(stderr, "[FILE] read failed: err=%lu len=%u at %lld (host sector %lu)\n", (unsigned long)error,
+                    (unsigned)Length, ByteOffset && ByteOffset->QuadPart >= 0 ? (long long)ByteOffset->QuadPart : -1LL,
+                    (unsigned long)host_volume_sector(FileHandle));
+    }
     return file_error(IoStatusBlock,error);
 }
 
@@ -391,13 +567,22 @@ NTSTATUS __stdcall xbox_NtWriteFile(
     if (!IoStatusBlock)
         return STATUS_INVALID_PARAMETER;
 
-    if (ByteOffset && ByteOffset->QuadPart >= 0) {
+    if (unbuf_test_misaligned(FileHandle, Length, ByteOffset)) {
+        result = FALSE;
+        SetLastError(ERROR_INVALID_PARAMETER);
+    } else if (ByteOffset && ByteOffset->QuadPart >= 0) {
         memset(&ov, 0, sizeof(ov));
         ov.Offset = ByteOffset->LowPart;
         ov.OffsetHigh = ByteOffset->HighPart;
         result = WriteFile(FileHandle, Buffer, Length, &bytes_written, &ov);
     } else {
         result = WriteFile(FileHandle, Buffer, Length, &bytes_written, NULL);
+    }
+
+    if (!result && GetLastError() == ERROR_INVALID_PARAMETER && Length && host_sector_fix_mode()) {
+        result = file_cached_io(FileHandle, 1, Buffer, Length, ByteOffset, &bytes_written);
+        file_cached_io_log(1, ERROR_INVALID_PARAMETER, Length, ByteOffset, result);
+        if (!result) SetLastError(ERROR_INVALID_PARAMETER);
     }
 
     if (result) {
@@ -813,6 +998,8 @@ static DIR_CONTEXT* find_or_create_dir_context(HANDLE FileHandle, BOOL create)
  * value: its first answer was the old search's next entry. */
 void xbox_dir_context_drop(HANDLE FileHandle)
 {
+    /* Called for every file handle the title closes (xbox_NtClose and the bridge's NtClose). */
+    if (test_host_sector()) unbuf_test_forget(FileHandle);
     if (!s_dir_cs_init)
         return;
     EnterCriticalSection(&s_dir_cs);
