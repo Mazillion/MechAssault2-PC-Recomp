@@ -1584,8 +1584,10 @@ static void harvest_level_unloaded(void)
     if (!g_harvest.home) { fprintf(stderr, "[SEED-HARVEST] level '%s' ended by itself\n", g_harvest.world); fflush(stderr); harvest_leave(2); }
 }
 
+void xbox_HeapReport(const char *what);   /* runtime kernel/xbox_memory_layout.c */
 void ma2_scn_level_unload(void)
 {
+    xbox_HeapReport("level unload");
     harvest_level_unloaded();
     msg_level_changed();
     end_level_changed();
@@ -1596,6 +1598,12 @@ void ma2_scn_level_unload(void)
 
 void ma2_scn_level_load(void)
 {
+    {   /* the guest heap at each level (a long campaign session can run it out) */
+        char path[0x104], what[96];
+        const char *w = level_world(path, sizeof path);
+        snprintf(what, sizeof what, "level load %s", w && *w ? w : "?");
+        xbox_HeapReport(what);
+    }
     msg_level_changed();
     end_level_changed();
     harvest_level_loaded();
