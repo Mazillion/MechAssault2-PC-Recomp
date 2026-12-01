@@ -1190,6 +1190,15 @@ static void bridge_NtAllocateVirtualMemory(void)
                 base_hint, size, alloc_type, protect);
         fflush(stderr);
     }
+    {   /* RECOMP_HEAP_TRACE: big virtual allocations, to tell reserves from real use */
+        static int trace = -1;
+        if (trace < 0) { const char *v = getenv("RECOMP_HEAP_TRACE"); trace = v && *v && *v != '0'; }
+        if (trace && size >= 64 * 1024) {
+            fprintf(stderr, "[HEAP-VM] alloc base=0x%08X size=%u type=0x%X prot=0x%X caller %08X\n",
+                    base_hint, size, alloc_type, protect, g_xbox_kernel_caller);
+            fflush(stderr);
+        }
+    }
 
     /* RECOMP_EXT_VMA: a request for a specific address above the RAM mirrors
      * gets exactly that address, or a failure the caller can act on. The heap
@@ -1300,6 +1309,21 @@ static void bridge_NtAllocateVirtualMemory(void)
      * two. This clamp is enough for a title that reserves generously and
      * commits little, and it fails loudly and later rather than silently and
      * at startup if one does not. */
+    /* A heap segment's reservation the heap cannot spare: refused, and the
+     * title's heap asks again for half (see xbox_HeapSegmentPolicy). Only for
+     * the call sites the title registered, so nothing else sees a refusal. */
+    if ((alloc_type & 0x3000) == 0x2000 && base_hint == 0 &&
+        xbox_HeapRefuseSegment(size, g_xbox_kernel_caller)) {
+        g_eax = 0xC0000017u; /* STATUS_NO_MEMORY */
+        return;
+    }
+    /* A reservation covers whole pages, and the size written back says so, as
+     * on the console. The heap's halving retry asks for sizes like 1572160
+     * bytes; without this the segment would end mid-page and the rest of that
+     * page could go to someone else. Every other reservation seen is a page
+     * multiple already. */
+    if ((alloc_type & 0x3000) == 0x2000 && size <= 0xFFFFF000u)
+        size = (size + 0xFFFu) & ~0xFFFu;
     uint32_t xbox_va = xbox_HeapAlloc(size, 4096);
     if (!xbox_va && (alloc_type & 0x2000) && !(alloc_type & 0x1000)) {
         /* A pure reservation too big for the heap. Take it from the mapped

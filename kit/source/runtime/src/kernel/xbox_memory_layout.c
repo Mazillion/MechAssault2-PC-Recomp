@@ -15,6 +15,7 @@
 #include "xbox_memory_layout.h"
 #include "kernel.h"
 #include "guest_vmem.h"
+#include "xbox_heap_segment.h"   /* the heap-segment reservation rule */
 #include "xbox_layout_pick.h"   /* a free base when the fixed ones fail (Wine/Proton; Windows since 1.2.2) */
 #ifdef _WIN32
 #include <psapi.h>              /* K32GetMappedFileNameW: naming what is in the way */
@@ -3382,9 +3383,43 @@ static int g_heap_alloc_count = 0;
  * in bump order, so index order is address order and coalescing is a
  * neighbour check. */
 #define XBOX_HEAP_MAX_BLOCKS 65536
-static struct { uint32_t addr; uint32_t size; uint8_t free; }
+/* gen/gret/hret: who took a live block and when (xbox_HeapReport). gen = the
+ * report count when it was taken; gret = the first guest return address on the
+ * guest stack, hret = the host caller (exe RVA), both only under
+ * RECOMP_HEAP_TRACE. A free block carries zeros. */
+static struct { uint32_t addr; uint32_t size; uint8_t free; uint16_t gen; uint32_t gret, hret; }
     g_heap_blocks[XBOX_HEAP_MAX_BLOCKS];
 static int g_heap_block_count = 0;
+static uint16_t g_heap_gen;
+static int heap_trace_enabled(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RECOMP_HEAP_TRACE");
+        on = v && *v && *v != '0';
+    }
+    return on;
+}
+static uint32_t heap_guest_caller(void)
+{
+    uint32_t sp = g_esp;
+    for (uint32_t k = 0; k < 64 && sp >= 0x10000 && sp < 0x03FFFF00; k++) {
+        uint32_t v = *(const uint32_t *)((uintptr_t)g_xbox_mem_offset + sp + k * 4);
+        if (v >= 0x00011000 && v < 0x00460000) return v;
+    }
+    return 0;
+}
+static void *g_heap_host_caller;   /* set by xbox_HeapAlloc under the lock */
+static void heap_tag(int i)
+{
+    g_heap_blocks[i].gen = g_heap_gen;
+    g_heap_blocks[i].gret = 0; g_heap_blocks[i].hret = 0;
+    if (heap_trace_enabled()) {
+        HMODULE m = GetModuleHandleW(NULL);
+        g_heap_blocks[i].gret = heap_guest_caller();
+        g_heap_blocks[i].hret = (uint32_t)((uintptr_t)g_heap_host_caller - (uintptr_t)m);
+    }
+}
 
 /* Guest threads allocate at once (audio, movie and streaming threads next to
  * the main one), and the table above is shared state. */
@@ -3420,6 +3455,7 @@ static int heap_insert_free(int at, uint32_t addr, uint32_t size)
     g_heap_blocks[at].addr = addr;
     g_heap_blocks[at].size = size;
     g_heap_blocks[at].free = 1;
+    g_heap_blocks[at].gen = 0; g_heap_blocks[at].gret = 0; g_heap_blocks[at].hret = 0;
     return 1;
 }
 
@@ -3586,6 +3622,7 @@ static uint32_t heap_carve_free(uint32_t size, uint32_t alignment)
         g_heap_blocks[i].addr = start;
         g_heap_blocks[i].size = size;
         g_heap_blocks[i].free = 0;
+        heap_tag(i);
         if (back && !heap_insert_free(i + 1, start + size, back))
             g_heap_blocks[i].size += back;   /* table full: keep it attached */
         memset((void *)((uintptr_t)start + g_memory_offset), 0, size);
@@ -3921,6 +3958,7 @@ uint32_t xbox_HeapAlloc(uint32_t size, uint32_t alignment)
     uint32_t r;
 
     AcquireSRWLockExclusive(&g_heap_lock);
+    g_heap_host_caller = _ReturnAddress();
     r = heap_alloc_locked(size, alignment);
     ReleaseSRWLockExclusive(&g_heap_lock);
     return r;
@@ -3995,6 +4033,7 @@ static uint32_t heap_alloc_locked(uint32_t size, uint32_t alignment)
                 continue;   /* wrong alignment for this request */
             }
             g_heap_blocks[i].free = 0;
+            heap_tag(i);
             result = g_heap_blocks[i].addr;
             memset((void *)((uintptr_t)result + g_memory_offset), 0, size);
             return result;
@@ -4065,6 +4104,7 @@ static uint32_t heap_alloc_locked(uint32_t size, uint32_t alignment)
         g_heap_blocks[g_heap_block_count].addr = result;
         g_heap_blocks[g_heap_block_count].size = size;
         g_heap_blocks[g_heap_block_count].free = 0;
+        heap_tag(g_heap_block_count);
         g_heap_block_count++;
     }
 
@@ -4194,6 +4234,146 @@ void xbox_HeapFree(uint32_t xbox_va)
         return;
     }
     ReleaseSRWLockExclusive(&g_heap_lock);
+}
+
+/* One line on the guest heap: called at each level mount and unmount
+ * (ma2_scn_level_load / _unload), so a report's log shows how the free space
+ * and its largest run change from level to level. RECOMP_HEAP_TRACE=1 adds the
+ * address-ordered map: each live island between free runs, its big blocks and
+ * who took them (gen = the report count then, guest and host callers). */
+void xbox_HeapReport(const char *what)
+{
+    uint64_t live = 0, free_bytes = 0;
+    uint32_t largest = 0, second = 0;
+    int runs = 0, nlive = 0;
+    AcquireSRWLockExclusive(&g_heap_lock);
+    for (int i = 0; i < g_heap_block_count; i++) {
+        uint32_t sz = g_heap_blocks[i].size;
+        if (!sz) continue;
+        if (g_heap_blocks[i].free) {
+            free_bytes += sz; runs++;
+            if (sz > largest) { second = largest; largest = sz; }
+            else if (sz > second) second = sz;
+        } else { live += sz; nlive++; }
+    }
+    {
+        uint32_t tail = (uint32_t)(XBOX_HEAP_TOP - g_heap_next);
+        uint32_t big = tail > largest ? tail : largest;
+        uint64_t contig = 0;
+        AcquireSRWLockShared(&g_contig_lock);
+        for (int c = 0; c < g_contig_block_count; c++)
+            if (!g_contig_blocks[c].free) contig += g_contig_blocks[c].size;
+        ReleaseSRWLockShared(&g_contig_lock);
+        fprintf(stderr, "[HEAP] %s #%u: live %llu KB in %d blocks, free %llu KB in %d runs + tail %u KB, "
+                        "largest free %u KB (next %u KB); contiguous %llu KB\n",
+                what ? what : "report", (unsigned)g_heap_gen, (unsigned long long)(live / 1024), nlive,
+                (unsigned long long)(free_bytes / 1024), runs, tail / 1024, big / 1024,
+                (tail > largest ? largest : (tail > second ? tail : second)) / 1024,
+                (unsigned long long)(contig / 1024));
+    }
+    if (heap_trace_enabled()) {
+        int i = 0;
+        while (i < g_heap_block_count) {
+            int j = i, n = 0;
+            uint64_t bytes = 0;
+            if (!g_heap_blocks[i].size) { i++; continue; }
+            if (g_heap_blocks[i].free) {
+                for (; j < g_heap_block_count && (!g_heap_blocks[j].size || g_heap_blocks[j].free); j++)
+                    bytes += g_heap_blocks[j].size;
+                if (bytes >= 64 * 1024)
+                    fprintf(stderr, "[HEAP-MAP]   free %08X %6llu KB\n", g_heap_blocks[i].addr,
+                            (unsigned long long)(bytes / 1024));
+                i = j;
+                continue;
+            }
+            for (; j < g_heap_block_count && (!g_heap_blocks[j].size || !g_heap_blocks[j].free); j++)
+                if (g_heap_blocks[j].size) { bytes += g_heap_blocks[j].size; n++; }
+            fprintf(stderr, "[HEAP-MAP] live %08X %6llu KB in %d\n", g_heap_blocks[i].addr,
+                    (unsigned long long)(bytes / 1024), n);
+            {   /* the big ones each; the small ones grouped by (gen, guest caller, host caller) */
+                struct { uint16_t gen; uint32_t gret, hret, n, bytes; } grp[8];
+                int ng = 0, other = 0; uint32_t other_bytes = 0;
+                for (int k = i; k < j; k++) {
+                    if (!g_heap_blocks[k].size) continue;
+                    if (g_heap_blocks[k].size >= 64 * 1024) {
+                        fprintf(stderr, "[HEAP-MAP]      %08X %7u gen %u g %08X h %08X\n",
+                                g_heap_blocks[k].addr, g_heap_blocks[k].size, (unsigned)g_heap_blocks[k].gen,
+                                g_heap_blocks[k].gret, g_heap_blocks[k].hret);
+                        continue;
+                    }
+                    int g = 0;
+                    while (g < ng && !(grp[g].gen == g_heap_blocks[k].gen && grp[g].gret == g_heap_blocks[k].gret &&
+                                       grp[g].hret == g_heap_blocks[k].hret)) g++;
+                    if (g == ng) {
+                        if (ng == 8) { other++; other_bytes += g_heap_blocks[k].size; continue; }
+                        grp[ng].gen = g_heap_blocks[k].gen; grp[ng].gret = g_heap_blocks[k].gret;
+                        grp[ng].hret = g_heap_blocks[k].hret; grp[ng].n = 0; grp[ng].bytes = 0; ng++;
+                    }
+                    grp[g].n++; grp[g].bytes += g_heap_blocks[k].size;
+                }
+                for (int g = 0; g < ng; g++)
+                    fprintf(stderr, "[HEAP-MAP]      %u small, %u B, gen %u g %08X h %08X\n", grp[g].n, grp[g].bytes,
+                            (unsigned)grp[g].gen, grp[g].gret, grp[g].hret);
+                if (other)
+                    fprintf(stderr, "[HEAP-MAP]      %d small, %u B, other\n", other, other_bytes);
+            }
+            i = j;
+        }
+    }
+    g_heap_gen++;
+    ReleaseSRWLockExclusive(&g_heap_lock);
+    fflush(stderr);
+}
+
+/* Heap segment reservations (see the header). */
+static uint32_t g_seg_sites[8];
+static int g_seg_nsites;
+static uint32_t g_seg_margin, g_seg_floor;
+void xbox_HeapSegmentPolicy(const uint32_t *sites, int n, uint32_t margin_bytes, uint32_t floor_bytes)
+{
+    if (n < 0) n = 0;
+    if (n > 8) n = 8;
+    for (int i = 0; i < n; i++) g_seg_sites[i] = sites[i];
+    g_seg_margin = margin_bytes;
+    g_seg_floor = floor_bytes;
+    g_seg_nsites = n;
+}
+int xbox_HeapRefuseSegment(uint32_t size, uint32_t caller)
+{
+    int site = 0;
+    uint64_t largest = 0, run = 0;
+    uint32_t run_end = 0;
+    if (!g_seg_nsites || size <= g_seg_floor || !xbox_HeapReclaimEnabled())
+        return 0;
+    for (int i = 0; i < g_seg_nsites && !site; i++)
+        site = g_seg_sites[i] == caller;
+    if (!site)
+        return 0;
+    /* Largest free range: free blocks in address order, adjacent ones joined,
+     * and the unused tail above the bump pointer (a free block ending there
+     * joins it, as heap_join_free_tail does). */
+    AcquireSRWLockShared(&g_heap_lock);
+    for (int i = 0; i < g_heap_block_count; i++) {
+        if (!g_heap_blocks[i].size) continue;
+        if (!g_heap_blocks[i].free) { run = 0; continue; }
+        if (!run || g_heap_blocks[i].addr != run_end) run = 0;
+        run += g_heap_blocks[i].size;
+        run_end = g_heap_blocks[i].addr + g_heap_blocks[i].size;
+        if (run > largest) largest = run;
+    }
+    {
+        uint64_t tail = XBOX_HEAP_TOP > g_heap_next ? XBOX_HEAP_TOP - g_heap_next : 0;
+        if (run && run_end == g_heap_next) tail += run;
+        if (tail > largest) largest = tail;
+    }
+    ReleaseSRWLockShared(&g_heap_lock);
+    if (!xbox_segment_should_refuse(size, largest, g_seg_margin, g_seg_floor))
+        return 0;
+    fprintf(stderr, "[HEAP] heap segment reservation of %u KB refused (largest free range %llu KB, "
+                    "keeping %u KB free): the title asks again for half\n",
+            size / 1024, (unsigned long long)(largest / 1024), g_seg_margin / 1024);
+    fflush(stderr);
+    return 1;
 }
 
 HANDLE xbox_GetMappingHandle(void)

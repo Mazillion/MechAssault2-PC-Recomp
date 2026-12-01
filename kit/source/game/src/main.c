@@ -224,6 +224,22 @@ static void configure_pc(void)
     if (!getenv("RECOMP_VBLANK")) _putenv_s("RECOMP_VBLANK", "1");
     if (!getenv("RECOMP_FB_WINDOW")) _putenv_s("RECOMP_FB_WINDOW", "1");
     if (!getenv("RECOMP_HEAP_RECLAIM")) _putenv_s("RECOMP_HEAP_RECLAIM", "1");
+    {   /* 1.2.3: the XAPI heap (RtlpExtendHeap 0x002BA28A) reserves each new segment at twice the last size and
+         * commits pages as it needs them. A reservation costs the console nothing but costs this heap its whole size:
+         * a long campaign session got a 16 MB segment with ~1-2 MB in use, and a later 4.98 MB level allocation found
+         * no 4.98 MB of contiguous space (xbox_HeapAlloc out of memory, Memory.cpp HeapAlloc Failed). Its two
+         * reservation calls (returns 0x002BA342, and 0x002BA368 for the retry that halves the size) are refused while
+         * the heap's largest free range is under the request + 16 MB; the heap then takes a smaller segment. Never
+         * below 2 MB (an XAPI segment allocation needs at most ~1 MB). Off: RECOMP_HEAP_SEGMENTS=0. */
+        extern void xbox_HeapSegmentPolicy(const uint32_t *sites, int n, uint32_t margin_bytes, uint32_t floor_bytes);
+        static const uint32_t sites[] = { 0x002BA342u, 0x002BA368u };
+        const char *off = getenv("RECOMP_HEAP_SEGMENTS");
+        const char *mb = getenv("RECOMP_HEAP_SEGMENT_MARGIN_MB");   /* test override, 0..48 */
+        uint32_t margin = 16u;
+        if (mb && *mb && atoi(mb) >= 0 && atoi(mb) <= 48) margin = (uint32_t)atoi(mb);
+        if (!(off && !strcmp(off, "0")))
+            xbox_HeapSegmentPolicy(sites, 2, margin << 20, 2u << 20);
+    }
     if (!getenv("RECOMP_ASYNC_IO")) _putenv_s("RECOMP_ASYNC_IO", "1");
     if (!getenv("RECOMP_USB")) _putenv_s("RECOMP_USB", "1");
     /* Split screen (on by default since 1.2.0; no menu setting): a second player joins on a

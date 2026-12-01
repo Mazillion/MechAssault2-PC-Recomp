@@ -467,6 +467,27 @@ uint32_t xbox_HeapAlloc(uint32_t size, uint32_t alignment);
  */
 void xbox_HeapFree(uint32_t xbox_va);
 
+/** One [HEAP] line on free space and its largest run (RECOMP_HEAP_TRACE=1: the
+ *  address-ordered map too). Thread-safe. */
+void xbox_HeapReport(const char *what);
+
+/** Heap segments: a title's own heap (XAPI RtlCreateHeap/RtlpExtendHeap) grows
+ *  by reserving a new segment of twice the size each time and committing pages
+ *  in it as it needs them. On the console a reservation is address space only;
+ *  here the heap is the address space, so a 16 MB segment with 1 MB in use
+ *  holds 16 MB of the heap for the rest of the session. The title's own code
+ *  already copes with a refused reservation: it halves the size and asks again,
+ *  down to what the allocation needs.
+ *
+ *  `sites` are the guest return addresses of those reservation calls. A pure
+ *  MEM_RESERVE from one of them larger than `floor_bytes` is refused while the
+ *  heap's largest free range is smaller than the request plus `margin_bytes`,
+ *  so the segment the title gets leaves that much room for its other large
+ *  allocations. n = 0 turns it off (the default). Set before the title runs. */
+void xbox_HeapSegmentPolicy(const uint32_t *sites, int n, uint32_t margin_bytes, uint32_t floor_bytes);
+/** 1 when the reservation above should be refused (STATUS_NO_MEMORY). */
+int xbox_HeapRefuseSegment(uint32_t size, uint32_t caller);
+
 /**
  * Bytes remaining in the heap block containing this guest address, or 0 if the
  * heap never handed it out. Backs MmQueryAllocationSize and
