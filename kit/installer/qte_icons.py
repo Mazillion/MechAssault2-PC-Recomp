@@ -48,8 +48,10 @@ FACE_TOLERANCE = 28          # max channel difference from the face colour that 
 SCALES = (2, 4)
 
 # ---- device palettes (RGB) -------------------------------------------------------------------------
-KEY_FACE = {'idle': (222, 222, 222), 'active': (222, 222, 222), 'pressed': (150, 150, 150)}
-KEY_INK = {'active': (24, 24, 24), 'pressed': (255, 255, 255)}
+# lit (pressed) keycaps take the game's trigger orange with a dark legend: the old grey with a white legend
+# was hard to read on the HUD (1.2.3, player feedback)
+KEY_FACE = {'idle': (222, 222, 222), 'active': (222, 222, 222), 'pressed': (242, 140, 30)}
+KEY_INK = {'active': (24, 24, 24), 'pressed': (16, 16, 16)}
 ACCENT = (242, 140, 30)                          # the game's own trigger orange
 ERROR_INK = (238, 150, 160)                      # the game's error-state letter colour
 PS_FACE = {'idle': (40, 40, 44), 'active': (40, 40, 44), 'pressed': (78, 78, 84)}
@@ -310,7 +312,7 @@ def render(bodies, row, masks=None):
     if kind == 'key':
         out = stamp(px, m['ink'], _ink_colour(state))
         if m['accent']:
-            out = stamp(out, m['accent'], ERROR_INK if state == 'error' else ACCENT)
+            out = stamp(out, m['accent'], ERROR_INK if state == 'error' else KEY_INK['pressed'] if state == 'pressed' else ACCENT)
         return out
     shape = PS_SHAPE[role]
     if state == 'error':
