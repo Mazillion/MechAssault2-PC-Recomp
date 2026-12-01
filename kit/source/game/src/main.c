@@ -1023,6 +1023,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     (void)lpCmdLine;
     (void)nCmdShow;
 
+    /* 1.2.2 (OQJ672): before anything else allocates, hold the address ranges the Xbox memory layout needs. */
+    xbox_MemoryLayoutEarlyHold();
     configure_logging();
     fprintf(stderr,"[LAUNCH] console=%s\n",GetConsoleWindow()?"present":"none");
     log_build_identity();
@@ -1141,11 +1143,20 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     printf("Initializing Xbox memory layout...\n");
     if (!xbox_MemoryLayoutInit(xbe_data, xbe_size)) {
         fprintf(stderr, "[LAUNCH] memory layout failed: exit 1\n");
-        if (!getenv("RECOMP_SAVE_DIR"))   /* no box in harness runs (hidden window, nobody to click it) */
-        MessageBoxA(NULL, "MechAssault 2 could not reserve the memory it needs.\n\n"
-                    "Close overlays and screen recorders, or restart Windows, then try again.\n\n"
-                    "Details: the newest .log in %LOCALAPPDATA%\\MechAssault2\\Logs.",
-                    "MechAssault 2", MB_ICONERROR);
+        if (!getenv("RECOMP_SAVE_DIR")) {   /* no box in harness runs (hidden window, nobody to click it) */
+            const char *blocker = xbox_MemoryLayoutBlocker();   /* 1.2.2: a DLL found where the memory goes */
+            char text[512];
+            if (blocker)
+                snprintf(text, sizeof text, "MechAssault 2 could not reserve the memory it needs.\n\n"
+                         "%s, loaded into the game by another program, is in the way. "
+                         "Close that program or turn off its overlay, then try again.\n\n"
+                         "Details: the newest .log in %%LOCALAPPDATA%%\\MechAssault2\\Logs.", blocker);
+            else
+                snprintf(text, sizeof text, "%s", "MechAssault 2 could not reserve the memory it needs.\n\n"
+                         "Close overlays and screen recorders, or restart Windows, then try again.\n\n"
+                         "Details: the newest .log in %LOCALAPPDATA%\\MechAssault2\\Logs.");
+            MessageBoxA(NULL, text, "MechAssault 2", MB_ICONERROR);
+        }
         free(xbe_data);
         return 1;
     }

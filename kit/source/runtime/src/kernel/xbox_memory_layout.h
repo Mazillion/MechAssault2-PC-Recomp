@@ -136,6 +136,14 @@ void xbox_SetTotalRam(size_t bytes);
  */
 BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size);
 
+/* 1.2.2: call first thing in WinMain. Picks the lowest base whose every window is free (0x10000 on a normal PC) and
+ * reserves the layout's windows there, so nothing the process allocates before xbox_MemoryLayoutInit lands in them.
+ * Windows only (a no-op under Wine and elsewhere); safe to skip: the init then tries its bases as before. */
+void xbox_MemoryLayoutEarlyHold(void);
+
+/* After xbox_MemoryLayoutInit failed: the file name of the first DLL found in the layout's windows, or NULL. */
+const char *xbox_MemoryLayoutBlocker(void);
+
 /**
  * Release the reserved Xbox memory layout.
  */

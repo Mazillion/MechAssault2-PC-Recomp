@@ -50,6 +50,21 @@ int main(void)
         XboxBusyRange b[] = {{0x10000, 0xC000000}, teb};
         check(xbox_layout_pick_base(b, 2, RAM, 28) == 0, "crowded: no base");
     }
+    {   /* 1.2.2, report OQJ672 (Windows): something in the low 96 MB, plus the shared user data pages every Windows
+         * process has at 0x7FFE0000 and 0x7FFED000. The old fallback (256 MB) loses mirror 27 to that page; the search
+         * finds the first base after the low use, with the mirrors ending below it. */
+        XboxBusyRange b[] = {{0x10000, 0x2C00000}, {0x7FFE0000ull, 0x7FFE1000ull}, {0x7FFED000ull, 0x7FFEE000ull}};
+        uint64_t base = xbox_layout_pick_base(b, 3, RAM, 28);
+        check(base == 0x2C00000, "windows low use: first free base after it");
+        check(windows_free(b, 3, base), "windows low use: every window free");
+        check(!windows_free(b, 3, 0x10000000), "windows low use: the old 256 MB fallback collides with 0x7FFE0000");
+        check(0x10000000 + 27 * RAM <= 0x7FFE0000ull && 0x7FFE0000ull < 0x10000000 + 28 * RAM,
+              "windows low use: it is mirror 27 (host 0x7C000000) that holds the shared page");
+    }
+    {   /* Windows, a normal process (only the shared pages): 0x10000, the layout every release used */
+        XboxBusyRange b[] = {{0x7FFE0000ull, 0x7FFE1000ull}, {0x7FFED000ull, 0x7FFEE000ull}};
+        check(xbox_layout_pick_base(b, 2, RAM, 28) == 0x10000, "windows normal: 0x10000");
+    }
     {   /* a larger map (devkit 128 MB): mirrors are cut at the contiguous window, so a base is still found */
         check(xbox_layout_pick_base(NULL, 0, 128ull * MB, 28) == 0x10000, "128 MB map: 0x10000");
     }
@@ -58,7 +73,10 @@ int main(void)
         uintptr_t real = xbox_layout_scan_base(RAM, 28);
         printf("this process: wine=%d scan base=%p\n", wine, (void *)real);
         check(real == 0 || (real % XBOX_PICK_ALIGN) == 0, "real: aligned or none");
-        if (!getenv("LAYOUT_PICK_EXPECT_WINE")) check(!wine, "real: not Wine (run on Windows)");
+        if (!getenv("LAYOUT_PICK_EXPECT_WINE")) {
+            check(!wine, "real: not Wine (run on Windows)");
+            check(real == 0x10000, "real: Windows picks 0x10000 (the early hold keeps the usual layout)");
+        }
         else check(wine, "real: Wine");
     }
     printf("layout_pick_test: %d checks, %d failed\n", checks, failures);
