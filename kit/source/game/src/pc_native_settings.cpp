@@ -1607,6 +1607,27 @@ static void report_pause_item(uint32_t object){
         return;
     }
 }
+/* 1.2.2 (owner): the Player Options / pause menu's Volume item (action 300) opens the page that is now
+ * Audio and language, so it is called that too (the game's own text said Volume). */
+static void audio_item_label(uint32_t object){
+    if(object<0x10000||object>=0x03FFF000)return;
+    uint32_t begin=guest(object+4),end=guest(object+8);
+    if(end<begin||end-begin>1024)return;
+    static uint32_t done_item,label;
+    for(uint32_t e=begin;e<end;e+=4){
+        uint32_t form=guest(e);if(form<0x10000||form>=0x03FFF000)continue;
+        uint32_t root=guest(form+0x38);if(root<0x10000||root>=0x03FFF000)continue;
+        uint32_t panel=guest(root+0x1C);if(panel<0x10000||panel>=0x03FFF000)continue;
+        for(uint32_t w=guest(panel+0x1C);w>=0x10000&&w<0x03FFF000;w=guest(w+0x18)){
+            if(guest(w)!=0x4830F0||guest(w+0x70)!=300||w==report_item.load())continue;
+            if(w==done_item)return;
+            if(!label)label=ma2_pc_wide_final(ma2_text(MA2_T_OPTIONS_AUDIO_ITEM));
+            ma2_gui_text(w,label);done_item=w;
+            fprintf(stderr,"[PC-MENU] options item %08X: Volume -> Audio and language\n",w);
+            return;
+        }
+    }
+}
 extern "C" __declspec(thread) uint32_t g_esp;   // the guest stack pointer (game thread)
 extern "C" void ma2_pc_menu_selection(uint32_t object,uint32_t selected,int activated)
 {
@@ -1648,7 +1669,7 @@ extern "C" void ma2_pc_menu_pulse(uint32_t object,uint32_t vtable)
         if(modal_available())ma2_gui_footer_fit(0,0,english);
         uint32_t kb_owner=0;if(ma2_gui_keyboard_dialog(&kb_owner))ma2_gui_footer_fit(0,guest(kb_owner+0x23C),english);
     }
-    if(vtable==0x4827B0&&!opened)report_pause_item(object);
+    if(vtable==0x4827B0&&!opened){report_pause_item(object);audio_item_label(object);}
     reply_pulse(vtable);                     // 1.2.0: a reply waiting shows on the main menu; the pad while its box is open
     ma2_pc_input_context_update();
     sync_text_dialog();
