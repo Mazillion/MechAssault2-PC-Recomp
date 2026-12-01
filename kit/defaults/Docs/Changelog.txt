@@ -4,6 +4,14 @@ MechAssault 2 PC recompilation - changes
 You have version {{VERSION}} (build {{BUILD}}).
 
 
+1.2.3
+-----
+- Fixed the game freezing while loading a level after a long play
+  session without going back to the main menu.
+- Problem reports now show whether the game's sound ran natively or
+  through emulation.
+
+
 1.2.2
 -----
 - Language setting (Player Options > Audio and Language > Language):
