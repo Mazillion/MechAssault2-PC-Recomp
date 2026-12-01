@@ -968,7 +968,7 @@ extern long long g_apu_vp_ticks;
 extern unsigned long long g_apu_vp_voices;
 extern unsigned g_apu_vp_voices_max;
 static volatile long long g_dsp_gp_ticks,g_dsp_ep_ticks;
-static volatile long long g_dsp_gp_frames,g_dsp_gp_native,g_dsp_ep_frames,g_dsp_ep_native; /* [APU-TIME] only */
+static volatile long long g_dsp_gp_frames,g_dsp_gp_native,g_dsp_ep_frames,g_dsp_ep_native; /* [APU-TIME], [APU-NATIVE] */
 /* Native sound and the low thread plan (1.2.2). The low plan keeps the DSP thread at NORMAL priority
  * with boosts off so the interpreted GP (half a core) never preempts the game. Native GP/EP take
  * about 20 us per frame, so that reason is gone, but the APU thread still waits for the DSP thread
@@ -1052,11 +1052,50 @@ static void dsp_build_mem_view(DSPState *dsp, DspMemView *view)
     view->scratch_rw=scratch_rw;
     view->scratch_opaque=dsp;
 }
+/* Native sound status in every log (1.2.2): player reports carry the log, so it must say whether the
+ * sound ran natively without RECOMP_AUDIO_STATS. Logs when each stage (GP, EP) first runs natively,
+ * when a stage leaves or rejoins the native path after that (EP reason: 1 program not recognised,
+ * 2 Pro Logic / AC-3 / boot mode, 3 memory layout; at most 16 changes a stage), and a running total
+ * after 10 s and then every 5 minutes. Called only from dsp_run_frame, so one thread at a time. */
+static void dsp_native_status(bool gp_ran,bool gp_nat,bool ep_ran,bool ep_nat)
+{
+    static int gp_state=-1,ep_state=-1,gp_changes,ep_changes;
+    static long long next_summary=15000;            /* GP frames: 1500 a second */
+    if(!g_dsp_native.enabled || !g_dsp_native.params_loaded)return;
+    if(gp_ran && gp_state!=(int)gp_nat) {
+        if(gp_nat && gp_state<0)
+            fprintf(stderr,"[APU-NATIVE] sound mixing (GP) running natively\n");
+        else if(gp_state>=0 && gp_changes<16) {
+            gp_changes++;
+            fprintf(stderr,"[APU-NATIVE] sound mixing (GP) %s%s\n",gp_nat?"back on the native path":"on the interpreter from here",
+                    g_dsp_native.gp_fault?" (native GP stopped)":"");
+        }
+        if(gp_nat || gp_state>=0)gp_state=gp_nat;
+    }
+    if(ep_ran && ep_state!=(int)ep_nat) {
+        if(ep_nat && ep_state<0)
+            fprintf(stderr,"[APU-NATIVE] sound output (EP) running natively\n");
+        else if(ep_state>=0 && ep_changes<16) {
+            ep_changes++;
+            if(ep_nat)fprintf(stderr,"[APU-NATIVE] sound output (EP) back on the native path\n");
+            else fprintf(stderr,"[APU-NATIVE] sound output (EP) on the interpreter from here (reason %u)\n",g_dsp_native.ep_decline);
+        }
+        if(ep_nat || ep_state>=0)ep_state=ep_nat;
+    }
+    if(g_dsp_gp_frames>=next_summary) {
+        next_summary=g_dsp_gp_frames+450000;        /* 5 minutes */
+        fprintf(stderr,"[APU-NATIVE] so far: mixing (GP) native %lld of %lld frames (%.1f%%), output (EP) native %lld of %lld (%.1f%%)%s\n",
+                g_dsp_gp_native,g_dsp_gp_frames,g_dsp_gp_frames?100.0*g_dsp_gp_native/g_dsp_gp_frames:0.0,
+                g_dsp_ep_native,g_dsp_ep_frames,g_dsp_ep_frames?100.0*g_dsp_ep_native/g_dsp_ep_frames:0.0,
+                g_dsp_native.gp_fault?"; native GP stopped":"");
+    }
+}
 static uint64_t g_ep_runs,g_ep_cycles;
 static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME],
                           bool gp,bool ep_on,bool ep_run,unsigned div)
 {
     LARGE_INTEGER t0,t1,t2;QueryPerformanceCounter(&t0);t1=t2=t0;
+    bool ep_nat_frame=false;
     if(gp) {
         float scale=dsp_headroom()?DSP_HEADROOM_GAIN:1.0f;
         for(unsigned b=0;b<NUM_MIXBINS;b++)for(unsigned i=0;i<NUM_SAMPLES_PER_FRAME;i++)
@@ -1094,7 +1133,12 @@ static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PE
     }
     if(ep_run) {
         bool handled_ep=false;
-        if(g_dsp_native.enabled && g_dsp_native.params_loaded) {
+        /* Test only: RECOMP_TEST_NATIVE_EP_OFF=<from>-<to> sends EP frames <from>..<to> to the interpreter (status log check). */
+        static long long test_off_from=-2,test_off_to;
+        if(test_off_from==-2){const char*t=getenv("RECOMP_TEST_NATIVE_EP_OFF");test_off_from=-1;if(t&&sscanf(t,"%lld-%lld",&test_off_from,&test_off_to)!=2)test_off_from=-1;}
+        bool test_off=test_off_from>=0 && g_dsp_ep_frames>=test_off_from && g_dsp_ep_frames<=test_off_to;
+        if(test_off)g_dsp_native.ep_decline=9u;
+        if(g_dsp_native.enabled && g_dsp_native.params_loaded && !test_off) {
             DspMemView view;
             dsp_build_mem_view(d->ep.dsp,&view);
             uint32_t *pram=d->ep.dsp->core.mapped_pram?d->ep.dsp->core.mapped_pram:d->ep.dsp->core.pram;
@@ -1113,7 +1157,9 @@ static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PE
             g_ep_runs++;g_ep_cycles+=g_dbg.ep.cycles;
         }
         QueryPerformanceCounter(&t2);
+        ep_nat_frame=handled_ep;
     }
+    dsp_native_status(gp,g_dsp_native_last!=0,ep_run,ep_nat_frame);
     g_dsp_gp_ticks+=t1.QuadPart-t0.QuadPart+apu_test_slow(t2.QuadPart-t0.QuadPart);g_dsp_ep_ticks+=t2.QuadPart-t1.QuadPart;
 }
 
