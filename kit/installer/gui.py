@@ -561,6 +561,8 @@ class App:
         if isinstance(res, Exception):
             res = precheck.ImageResult(False, 'read_error', 'Couldn\'t read the file: %s.' % res, 'Can\'t read the file')
         self.disc_checking = False; self.image = res
+        if not res.ok and isinstance(res.info, dict) and 'xbe' in res.info:      # 1.2.3: which edition, for a report
+            print('ui: disc image refused (%s): ma2.xbe %s' % (res.code, precheck.describe_xbe(res.info['xbe'])), flush=True)
         self.want_focus = 'primary' if res.ok else 'zone'
         self.render()
 

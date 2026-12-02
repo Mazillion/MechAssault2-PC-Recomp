@@ -2368,6 +2368,9 @@ class Installer:
     def disc(self):
         res = precheck.validate_image(self.xiso, RELEASE)
         if not res.ok:
+            if 'xbe' in res.info:                    # 1.2.3: the report records which edition the disc is
+                line = '%s: %s' % (RELEASE['xbe'], precheck.describe_xbe(res.info['xbe']))
+                self.log('  ' + line); self.event('disc', line)
             raise Stop(res.message, 'disc')
         self.log('  %s: %s' % (self.xiso.name, res.message))
         self.log('  ma2.xbe matches the supported MechAssault 2 release.')
@@ -2426,10 +2429,59 @@ class Installer:
                 bad.append(rel); continue
             if h.hexdigest() != digest: bad.append(rel)
         if bad:
+            try:
+                self.log_extra_disc_files(root, manifest)
+                carry_on = self.only_unused_xbes_differ(root, bad, manifest)
+            except Exception as e:                   # never in the way of the damage verdict below
+                self.log('  (could not check the differing files: %s)' % e); carry_on = False
+            if carry_on: return
+        if bad:
             self.log('  damaged or missing: %s' % ', '.join(bad[:50]))
             raise Stop('These files from your disc image are damaged: %s. Dump the disc again (clean it first) and choose the new image.'
                        % (', '.join(bad[:5]) + (' (and %d more)' % (len(bad) - 5) if len(bad) > 5 else '')), 'disc')
         self.log('  all %d disc files match the supported disc.' % len(manifest))
+
+    XBE_CASES = {'modified': 'a modified copy (same title, region and version as the supported disc)',
+                 'other_edition': 'from another edition of the disc (a different region or version), or modified',
+                 'other_title': 'a different program, not the one from the MechAssault 2 disc'}
+
+    def log_extra_disc_files(self, root, manifest):
+        """1.2.3: names of files the image has that the supported disc does not (a repacked image adds some); up to 10, for the report."""
+        known = {r.lower() for r in manifest}
+        extra = sorted(r for r in (p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file())
+                       if r.lower() not in known and not r.lower().startswith('texture_packs/'))
+        if extra:
+            self.log('  files that are not on the supported disc: %s' % (', '.join(extra[:10]) + (' (and %d more)' % (len(extra) - 10) if len(extra) > 10 else '')))
+
+    def only_unused_xbes_differ(self, root, bad, manifest):
+        """1.2.3 (report GORMM4: two images, only default.xbe "damaged", same size): the files that differ are Xbox programs the PC
+        version never runs (every .xbe except ma2.xbe: the disc launcher, updaters, demos) and each still has a readable XBE header.
+        Then the dump is not damaged: ma2.xbe and every data file match, so the install goes on, and the log says what the program
+        is (modified, another edition, another program) with its certificate fields. Each differing .xbe's fields are logged in any
+        case (the report records which edition it is). True = carry on; False = real damage (the caller stops as before)."""
+        found, unused = [], True
+        for rel in bad:
+            if not rel.lower().endswith('.xbe') or rel.lower() == RELEASE['xbe'].lower():
+                unused = False; continue
+            d = None
+            try:
+                with open(root / rel, 'rb') as fh: d = precheck.xbe_details(fh.read(0x2000))
+                size = (root / rel).stat().st_size
+            except OSError:
+                size = None
+            if d is None: unused = False
+            found.append((rel, d, size))
+        for rel, d, size in found:
+            line = '%s: %s, %d bytes' % (rel, precheck.describe_xbe(d), size) if size is not None else '%s: missing' % rel
+            self.log('  ' + line); self.event('disc', line)
+        if not unused or not found: return False
+        for rel, d, _ in found:
+            self.log('  %s differs from the supported disc: %s.' % (rel, self.XBE_CASES[precheck.xbe_case(d)]))
+        names = ', '.join(rel for rel, _, _ in found)
+        others = sum(1 for r in manifest if r not in bad and r.lower() != RELEASE['xbe'].lower())
+        self.log('  The PC version does not use %s. %s and the other %d disc files match the supported disc, so the install goes on.'
+                 % (names, RELEASE['xbe'], others))
+        return True
 
     def extract(self):
         tk = self.ensure_toolkit()
