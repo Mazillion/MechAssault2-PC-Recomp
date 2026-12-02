@@ -10,6 +10,9 @@ You have version {{VERSION}} (build {{BUILD}}).
   session without going back to the main menu.
 - Keyboard and mouse hijack prompts are easier to read.
 - Improved logging for diagnosing sound issues.
+- Fixed a crash that could happen when a 'Mech was destroyed.
+- The installer no longer stops with "damaged" when only the disc's
+  default.xbe file is different. The PC version doesn't use that file.
 
 
 1.2.2
