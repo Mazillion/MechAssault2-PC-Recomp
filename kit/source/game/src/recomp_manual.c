@@ -1439,6 +1439,96 @@ int32_t ma2_dot_beam(int32_t orig, uint32_t src, uint32_t victim)
     return dot_apply(orig, src, victim, (double)DOT_U32(src + 0x148), 'C');
 }
 
+/* RaySortGuard (RECOMP_RAY_SORT_GUARD, default on; 0 = up to 1.2.2): sub_0008E250, the nearest-first sort of a collision
+ * ray's colliders, never sorts a collider whose distance key is NaN (ma2_ray_sort_guard.h, crash report EWLMNY). Hooked
+ * at its entry: esi = ma2_ray_sort_guard(edi = first, esi = last, esp; the functor = the ray origin at esp+4). Each time it
+ * moves colliders it logs one [RAY-SORT] line (the first 8, then every 256th). RECOMP_TEST_RAY_SORT_NAN=<n> (test hook,
+ * off by default): at the n-th sort, the game's own sort code also sorts a made-up array of 33 colliders, one with a NaN
+ * centre, in an order that makes the unguarded insertion pass run off the front (into a word 0xED5BE8A0, the one in the
+ * player's dump): with the guard off that faults in sub_0008EA20 as the report did; with it on the sort finishes. */
+#include "ma2_ray_sort_guard.h"
+void sub_0008E250(void);
+static int rsg_ok(void *ctx, uint32_t va, uint32_t len)
+{
+    (void)ctx;
+    return va >= 0x10000u && va < 0x3FFF000u && len < 0x100000u && va + len <= 0x3FFF000u;
+}
+static uint32_t rsg_rd(void *ctx, uint32_t va) { (void)ctx; return *(volatile uint32_t *)(g_xbox_mem_offset + va); }
+static void rsg_wr(void *ctx, uint32_t va, uint32_t v) { (void)ctx; *(volatile uint32_t *)(g_xbox_mem_offset + va) = v; }
+static const ma2_rsg_mem g_rsg_mem = { 0, rsg_ok, rsg_rd, rsg_wr };
+static int g_rsg_in_test;
+static void rsg_test(uint32_t sp, int guard_on)
+{
+    /* collider distances from the ray origin, -1 = the NaN one (found with a model of sub_0008E250; 33 is the fewest) */
+    static const int d[33] = { 31, 1, 11, 19, 2, 21, 24, 32, 14, 10, 13, 25, 16, 4, 17, 12, -1, 6, 29, 20, 15, 28, 27, 18,
+                               9, 7, 3, 30, 23, 8, 5, 26, 22 };
+    const uint32_t n = 33, sentinel = 0xED5BE8A0u;
+    float o[3];
+    uint32_t r_eax = g_eax, r_ecx = g_ecx, r_edx = g_edx, r_ebx = g_ebx, r_esi = g_esi, r_edi = g_edi;
+    uint32_t r_esp = g_esp, r_ebp = g_ebp, r_seh = g_seh_ebp, base, arr, cen, i, k, ok = 1;
+    for (k = 0; k < 3; k++) { uint32_t b = rsg_rd(0, sp + 4 + 4 * k); memcpy(&o[k], &b, 4); }
+    base = ((sp - 0x1000u) & ~15u);            /* below the live frame: [sentinel][33 pointers] ... [33 centres] */
+    arr = base + 4; cen = base + 0x200;
+    rsg_wr(0, base, sentinel);
+    for (i = 0; i < n; i++) {
+        float c[3] = { o[0] + (float)(d[i] < 0 ? 0 : d[i]), o[1], o[2] };
+        uint32_t b;
+        if (d[i] < 0) { b = 0x7FC00000u; memcpy(&c[2], &b, 4); }
+        for (k = 0; k < 3; k++) { memcpy(&b, &c[k], 4); rsg_wr(0, cen + 16 * i + 4 * k, b); }
+        rsg_wr(0, arr + 4 * i, cen + 16 * i - 0xF0u);          /* "collider" whose +0xF0 is centre i */
+    }
+    fprintf(stderr, "[RAY-SORT] test: the game's sort on 33 colliders, one with a NaN centre, guard %s\n", guard_on ? "on" : "off");
+    fflush(stderr);
+    g_esp = base - 0x40u;
+    g_esp -= 12;
+    for (k = 0; k < 3; k++) { uint32_t b; memcpy(&b, &o[k], 4); rsg_wr(0, g_esp + 4 * k, b); }
+    g_esp -= 4; rsg_wr(0, g_esp, 0x0008DFC6u);                 /* the return address of the game's own call */
+    g_edi = arr; g_esi = arr + 4 * n; g_ebx = 0; g_ebp = g_seh_ebp = base - 0x40u;
+    g_rsg_in_test = 1;
+    sub_0008E250();
+    g_rsg_in_test = 0;
+    for (i = 1; i < n; i++) {                                  /* the finite ones in order, the NaN one last */
+        uint32_t a = rsg_rd(0, arr + 4 * (i - 1)), b = rsg_rd(0, arr + 4 * i);
+        float fa, fb;
+        uint32_t ba = rsg_rd(0, a + 0xF0u), bb = rsg_rd(0, b + 0xF0u);
+        memcpy(&fa, &ba, 4); memcpy(&fb, &bb, 4);
+        if (i < n - 1 && !(fa < fb)) ok = 0;
+    }
+    if (!ma2_rsg_nan_key(&g_rsg_mem, rsg_rd(0, arr + 4 * (n - 1)), o[0], o[1], o[2])) ok = 0;
+    fprintf(stderr, "[RAY-SORT] test: sort finished, sentinel %s, order %s\n",
+            rsg_rd(0, base) == sentinel ? "intact" : "OVERWRITTEN", ok ? "ok (nearest first, NaN last)" : "WRONG");
+    fflush(stderr);
+    g_eax = r_eax; g_ecx = r_ecx; g_edx = r_edx; g_ebx = r_ebx; g_esi = r_esi; g_edi = r_edi;
+    g_esp = r_esp; g_ebp = r_ebp; g_seh_ebp = r_seh;   /* xmm: the sort the game is about to run clobbers them too */
+}
+uint32_t ma2_ray_sort_guard(uint32_t first, uint32_t last, uint32_t sp)
+{
+    static int on = -1;
+    static long test_at = 0, calls = 0, hits = 0;
+    uint32_t moved = 0, which = 0, end, b[3];
+    float o[3];
+    int k;
+    if (on < 0) {
+        const char *t = getenv("RECOMP_TEST_RAY_SORT_NAN");
+        on = dot_env("RECOMP_RAY_SORT_GUARD", 1);
+        test_at = t && *t ? atol(t) : 0;
+    }
+    if (test_at > 0 && !g_rsg_in_test && ++calls == test_at) rsg_test(sp, on);
+    if (!on || !rsg_ok(0, sp + 4, 12)) return last;
+    for (k = 0; k < 3; k++) { b[k] = rsg_rd(0, sp + 4 + 4 * k); memcpy(&o[k], &b[k], 4); }
+    end = ma2_rsg_partition(&g_rsg_mem, first, last, o[0], o[1], o[2], &moved, &which);
+    if (moved && (++hits <= 8 || !(hits & 255))) {
+        uint32_t vt = rsg_ok(0, which, 0x130) ? rsg_rd(0, which) : 0, owner = vt ? rsg_rd(0, which + 0x128u) : 0;
+        fprintf(stderr, "[RAY-SORT] %u of %u colliders have a NaN distance; sorted the rest (#%ld): collider %08X vt %08X "
+                "centre %08X %08X %08X owner %08X vt %08X ray from %08X %08X %08X, ray cast from %08X\n",
+                moved, (last - first) / 4u, hits, which, vt,
+                vt ? rsg_rd(0, which + 0xF0u) : 0, vt ? rsg_rd(0, which + 0xF4u) : 0, vt ? rsg_rd(0, which + 0xF8u) : 0,
+                owner, rsg_ok(0, owner, 4) ? rsg_rd(0, owner) : 0, b[0], b[1], b[2], rsg_ok(0, sp + 0x98u, 4) ? rsg_rd(0, sp + 0x98u) : 0);
+        fflush(stderr);
+    }
+    return end;
+}
+
 /* RECOMP_LENS_TRACE=1 (diagnostic, off by default): MAModSubObjectLensFilter updates (sub_0013FC88) and lens
  * filter draws (sub_000AFCB0) with the game clock, to see whether a drawn screen flash is still being faded. */
 static int lens_trace_on(void)
