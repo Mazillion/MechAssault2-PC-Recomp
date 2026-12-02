@@ -138,7 +138,45 @@ def xbe_certificate(head):
     except struct.error:
         return None
 
-MAGICS = ((b'PK\x03\x04', 'zip'), (b'7z\xbc\xaf\x27\x1c', '7z'), (b'Rar!', 'rar'), (b'\x1f\x8b', 'gz'))
+# 1.2.3 (report GORMM4): the plain fields of an XBE certificate, so a log says which edition a player's file is from.
+XBE_REGIONS = ((0x1, 'North America'), (0x2, 'Japan'), (0x4, 'rest of world'), (0x80000000, 'test'))
+
+def xbe_details(head):
+    """{'title_id', 'title', 'media', 'region', 'disc', 'version'} from the first bytes of an XBE, or None. Only the plain header
+    fields (title ID and name, allowed media, region, disc number, version): never the keys stored after them."""
+    try:
+        if head[:4] != b'XBEH': return None
+        base = struct.unpack_from('<I', head, 0x104)[0]; cert = struct.unpack_from('<I', head, 0x118)[0] - base
+        if not 0 < cert < len(head) - 0xB0: return None
+        name = bytes(head[cert + 0x0C:cert + 0x5C]).decode('utf-16-le', 'replace').split('\0')[0]
+        title_id, = struct.unpack_from('<I', head, cert + 0x08)
+        media, region = struct.unpack_from('<II', head, cert + 0x9C)
+        disc, version = struct.unpack_from('<II', head, cert + 0xA8)
+        return {'title_id': title_id, 'title': ''.join(c for c in name if c.isprintable())[:40], 'media': media,
+                'region': region, 'disc': disc, 'version': version}
+    except (struct.error, TypeError):
+        return None
+
+def xbe_region_words(mask):
+    words = [w for bit, w in XBE_REGIONS if mask & bit]
+    return ', '.join(words) if words else 'none'
+
+def describe_xbe(d):
+    """One log line of xbe_details(): 'title ID 4D53006B "Name", region 00000007 (...), version 6, disc 0, allowed media 00000202'."""
+    if not d: return 'no readable XBE header'
+    return ('title ID %08X "%s", region %08X (%s), version %d, disc %d, allowed media %08X'
+            % (d['title_id'], d['title'], d['region'], xbe_region_words(d['region']), d['version'], d['disc'], d['media']))
+
+def xbe_case(d):
+    """What an XBE that differs from the supported disc's is, from its certificate: 'modified' (the same title ID, region and
+    version as the supported disc, so the program itself was changed), 'other_edition' (MechAssault 2's title ID with another
+    region or version), 'other_title' (another program), or None (no readable header: damage)."""
+    if not d: return None
+    if d['title_id'] != SUPPORTED_TITLE_ID: return 'other_title'
+    if d['region'] != SUPPORTED_REGION or d['version'] != SUPPORTED_VERSION: return 'other_edition'
+    return 'modified'
+
+MAGICS =((b'PK\x03\x04', 'zip'), (b'7z\xbc\xaf\x27\x1c', '7z'), (b'Rar!', 'rar'), (b'\x1f\x8b', 'gz'))
 
 def _judge_xbe(data, release, info, ok_message, what='disc image'):
     """The verdict on the bytes of ma2.xbe, whether they came from a disc image or from a folder copied from the disc."""
@@ -147,6 +185,7 @@ def _judge_xbe(data, release, info, ok_message, what='disc image'):
     if got == release['xbe_sha256']:
         return ImageResult(True, 'ok', ok_message, 'MechAssault 2 (US retail) recognised', info)
     cert = xbe_certificate(data[:0x2000])
+    info['xbe'] = xbe_details(data[:0x2000])            # 1.2.3: install.py logs it (which edition the player's disc is)
     if cert and cert[0] != SUPPORTED_TITLE_ID:
         return ImageResult(False, 'wrong_title', 'This is an Xbox %s, but not MechAssault 2 (it looks like title ID %08X).'
                            % (what, cert[0]), 'Not MechAssault 2', info)
