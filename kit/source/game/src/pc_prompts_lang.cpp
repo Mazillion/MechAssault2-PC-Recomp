@@ -167,7 +167,7 @@ bool read_text_tables(const std::vector<uint8_t> &d, const char *language, Table
         int32_t file = (int32_t)rd32(d, od + i * 24 + 20);
         if (file < 0 || (uint32_t)file >= nf) continue;
         std::string path;
-        for (int32_t at = (int32_t)i, guard = 0; at >= 0 && (uint32_t)at < nd && guard < 64; guard++) {
+        for (int32_t at = (int32_t)i, guard = 0; at >= 0 && (uint32_t)at < nd && guard < 64 && path.size() < 512; guard++) {
             std::string part = name(rd32(d, od + at * 24 + 16));
             while (!part.empty() && (part.back() == '\\' || part.back() == '/')) part.pop_back();
             while (!part.empty() && (part.front() == '\\' || part.front() == '/')) part.erase(part.begin());
