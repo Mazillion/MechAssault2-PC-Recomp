@@ -90,7 +90,7 @@ struct Json {
     std::string value(int i) const {return i>=0?text.substr(tokens[i].start,tokens[i].end-tokens[i].start):std::string();}
     int member(int object,const char *key) const {
         if(object<0 || tokens[object].type!=JSMN_OBJECT)return -1;
-        for(int i=object+1;i<after[object];){int v=i+1;if(value(i)==key)return v;i=after[v];}return -1;
+        for(int i=object+1;i<after[object];){int v=i+1;if(v>=after[object])return -1;if(value(i)==key)return v;i=after[v];}return -1;   /* a key with no value: not found */
     }
     std::string string(int object,const char *key) const {
         int i=member(object,key);return i>=0&&tokens[i].type==JSMN_STRING?value(i):std::string();
@@ -130,7 +130,7 @@ void read_index(Pack &p,const fs::path &folder,int scale) {
     if(j.number(0,"schema")!=1 || j.number(0,"scale")!=(unsigned)scale)throw std::runtime_error("unsupported pack schema/scale");
     int resources=j.member(0,"resources");if(resources<0 || j.tokens[resources].type!=JSMN_OBJECT)throw std::runtime_error("missing resources");
     for(int i=resources+1;i<j.after[resources];){
-        int object=i+1;i=j.after[object];Resource r;
+        int object=i+1;if(object>=j.after[resources])break;i=j.after[object];Resource r;
         r.file=j.string(object,"dds_file");r.sha=j.string(object,"dds_sha256");r.name=j.string(object,"name");r.kind=j.string(object,"kind");
         r.width=j.number(object,"original_width");r.height=j.number(object,"original_height");r.depth=j.number(object,"original_depth",1);
         r.frames=j.number(object,"frames",1);r.mips=j.number(object,"mip_levels");r.scale=scale;r.folder=folder;
