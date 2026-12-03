@@ -25,7 +25,7 @@ static int fuzz_one(const uint8_t *data, size_t size)
     char ini[MAX_PATH];
     const char *d = getenv("FUZZ_TEMP");
     char full[MAX_PATH];
-    snprintf(ini, sizeof ini, "%s\settings_%lu.ini", d && *d ? d : ".", (unsigned long)_getpid());
+    snprintf(ini, sizeof ini, "%s\\settings_%lu.ini", d && *d ? d : ".", (unsigned long)_getpid());
     GetFullPathNameA(ini, MAX_PATH, full, nullptr);
     FILE *f = fopen(full, "wb");
     if (!f) abort();
