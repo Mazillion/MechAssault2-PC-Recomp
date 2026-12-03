@@ -477,7 +477,7 @@ static bool gamepad_connected(){
     return xbox_InputAnyPadConnected()!=FALSE;
 }
 // A table row with printf arguments (the row's placeholders are checked against English by gen_pc_strings.py).
-template<class... A> static std::wstring fmt(Ma2PcText id,A... args){wchar_t b[512];swprintf_s(b,ma2_text(id),args...);return b;}
+template<class... A> static std::wstring fmt(Ma2PcText id,A... args){wchar_t b[512];_snwprintf_s(b,_TRUNCATE,ma2_text(id),args...);return b;}   // _TRUNCATE: a long value is cut, not a fast-fail
 static const wchar_t *yesno(PcSetting s,int fallback){return ma2_text(pc_setting_get(s,fallback)?MA2_T_ON:MA2_T_OFF);}
 /* Optional content the installer may not have produced: the Enhancer's 2x/4x texture packs and
  * its 2x cutscene videos. Only installed choices are offered (same paths as the loaders:
@@ -673,7 +673,7 @@ static std::string msg_utf8(const std::wstring &w){int n=WideCharToMultiByte(CP_
     std::string s(n>0?n-1:0,'\0');if(n>1)WideCharToMultiByte(CP_UTF8,0,w.c_str(),-1,s.data(),n,nullptr,nullptr);return s;}
 static std::wstring msg_wide(const std::string &s){int n=MultiByteToWideChar(CP_UTF8,0,s.c_str(),-1,nullptr,0);
     std::wstring w(n>0?n-1:0,L'\0');if(n>1)MultiByteToWideChar(CP_UTF8,0,s.c_str(),-1,w.data(),n);return w;}
-static std::wstring msg_format(const wchar_t *pattern,const std::wstring &value){wchar_t b[256];swprintf_s(b,pattern,value.c_str());return b;}
+static std::wstring msg_format(const wchar_t *pattern,const std::wstring &value){wchar_t b[256];_snwprintf_s(b,_TRUNCATE,pattern,value.c_str());return b;}   // messages.txt keys can be any length
 // "Nov 26" in the running language (English: as ma2_msg_short_date)
 static std::wstring msg_date_wide(int mo,int d){
     std::wstring date=ma2_text(MA2_T_DATE_SHORT);
@@ -705,7 +705,7 @@ static std::string msg_title_shown(const InboxMsg &m){
         int y=0,mo=0,d=0;size_t slash=m.key.find('/');
         if(slash!=std::string::npos&&sscanf_s(m.sent.c_str(),"%d-%d-%d",&y,&mo,&d)==3&&mo>=1&&mo<=12&&d>=1&&d<=31){
             std::wstring date=msg_date_wide(mo,d);
-            wchar_t b[256];swprintf_s(b,ma2_text(MA2_T_REPLY_HEAD),msg_wide(m.key.substr(0,slash)).c_str(),date.c_str());
+            wchar_t b[256];_snwprintf_s(b,_TRUNCATE,ma2_text(MA2_T_REPLY_HEAD),msg_wide(m.key.substr(0,slash)).c_str(),date.c_str());
             return msg_utf8(b);
         }
     }
@@ -1447,7 +1447,7 @@ static std::wstring row_text(int row)
     wchar_t text[256];text[0]=0;
     // "Label:  value" (the game's own label words where it has them, e.g. Vibration: and Language)
     auto lv=[&](Ma2PcText label,const std::wstring &value){std::wstring l=ma2_text(label);while(!l.empty()&&(l.back()==L':'||l.back()==L' '||l.back()==0xFF1A))l.pop_back();
-        swprintf_s(text,ma2_text(MA2_T_LABEL_VALUE),l.c_str(),value.c_str());};
+        _snwprintf_s(text,_TRUNCATE,ma2_text(MA2_T_LABEL_VALUE),l.c_str(),value.c_str());};
     if(page==0) switch(row){
     case 0:lv(MA2_T_WINDOW_MODE,ma2_text(fullscreen?MA2_T_BORDERLESS:MA2_T_WINDOWED));break;
     case 1:if(output_width==640&&output_height==480)lv(MA2_T_RESOLUTION,ma2_text(MA2_T_RES_ORIGINAL));
