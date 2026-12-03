@@ -3932,13 +3932,20 @@ static int bridge_handle_is_async(uint32_t token)
     return 0;
 }
 
-/* Off unless RECOMP_ASYNC_IO is set, so the two behaviours stay comparable
- * rather than one being swapped in blind. */
+/* Off unless RECOMP_ASYNC_IO is on, so the two behaviours stay comparable
+ * rather than one being swapped in blind. main.c sets it to 1 when it is not
+ * set. Up to 1.2.3 any value turned it on, RECOMP_ASYNC_IO=0 included; the
+ * value is read now (env_switch.h), and the off case says so once. */
+#include "env_switch.h"
 static int bridge_async_io_enabled(void)
 {
     static int on = -1;
-    if (on < 0)
-        on = getenv("RECOMP_ASYNC_IO") ? 1 : 0;
+    if (on < 0) {
+        on = env_switch_on(getenv("RECOMP_ASYNC_IO"));
+        if (!on)
+            fprintf(stderr, "[ASYNC-IO] off (RECOMP_ASYNC_IO): reads and writes on asynchronous handles "
+                            "return their final status at once\n");
+    }
     return on;
 }
 
