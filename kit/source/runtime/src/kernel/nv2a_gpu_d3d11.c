@@ -2646,6 +2646,69 @@ int nv2a_gpu_clear(const Nv2aGpuState *g,uint32_t mask,uint32_t color,float dept
     return 1;
 }
 
+/* Which GPU drives the screen the window is on. When that is not the GPU
+ * that renders (a monitor in the motherboard's port while a graphics card
+ * renders), every frame is copied between the GPUs before scan-out; that can
+ * stutter at any frame cap or VSync setting while the frame times stay short.
+ * Log only: the adapter list with screen counts, the screen's refresh rate,
+ * and a note when the screen hangs off another GPU. */
+static void present_note_screen_adapter(HWND window)
+{
+    IDXGIDevice *device=NULL;
+    IDXGIAdapter *render=NULL;
+    IDXGIFactory1 *factory=NULL;
+    IDXGIAdapter1 *a=NULL;
+    DXGI_ADAPTER_DESC render_desc={0};
+    WCHAR screen_gpu[128]={0},screen_name[32]={0};
+    char list[640];
+    int o=0,found=-1,found_renders=0;
+    HMONITOR monitor=MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST);
+    if(FAILED(ID3D11Device_QueryInterface(s.device,&IID_IDXGIDevice,(void **)&device)))return;
+    if(FAILED(IDXGIDevice_GetAdapter(device,&render)) || FAILED(IDXGIAdapter_GetDesc(render,&render_desc)) ||
+       FAILED(CreateDXGIFactory1(&IID_IDXGIFactory1,(void **)&factory))) {
+        RELEASE(render);RELEASE(device);return;
+    }
+    list[0]=0;
+    for(UINT i=0;i<8 && IDXGIFactory1_EnumAdapters1(factory,i,&a)!=DXGI_ERROR_NOT_FOUND;i++) {
+        DXGI_ADAPTER_DESC1 d={0};
+        UINT screens=0;
+        if(SUCCEEDED(IDXGIAdapter1_GetDesc1(a,&d)) && !(d.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)) {
+            const int renders=d.AdapterLuid.LowPart==render_desc.AdapterLuid.LowPart &&
+                              d.AdapterLuid.HighPart==render_desc.AdapterLuid.HighPart;
+            IDXGIOutput *output=NULL;
+            for(UINT j=0;j<16 && IDXGIAdapter1_EnumOutputs(a,j,&output)!=DXGI_ERROR_NOT_FOUND;j++) {
+                DXGI_OUTPUT_DESC od={0};
+                screens++;
+                if(found<0 && SUCCEEDED(IDXGIOutput_GetDesc(output,&od)) && od.Monitor==monitor) {
+                    found=(int)i;found_renders=renders;
+                    wcsncpy(screen_gpu,d.Description,127);
+                    wcsncpy(screen_name,od.DeviceName,31);
+                }
+                RELEASE(output);
+            }
+            if(o<(int)sizeof(list)-160)
+                o+=snprintf(list+o,sizeof(list)-(size_t)o,"%s%u %ls (%u screen%s%s)",o?" | ":"",i,
+                    d.Description,screens,screens==1?"":"s",renders?", renders":"");
+        }
+        RELEASE(a);
+    }
+    RELEASE(factory);RELEASE(render);RELEASE(device);
+    fprintf(stderr,"[GPU-D3D11] adapters: %s\n",list);
+    if(found<0) {
+        fprintf(stderr,"[GPU-D3D11] screen: no adapter lists the window's screen\n");
+        return;
+    }
+    DEVMODEW mode={0};
+    mode.dmSize=sizeof(mode);
+    const DWORD hz=EnumDisplaySettingsW(screen_name,ENUM_CURRENT_SETTINGS,&mode)?mode.dmDisplayFrequency:0;
+    fprintf(stderr,"[GPU-D3D11] screen: %ls %lux%lu %lu Hz on adapter %d %ls%s\n",screen_name,
+        (unsigned long)mode.dmPelsWidth,(unsigned long)mode.dmPelsHeight,(unsigned long)hz,found,screen_gpu,
+        found_renders?" (the rendering GPU)":"");
+    if(!found_renders)
+        fprintf(stderr,"[GPU-D3D11] note: the screen is connected to %ls but %ls renders: each frame is copied "
+            "between the GPUs, which can stutter at any frame cap\n",screen_gpu,render_desc.Description);
+}
+
 /* Keep the completed image on the GPU. DXGI's flip model handles composition,
  * borderless fullscreen, and variable refresh without a staging/GDI round trip.
  * This runs on the same thread as the immediate context; the window thread
@@ -2715,6 +2778,7 @@ static int present_init(HWND window)
     if(FAILED(hr))goto failure;
     s.window=window;
     fprintf(stderr,"[GPU-D3D11] Native flip presentation: vsync=%d, tearing=%d\n",s.vsync,tearing);
+    present_note_screen_adapter(window);
     return 1;
 failure:
     RELEASE(factory5);RELEASE(factory);RELEASE(vs);RELEASE(ps);RELEASE(errors);
