@@ -3,6 +3,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include "../core/gamedata.h"
@@ -130,8 +131,9 @@ void Settings::reset_testing() { quick_test = true; }
 
 static float ini_float(const IniFile& ini, const char* sec, const char* key, float def, float lo, float hi) {
     std::string v = ini.get(sec, key);
-    if (v.empty()) return def;
-    return std::clamp(float(atof(v.c_str())), lo, hi);
+    const float f = float(atof(v.c_str()));
+    if (v.empty() || !std::isfinite(f)) return def;   // "nan" / "inf" in a hand-edited file would pass std::clamp
+    return std::clamp(f, lo, hi);
 }
 
 void Settings::load() {
