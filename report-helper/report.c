@@ -579,6 +579,8 @@ static int botrec_scrub(const Buf *in, Buf *out, char *note, size_t note_n, size
         uint32_t hdr[4]; memcpy(hdr, in->p + pos, 16);
         if (hdr[0] != 0x31425242u || pos + 16 + hdr[2] > in->n) break;      /* cut short: the game was still writing */
         const unsigned char *data = (const unsigned char *)in->p + pos + 16;
+        /* a damaged block: a stored one must be exactly its bytes; none unpacks past 64 MB */
+        if ((!hdr[3] && hdr[1] != hdr[2]) || hdr[1] > (64u << 20)) { ok = 0; snprintf(note, note_n, "a block could not be unpacked"); break; }
         unsigned char *raw = (unsigned char *)malloc(hdr[1] ? hdr[1] : 1);
         if (!raw) { ok = 0; break; }
         if (hdr[3]) {
@@ -1252,12 +1254,13 @@ static const char *json_read_str(const char *p, Buf *out) {
     for (p++; *p && *p != '"'; ) {
         if (*p != '\\') { buf_addc(out, *p++); continue; }
         p++;
+        if (!*p) return NULL;                           /* a backslash at the very end: never read past the answer */
         if (*p == 'u') {
             unsigned v = 0;
             for (int i = 1; i <= 4; i++) { char ch = p[i]; v = v * 16 + (unsigned)(ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : 0); if (!ch) return NULL; }
             p += 5;
             wchar_t w[3] = { (wchar_t)v, 0, 0 };
-            if (v >= 0xD800 && v < 0xDC00 && p[0] == '\\' && p[1] == 'u') {
+            if (v >= 0xD800 && v < 0xDC00 && p[0] == '\\' && p[1] == 'u' && p[2] && p[3] && p[4] && p[5]) {
                 char hx[5] = { p[2], p[3], p[4], p[5], 0 }; unsigned lo = (unsigned)strtoul(hx, NULL, 16);
                 if (lo >= 0xDC00 && lo < 0xE000) { w[1] = (wchar_t)lo; p += 6; }
             }
