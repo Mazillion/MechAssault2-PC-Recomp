@@ -917,7 +917,8 @@ def uninstall_plan(dest, delete_user_data=False):
         raise Stop('%s is a drive, not an install folder; nothing was deleted.' % dest)
     stamp = precheck.read_stamp(dest) or {}
     ours = (GAME_LNK, EDITOR_LNK, REPORT_LNK, UPDATE_LNK) + tuple(OLD_LNKS)      # 1.2.0: and the names before the rename
-    shortcuts = [Path(s) for s in stamp.get('shortcuts', []) if isinstance(s, str) and Path(s).name in ours and Path(s).is_file()]
+    listed = stamp.get('shortcuts') if isinstance(stamp.get('shortcuts'), list) else []
+    shortcuts = [Path(s) for s in listed if isinstance(s, str) and Path(s).name in ours and Path(s).is_file()]
     caches = [p for p in (local / 'ShaderCache', local / 'NavCache', local / 'Cache', Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local') / 'xboxrecomp' / 'shader-cache')
               if p.exists()]
     try: build = kept_build_folder(dest)            # 1.1.7: the kept build folder outside the install folder (a plain path), when ours
@@ -1366,8 +1367,8 @@ def kept_build_folder(dest):
     """The plain-path build folder an install in `dest` uses or used (cache.json / the state files), when it is one of ours."""
     work = Path(dest) / '_work'
     for name in (CACHE_FILE, 'state.json', 'state.finished.json'):
-        j = precheck.read_json(work / name) or {}
-        r = j.get('root') or j.get('build_root')
+        j = precheck.read_json(work / name)
+        r = (j.get('root') or j.get('build_root')) if isinstance(j, dict) else None
         if isinstance(r, str) and Path(r).name.startswith(BUILD_PREFIX) and Path(r).is_dir(): return Path(r)
     return None
 
@@ -2091,6 +2092,8 @@ class Installer:
                 self.state = json.loads(state_file.read_text(encoding='utf-8'))
             except ValueError:
                 self.state = {'done': []}
+            if not isinstance(self.state, dict): self.state = {'done': []}             # a damaged record: started again
+            if not isinstance(self.state.get('done'), list): self.state['done'] = []
             self.log('Resuming the install in %s (finished steps are kept).' % self.dest)
             self.note_unclean_end()                # 1.1.6: the last run ended without a stop (power loss, shutdown, killed)?
             if not self.xiso and self.state.get('xiso'): self.xiso = Path(self.state['xiso'])
@@ -3763,7 +3766,7 @@ def launcher_missing_extras(dest, textures, videos):
     try: have = (precheck.read_stamp(Path(dest)) or {}).get('options') or {}
     except Exception: have = {}
     if not isinstance(have, dict): have = {}
-    got = set(have.get('textures') or [])
+    got = {t for t in have.get('textures') or [] if isinstance(t, str)} if isinstance(have.get('textures'), list) else set()
     out = ['enhanced textures %s' % s for s in sorted(set(textures)) if s not in got]
     if videos and not have.get('videos'): out.append('enhanced cutscenes')
     return out

@@ -426,7 +426,8 @@ def handoff_dest():
 def shortcut_kinds(stamp, known_folder):
     """The --shortcuts kinds an install had (desktop, start, editor) from its stamp, for the command-line handoff."""
     kinds = []
-    for s in (stamp or {}).get('shortcuts') or []:
+    listed = (stamp or {}).get('shortcuts') if isinstance(stamp, dict) else None
+    for s in listed if isinstance(listed, list) else []:
         p = Path(str(s))
         for where in ('desktop', 'start'):
             try:

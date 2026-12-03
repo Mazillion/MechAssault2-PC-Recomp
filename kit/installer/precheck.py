@@ -82,10 +82,12 @@ def read_json(path):
         return None
 
 def read_stamp(dest):
-    return read_json(Path(dest) / STAMP)
+    j = read_json(Path(dest) / STAMP)
+    return j if isinstance(j, dict) else None    # a damaged record (not an object) counts as none
 
 def read_state(dest):
-    return read_json(Path(dest) / '_work' / 'state.json')
+    j = read_json(Path(dest) / '_work' / 'state.json')
+    return j if isinstance(j, dict) else None
 
 def remembered_install():
     """The folder of the last install this PC made (installer.json), if it still exists."""
