@@ -157,8 +157,9 @@ bool read_text_tables(const std::vector<uint8_t> &d, const char *language, Table
     // and zero-terminated UTF-16LE strings (the layout pc_lang.cpp reads Persistent.mgText with).
     if (d.size() < 44 || memcmp(d.data(), "mgf ", 4)) return false;
     const uint32_t nf = rd32(d, 12), of = rd32(d, 20), nd = rd32(d, 24), od = rd32(d, 32), ls = rd32(d, 36), os = rd32(d, 40);
-    if ((uint64_t)of + nf * 32ull > d.size() || (uint64_t)od + nd * 24ull > d.size() || (uint64_t)os + ls > d.size()) return false;
-    auto name = [&](uint32_t off) { std::string s; for (uint32_t i = off; i < ls && d[os + i]; i++) s += (char)d[os + i]; return s; };
+    // A damaged archive costs no more than a real one (130 rows, names under 32 characters, texts under 400).
+    if ((uint64_t)of + nf * 32ull > d.size() || (uint64_t)od + nd * 24ull > d.size() || (uint64_t)os + ls > d.size() || nd > 4096) return false;
+    auto name = [&](uint32_t off) { std::string s; for (uint32_t i = off; i < ls && i - off < 256 && d[os + i]; i++) s += (char)d[os + i]; return s; };
     std::string folder = std::string("interface/text/") + language + "/";
     for (auto &c : folder) c = (char)tolower((unsigned char)c);
     bool any = false;
@@ -183,11 +184,11 @@ bool read_text_tables(const std::vector<uint8_t> &d, const char *language, Table
             if (!memcmp(t.data() + k, "data", 4)) { base = k + 8; break; }
         if (!base) continue;
         const uint32_t count = rd32(t, base), head = rd32(t, base + 12);
-        if (head < 16 || base + head + (uint64_t)count * 8 > t.size()) continue;
+        if (head < 16 || count > 65536 || base + head + (uint64_t)count * 8 > t.size()) continue;
         for (uint32_t k = 0; k < count; k++) {
             const uint32_t id = rd32(t, base + head + k * 8), off = rd32(t, base + head + k * 8 + 4);
             std::wstring w;
-            for (size_t p = base + off; p + 1 < t.size(); p += 2) {
+            for (size_t p = base + off; p + 1 < t.size() && w.size() < 1024; p += 2) {
                 wchar_t c = (wchar_t)(t[p] | t[p + 1] << 8);
                 if (!c) break;
                 w.push_back(c);

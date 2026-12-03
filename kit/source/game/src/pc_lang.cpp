@@ -64,8 +64,9 @@ void load_game_text()
     CloseHandle(h);
     if (d.size() < 44 || memcmp(d.data(), "mgf ", 4)) { fprintf(stderr, "[LANG] text.mgf: unknown format\n"); return; }
     const uint32_t nf = rd32(d, 12), of = rd32(d, 20), nd = rd32(d, 24), od = rd32(d, 32), ls = rd32(d, 36), os = rd32(d, 40);
-    if ((uint64_t)of + nf * 32ull > d.size() || (uint64_t)od + nd * 24ull > d.size() || (uint64_t)os + ls > d.size()) return;
-    auto name = [&](uint32_t off) { std::string s; for (uint32_t i = off; i < ls && d[os + i]; i++) s += (char)d[os + i]; return s; };
+    // A damaged archive costs no more than a real one (130 rows, names under 32 characters, texts under 400).
+    if ((uint64_t)of + nf * 32ull > d.size() || (uint64_t)od + nd * 24ull > d.size() || (uint64_t)os + ls > d.size() || nd > 4096) return;
+    auto name = [&](uint32_t off) { std::string s; for (uint32_t i = off; i < ls && i - off < 256 && d[os + i]; i++) s += (char)d[os + i]; return s; };
     std::string want = std::string("interface/text/") + ini_names[running] + "/persistent.mgtext";
     std::string want_font = std::string("interface/fonts/") + ini_names[running] + "/arialunicodemsbold14.mgfont";
     for (auto &c : want) c = (char)tolower((unsigned char)c);
@@ -105,11 +106,11 @@ void load_game_text()
         if (!memcmp(t.data() + i, "data", 4)) { base = i + 8; break; }
     if (!base) { fprintf(stderr, "[LANG] %s not found in text.mgf\n", want.c_str()); return; }
     const uint32_t count = rd32(t, base), head = rd32(t, base + 12);
-    if (head < 16 || base + head + (uint64_t)count * 8 > t.size()) return;
+    if (head < 16 || count > 65536 || base + head + (uint64_t)count * 8 > t.size()) return;
     for (uint32_t i = 0; i < count; i++) {
         const uint32_t id = rd32(t, base + head + i * 8), at = rd32(t, base + head + i * 8 + 4);
         std::wstring w;
-        for (size_t k = base + at; k + 1 < t.size(); k += 2) {
+        for (size_t k = base + at; k + 1 < t.size() && w.size() < 1024; k += 2) {
             wchar_t c = (wchar_t)(t[k] | t[k + 1] << 8);
             if (!c) break;
             w.push_back(c);
