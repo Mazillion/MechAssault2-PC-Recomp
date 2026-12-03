@@ -43,6 +43,13 @@ commands at below-normal priority, for unattended runs; on a busy PC that can st
 | `switch-registry` | `tools/switch_registry.py check`, when the file exists | everything but `docs/` |
 | `leak-scan` | `tools/leak_scan.py --private DIR`, when the file exists and `--private` is given | everything, plus the private tree's commit and status |
 | `diff-check` | `git diff --check` over `base...HEAD` and over uncommitted changes (whitespace errors) | everything, plus the commit range |
+
+### linux (parked)
+
+Not part of `quick`: the Linux port is parked for 2.0. `py -3.13 tools/gate.py linux` runs it alone.
+
+| Gate | What it checks | Inputs |
+|:--|:--|:--|
 | `linux` | `tools/linux_check.py`: compiles the runtime and the game layer with GCC on Linux (in WSL from Windows) and compares the failing units, the error count and the files that include Windows headers outside the allowed places with `tools/linux_baseline.json`; any rise fails. Skipped with a note when WSL (or cmake, ninja, gcc, g++, python3 in it) is not available | `kit/source/`, `tools/linux_check.py`, `tools/linux_baseline.json`, `tools/linux/` |
 
 The `linux` gate measures the port, it does not require it to be done: the counts may only fall. When one falls the

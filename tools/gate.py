@@ -1,13 +1,13 @@
 """One command for the gates: checks that must pass before a commit, a merge or a release.
 
-    py -3.13 tools/gate.py <quick|task|rc> [--base REF] [--private DIR] [--out DIR] [--force]
+    py -3.13 tools/gate.py <quick|task|linux|rc> [--base REF] [--private DIR] [--out DIR] [--force]
 
 Profiles (docs/gates.md has the details):
   quick   privacy scan, commit identity and trailers on base..HEAD, versions, Python unit tests, game C tests,
-          switch registry, leak scan (needs --private), git diff --check, Linux compile check (skipped without
-          WSL). Target: under 10 minutes.
+          switch registry, leak scan (needs --private), git diff --check. Target: under 10 minutes.
   task    quick + a release build (editor rebuilt only when editor/ changed) + a comparison of the packed files
           against the installer built from the merge base of --base (built once per commit, then cached).
+  linux   parked: the Linux compile check alone (skipped without WSL); not part of quick.
   rc      not implemented here yet: prints what it will run and exits with code 2.
   compare whole-game A/B comparison of two game configurations (tools/compare.py; `gate.py compare --help`).
 
@@ -72,7 +72,7 @@ GATES = [
     {'name': 'leak-scan', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/leak_scan.py', '--private', '{private}'],
      'requires': ['tools/leak_scan.py'], 'inputs': ['**']},
     {'name': 'diff-check', 'profiles': ['quick'], 'fn': 'gate_diff_check', 'inputs': ['**']},
-    {'name': 'linux', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/linux_check.py'],
+    {'name': 'linux', 'profiles': ['linux'], 'cmd': ['{py}', 'tools/linux_check.py'],
      'probe': ['{py}', 'tools/linux_check.py', '--probe'], 'requires': ['tools/linux_check.py'],
      'inputs': ['kit/source/**', 'tools/linux_check.py', 'tools/linux_baseline.json', 'tools/linux/**']},
     {'name': 'build', 'profiles': ['task'], 'fn': 'gate_build', 'timeout': 7200,
@@ -375,7 +375,7 @@ def gate_kit_diff(ctx):
 
 # --- runner -------------------------------------------------------------------------------------------------------
 def gates_for(profile):
-    want = {'quick': {'quick'}, 'task': {'quick', 'task'}}[profile]
+    want = {'quick': {'quick'}, 'task': {'quick', 'task'}, 'linux': {'linux'}}[profile]
     return [g for g in GATES if want & set(g['profiles'])]
 
 
@@ -473,7 +473,7 @@ def main(argv=None):
         import compare
         return compare.main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('profile', choices=['quick', 'task', 'rc'])
+    ap.add_argument('profile', choices=['quick', 'task', 'linux', 'rc'])
     ap.add_argument('--base')
     ap.add_argument('--private', help='the private tree, for the leak scan')
     ap.add_argument('--out', help='cache, logs and results (default %%MA2_GATE_OUT%% or %%SystemDrive%%\\MA2Gate)')
