@@ -266,7 +266,20 @@ static bool running_under_wine() {
     return nt && GetProcAddress(nt, "wine_get_version") != nullptr;
 }
 
-static void unpack(Unpack *u, Trailer t) {
+// A kit path must stay inside the unpack folder: relative, no drive or stream colon, no empty, '.' or '..' part.
+static bool kit_path_ok(const std::string &p) {
+    if (p.empty() || p.find(':') != std::string::npos || p.find('\0') != std::string::npos) return false;
+    for (size_t s = 0;;) {
+        size_t e = p.find_first_of("/\\", s);
+        std::string part = p.substr(s, e == std::string::npos ? std::string::npos : e - s);
+        if (part.empty() || part == "." || part == "..") return false;
+        if (e == std::string::npos) return true;
+        s = e + 1;
+    }
+}
+static const uint64_t kMaxKitFile = 1ull << 30;   // the largest kit file is about 8 MB; a bigger size is a damaged index
+
+static void unpack_files(Unpack *u, Trailer t) {
     HANDLE f = CreateFileW(u->exe.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     DECOMPRESSOR_HANDLE dec = nullptr;
     auto finish = [&](const wchar_t *err) {
@@ -280,6 +293,7 @@ static void unpack(Unpack *u, Trailer t) {
     if (!read_at(f, t.offset, payload_head.data(), 12) || memcmp(payload_head.data(), "MA2KIT01", 8))
         return finish(L"The installer file is damaged (no kit). Download it again.");
     uint32_t count; memcpy(&count, payload_head.data() + 8, 4);
+    if (t.size < 12 || count > (t.size - 12) / 19) return finish(L"The installer file is damaged (index).");
     struct Entry { std::string path; uint64_t size, packed; uint8_t method; };
     std::vector<Entry> entries; entries.reserve(count);
     uint64_t pos = t.offset + 12, total = 0;
@@ -290,7 +304,14 @@ static void unpack(Unpack *u, Trailer t) {
         if (!read_at(f, pos + 2, e.path.data(), len) || !read_at(f, pos + 2 + len, &e.size, 8) ||
             !read_at(f, pos + 10 + len, &e.packed, 8) || !read_at(f, pos + 18 + len, &e.method, 1))
             return finish(L"The installer file is damaged (index).");
+        if (!kit_path_ok(e.path) || e.size > kMaxKitFile || (e.method == 0 && e.size != e.packed))
+            return finish(L"The installer file is damaged (index).");
         pos += 19 + len; total += e.size; entries.push_back(std::move(e));
+    }
+    uint64_t end = t.offset + t.size, data_bytes = 0;   // every file's packed bytes lie inside the payload
+    for (auto &e : entries) {
+        if (pos > end || e.packed > end - pos - data_bytes) return finish(L"The installer file is damaged (index).");
+        data_bytes += e.packed;
     }
     u->total = total ? total : 1;
     // The Windows Compression API (LZMS, method 1) is opened only when the kit has an LZMS file. Wine and Proton do not
@@ -340,6 +361,15 @@ static void unpack(Unpack *u, Trailer t) {
     HANDLE m = CreateFileW((fs::path(u->dest) / L".unpacked").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (m != INVALID_HANDLE_VALUE) CloseHandle(m);
     finish(nullptr);
+}
+
+static void unpack(Unpack *u, Trailer t) {
+    try {
+        unpack_files(u, t);
+    } catch (...) {                                // a file too big for the memory left (std::bad_alloc): a message, not a silent exit
+        if (u->error.empty()) u->error = L"Not enough memory to unpack the installer. Close other programs and run it again.";
+        u->finished = true;
+    }
 }
 
 static HRESULT CALLBACK progress_cb(HWND hwnd, UINT msg, WPARAM, LPARAM, LONG_PTR ref) {
