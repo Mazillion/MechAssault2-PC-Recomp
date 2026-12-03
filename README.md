@@ -24,16 +24,19 @@ The whole single-player campaign is here with the things you'd want from a PC ve
 - The menus work with the mouse, so you can point and click your way through them
 - Extended draw distance
 - Cutscenes that fill a widescreen display and run at 60 FPS
-- Optional 2x/4x upscaled textures, generated on your own PC (takes hours; works on NVIDIA cards, and since 1.1.2 on AMD and Intel cards through Vulkan, which hasn't been tested on those cards yet)
+- Optional 2x/4x upscaled textures, generated on your own PC (takes a few hours, works on any graphics card)
 
-| | |
-|:-:|:-:|
-| <img src="docs/img/campaign.jpg" alt="The campaign in ultrawide"> | <img src="docs/img/input.jpg" alt="Keyboard and mouse prompts"> |
-| The campaign in ultrawide | Button prompts follow the keyboard and mouse |
+<img src="docs/img/campaign.jpg" alt="The campaign in ultrawide" width="100%">
+
+*The campaign in ultrawide*
+
+<img src="docs/img/input.jpg" alt="Keyboard and mouse prompts" width="100%">
+
+*Button prompts follow the keyboard and mouse*
 
 <img src="docs/img/draw-distance.jpg" alt="Draw distance comparison on two maps" width="100%">
 
-Draw distance on two maps: the original setting on the left, extended on the right.
+*Draw distance on two maps: the original setting on the left, extended on the right*
 
 ## Bot matches
 
@@ -47,10 +50,15 @@ The bots play to win the mode rather than just shooting at you:
 - Five difficulty levels from Green to Dragoon, plus Mixed. Harder bots aim, react and decide better. They never get extra damage or armour.
 - Up to six a side
 
-| | |
-|:-:|:-:|
-| <img src="docs/img/bots-vtol-flag.jpg" alt="A bot VTOL carrying a Battle Armor with the flag"> | <img src="docs/img/bots-tank-flag.jpg" alt="A bot tank carrying the flag under fire"> |
-| A bot VTOL carrying a Battle Armor teammate who has the enemy flag | A bot tank makes off with the flag while a defender opens fire |
+Two players can also play on one PC in split screen, as in the original game.
+
+<img src="docs/img/bots-vtol-flag.jpg" alt="A bot VTOL carrying a Battle Armor with the flag" width="100%">
+
+*A bot VTOL carrying a Battle Armor teammate who has the enemy flag*
+
+<img src="docs/img/bots-tank-flag.jpg" alt="A bot tank carrying the flag under fire" width="100%">
+
+*A bot tank makes off with the flag while a defender opens fire*
 
 ## Scenario editor
 
@@ -58,14 +66,15 @@ The MA2 Scenario Editor installs alongside the game. You can build your own camp
 
 <img src="docs/img/editor-build-test-play.webp" alt="Building a mission in the editor, pressing Test, and playing it" width="100%">
 
-| | |
-|:-:|:-:|
-| <img src="docs/img/editor-terrain.jpg" alt="Sculpting terrain"> | <img src="docs/img/editor-units.jpg" alt="Placing units"> |
-| Sculpting terrain | Placing 'Mechs from the palette |
-| <img src="docs/img/editor-objectives.jpg" alt="Mission objectives"> | <img src="docs/img/editor-environment.jpg" alt="Sky, weather and lighting"> |
-| Writing a mission's briefing and objectives | Time of day, weather and fog |
-| <img src="docs/img/editor-buildings.jpg" alt="Placing buildings"> | <img src="docs/img/custom-map.jpg" alt="A custom map"> |
-| Editing a custom scenario in the scenario editor | A custom multiplayer map being played |
+*Building a mission, pressing Test, and playing it*
+
+<img src="docs/img/editor-units.jpg" alt="Placing units" width="100%">
+
+*Placing 'Mechs from the palette. You can also sculpt terrain, write briefings and objectives, and set the time of day, weather and fog.*
+
+<img src="docs/img/custom-map.jpg" alt="A custom map" width="100%">
+
+*A custom multiplayer map being played*
 
 Your scenarios are saved as single files in `Documents\MechAssault 2\Scenarios` and show up in the game's Custom Scenarios menu.
 
@@ -74,14 +83,22 @@ Your scenarios are saved as single files in `Documents\MechAssault 2\Scenarios` 
 What you need:
 
 - A dump of your own US (NTSC) MechAssault 2 disc, as an ISO/XISO or an extracted folder. Regular PC DVD drives can't read Xbox discs, so you have to dump it yourself.
-- Windows 10 or 11, 64-bit, and a GPU that does Direct3D 11
+- Windows 10 or 11, 64-bit, and a GPU that does Direct3D 11. Linux and Steam Deck work through Proton (see below).
 - At least 8 GB of memory. With less than 16 GB the build takes longer, but the installer adjusts for it.
 - About 5 GB of free space. If you don't have Visual Studio or the C++ Build Tools, the installer can install them for you, which needs another 8 GB or so.
 - An internet connection during the install. It downloads FFmpeg, which the cutscenes need.
 
 It has been tested mainly on a desktop with an RTX 3090 and an i9-12900K, and to a lesser degree on a laptop with an i7-1260P and Iris Xe graphics.
 
-Steps:
+### With RecompLauncher
+
+1. Install [RecompLauncher](https://recomplauncher.com).
+2. Find MechAssault 2: Lone Wolf Expanded in the launcher and press Play.
+3. The first time, it asks for your disc dump (ISO/XISO or a folder) and lets you pick extras such as enhanced textures. It then builds the game, which takes around 15 minutes on a fast PC.
+
+Updates come through RecompLauncher. If you'd rather see each step, or something goes wrong, tick "Use the standalone installer instead" on the setup screen.
+
+### With the installer
 
 1. Download `MechAssault 2 Expanded Installer.exe` from [Releases](https://github.com/Mazillion/MechAssault2-PC-Recomp/releases/latest).
 2. Run it and point it at your disc dump.
@@ -92,12 +109,23 @@ The installer isn't signed, so Windows SmartScreen will warn you about it. Click
 
 You can run the installer again later to update, repair or uninstall.
 
+### Linux and Steam Deck
+
+This is an initial release of Proton support. It passed my own testing with GE-Proton 11, but it hasn't been tried on a Steam Deck or many Linux setups yet, so it may not work or run well on yours. The easiest way to install is through RecompLauncher, which runs the installer and the game through Proton for you. The first install downloads about 1.7 GB of build tools and takes longer than on Windows.
+
+To use Steam instead:
+
+1. Add `MechAssault 2 Expanded Installer.exe` as a Non-Steam Game.
+2. In its Properties, under Compatibility, force GE-Proton 11 and press Play.
+3. Once the install is done, add `MechAssault 2.exe` from the install folder the same way.
+
 ## Known issues
 
 - AMD graphics cards haven't been tested. Intel integrated graphics showed a tinted picture and a low frame rate on one laptop, and that isn't explained yet.
 - The first time you load each level it can run badly for a few seconds while shaders compile. It's fine after that.
 - Only the US disc works. PAL and Japanese discs aren't supported.
 - Every mission and cutscene loads and runs, but I haven't played all of them through to the end on this build.
+- Linux through Proton has only been tested on my own setup so far, so some setups will likely have problems.
 - No online multiplayer.
 
 The full list is in [Known issues.txt](kit/defaults/Docs/Known%20issues.txt). If the game crashes or something goes wrong, use Report a problem (in the window that opens after a crash, the pause menu, the Start menu or the installer's Help menu) and press Send report: it sends the logs, settings and PC details (plus a crash dump after a crash, or the last few minutes of a bot match), with your user name and PC name removed, and shows a report number. Nothing is sent until you press it, and sent reports are kept for 60 days. [PRIVACY.md](PRIVACY.md) lists exactly what a report contains and what it never collects. You can quote the number in an [issue](https://github.com/Mazillion/MechAssault2-PC-Recomp/issues). Don't attach game files.
@@ -120,6 +148,6 @@ AI coding tools were used in making this project.
 
 This is a free fan project and it will never be sold. MechAssault, Xbox and Microsoft are trademarks of Microsoft. BattleTech, MechWarrior and BattleMech are trademarks of their owners. MechAssault 2: Lone Wolf is © Microsoft Corporation. This project isn't affiliated with or endorsed by any of them.
 
-The screenshots and trailer on this page were created under Microsoft's "Game Content Usage Rules" using assets from MechAssault 2: Lone Wolf, and are not endorsed by or affiliated with Microsoft.
+The screenshots on this page were created under Microsoft's "Game Content Usage Rules" using assets from MechAssault 2: Lone Wolf, and are not endorsed by or affiliated with Microsoft.
 
 The project's own code is MIT licensed, see [LICENSE](LICENSE). Rights holders, see [LEGAL.md](LEGAL.md) for how to reach me.
