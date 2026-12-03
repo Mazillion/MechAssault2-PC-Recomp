@@ -2251,7 +2251,8 @@ static void test_reach() {
         ReachInput wlo = reach_input(tw, {{50, 128, 1}}), whi = reach_input(tw, {{200, 128, 1}});
         CHECK(reach_cls(wlo, reach_run(wlo, "Atlas", P), 200, 128) == R_NONE, "T-R11 a 2000%% terrain step is not climbed");
         CHECK(reach_cls(whi, reach_run(whi, "Stiletto", P), 50, 128) == R_WALK && reach_cls(whi, reach_run(whi, "Atlas", P), 50, 128) == R_NONE, "T-R11 beyond the cap: a jet 'Mech steps down 40 m, the Atlas cannot");
-        const ReachFace* wf = reach_face(whi, reach_run(whi, "Stiletto", P), 4, 90, 110, 100, 160);
+        const ReachResult wrun = reach_run(whi, "Stiletto", P);   // kept: reach_face points into its faces
+        const ReachFace* wf = reach_face(whi, wrun, 4, 90, 110, 100, 160);
         CHECK(wf && wf->up == R_NONE && wf->down != R_NONE, "T-R11 that face is down only for the jet 'Mech (%d %d %d)", wf ? 1 : 0, wf ? int(wf->up) : -1, wf ? int(wf->down) : -1);
         // The table: two terrain rows, measured, nothing else holds the numbers.
         CHECK(reach_profile(reach_find_unit("Atlas"), P).terrain_slope == 8.25f && reach_profile(reach_find_unit("Rommel Mk2 tank"), P).terrain_slope == 6.25f &&
