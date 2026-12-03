@@ -269,7 +269,7 @@ static int qte_glyph_known(char kind,const char *id){
     if(!qte_glyphs_loaded){
         qte_glyphs_loaded=1;FILE *f=fopen("pc_assets/qte-glyphs.txt","r");char line[64];
         if(f){while(fgets(line,sizeof line,f)&&qte_glyph_count<256){
-            char k,name[16];if(line[0]=='#'||sscanf_s(line,"%c %11s",&k,1,name,(unsigned)sizeof name)!=2||(k!='K'&&k!='M'))continue;
+            char k,name[16];if(line[0]=='#'||sscanf_s(line,"%c %10s",&k,1,name,(unsigned)sizeof name)!=2||(k!='K'&&k!='M'))continue;
             qte_glyphs[qte_glyph_count][0]=k;strcpy_s(qte_glyphs[qte_glyph_count]+1,11,name);qte_glyph_count++;
         }fclose(f);}
     }
