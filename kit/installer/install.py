@@ -205,6 +205,7 @@ OPTIONAL_NAMES = {'textures-2x': 'The 2x enhanced textures', 'textures-4x': 'The
 # 1.2.2: shaders built ahead of time (shader_seed.make_seed). Never fails the install; the game builds them as it plays without them.
 SEED_FILES = ('shader-seed.pack', 'shader-levels.txt', 'shader-seed.json')       # in pc_assets, made on this PC (in the manifest)
 SEED_BUDGET = 300                                  # seconds: the step's hard time limit (shader_seed's own budget)
+SEED_DIR_MAX = 179                                 # characters: the game's folder limit for RECOMP_SHADER_CACHE_DIR / _HARVEST (MAX_PATH-80)
 SEED_TITLE = 'Building shaders ahead of time'      # STRINGS-seed.md (draft): the step and its progress lines
 SEED_FAILED = 'Shaders could not be built ahead of time (%s); the game builds them while you play, as before.'
 SEED_NOTE = 'Shaders were not built ahead of time; the game builds them while you play, as before.'
@@ -3385,6 +3386,12 @@ class Installer:
         plays, as in 1.2.1. An update passes the previous seed (kept when still valid). Only the installer's Cancel stops here."""
         t0 = time.monotonic()
         scratch, keep = self.work / 'shader-seed', None
+        if len(str(scratch / 'localappdata')) > SEED_DIR_MAX:
+            # 1.2.4: the game takes a shader cache / harvest folder of at most SEED_DIR_MAX characters; past it the search found
+            # nothing (an install folder over ~155 characters got no seed). Such an install searches in a short temporary folder.
+            import tempfile
+            scratch = Path(tempfile.mkdtemp(prefix='MA2Seed-'))
+            self.log('  (shaders: the install folder path is long; the search runs in %s)' % scratch)
         res = {'ok': False, 'shaders': 0, 'reused': False, 'why': ''}
         last = {'at': None, 'text': ''}
         deadline = t0 + SEED_BUDGET + 60            # a second fence: the step's own budget is SEED_BUDGET

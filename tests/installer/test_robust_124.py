@@ -128,6 +128,28 @@ class Paths(Base):
         self.assertEqual((cm.exception.kind, cm.exception.code), ('folder', 'toolong'))
         self.assertEqual(str(cm.exception), precheck.TOOLONG_TEXT % (230, 200))
 
+    def seed_folder(self, dest):
+        """The folder the shader step hands to shader_seed.make_seed for this install folder (make_seed itself stubbed)."""
+        seen = []
+        def make_seed(d, work, kernel, **kw):
+            seen.append(Path(work)); self.assertTrue(Path(work).is_dir()); return {'ok': False, 'why': 'test'}
+        i = install.Installer(None, dest, log=self.logs.append, shaders=True)
+        i.state = {'done': []}
+        with mock.patch.object(shader_seed, 'make_seed', make_seed), mock.patch.object(i, 'seed_aside', lambda: None):
+            i.shader_seed()
+        self.assertFalse(seen[0].exists())                                 # removed afterwards either way
+        return seen[0]
+
+    def test_shader_search_folder_fits_the_game(self):
+        """1.2.3: an install folder over ~155 characters gave the game a harvest folder past its limit (179); the search
+        then found nothing ('0 found in 13 level(s)', measured on a 190-character install). Now it searches in a short folder."""
+        short = self.tmp / 'Games' / precheck.FOLDER_NAME
+        self.assertEqual(self.seed_folder(short), short / '_work' / 'shader-seed')
+        w = self.seed_folder(self.long_dir(190))
+        self.assertTrue(w.name.startswith('MA2Seed-'), w)
+        self.assertLessEqual(len(str(w / 'localappdata')), install.SEED_DIR_MAX)
+        self.assertTrue(any('the search runs in' in l for l in self.logs), self.logs)
+
     def test_disc_folder_with_spaces_non_ascii_and_over_260_characters_is_copied(self):
         src = self.long_dir(250) / ODD / 'Disc Dump'
         (src / 'Movie' / '60').mkdir(parents=True)
