@@ -2483,6 +2483,20 @@ static void test_reach() {
     }
 }
 
+// 1.2.4: \u escapes, as Python's json.dumps (the automation pipe) writes them: a surrogate pair is one 4-byte character.
+static void test_json_unicode() {
+    Json j;
+    std::string e;
+    CHECK(Json::parse("{\"p\":\"D:\\\\\\u30b2\\u30fc\\u30e0 \\ud83c\\udfae\"}", j, &e), "json: parse (%s)", e.c_str());
+    CHECK(j.str("p") == "D:\\\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0 \xF0\x9F\x8E\xAE", "json: Japanese + emoji from \\u escapes");
+    CHECK(Json::parse("{\"p\":\"\xE3\x82\xB2 \xF0\x9F\x8E\xAE\"}", j, &e) && j.str("p") == "\xE3\x82\xB2 \xF0\x9F\x8E\xAE",
+          "json: raw UTF-8 unchanged");
+    CHECK(Json::parse("{\"p\":\"a\\u00e9\\u0041\"}", j, &e) && j.str("p") == "a\xC3\xA9" "A", "json: 2-byte and ASCII escapes");
+    Json w = Json::object();
+    w.with("p", Json::string("\xE3\x82\xB2 \xF0\x9F\x8E\xAE"));
+    CHECK(Json::parse(w.dump(), j, &e) && j.str("p") == "\xE3\x82\xB2 \xF0\x9F\x8E\xAE", "json: write + read back");
+}
+
 int wmain(int argc, wchar_t** argv) {
     fs::path install, samples, bisect, mvariant, mtb_sweep;
     std::string dump_model;  // --dump-model <substring>: print the MGMODEL XML of the first model whose path contains it (developer)
@@ -2490,6 +2504,7 @@ int wmain(int argc, wchar_t** argv) {
     bool quick = false, all_maps = false;
     setvbuf(stdout, nullptr, _IONBF, 0);  // a crash keeps the lines printed before it
     test_tool_hints();
+    test_json_unicode();
     test_pages();
     test_pack_rows();
     test_palette_rank();
