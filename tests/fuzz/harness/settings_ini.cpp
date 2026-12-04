@@ -13,6 +13,9 @@
 
 extern "C" void xbox_set_language(unsigned long) {}
 extern "C" BOOL xbox_translate_path(const char *, WCHAR *, DWORD) { return FALSE; }
+/* pc_lang.cpp saves the language through pc_storage.c's batch writer; here a plain write to the same ini does */
+extern "C" int ma2_pc_ini_put(const char *ini, const char *section, const char *key, const char *value)
+{ return WritePrivateProfileStringA(section, key, value, ini) ? 1 : 0; }
 
 #include "slice0.inc"
 

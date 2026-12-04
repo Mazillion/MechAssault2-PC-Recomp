@@ -15,9 +15,13 @@
 #include "pc_update_check.h"
 #include "pc_report_replies.h"
 #include "pc_messages.h"
+#include "platform/atomic_file.h"   /* msg_save_locked writes messages.txt whole (atomic_file_write) */
 
 extern "C" void xbox_set_language(unsigned long) {}
 extern "C" BOOL xbox_translate_path(const char *, WCHAR *, DWORD) { return FALSE; }
+/* pc_lang.cpp saves the language through pc_storage.c's batch writer; here a plain write to the same ini does */
+extern "C" int ma2_pc_ini_put(const char *ini, const char *section, const char *key, const char *value)
+{ return WritePrivateProfileStringA(section, key, value, ini) ? 1 : 0; }
 
 static std::string g_input;
 static std::wstring wtemp(const char *name)
