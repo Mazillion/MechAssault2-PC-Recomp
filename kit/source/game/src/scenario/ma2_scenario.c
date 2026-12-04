@@ -349,6 +349,7 @@ static int mgf_load(Mgf *m, uint8_t *file, uint32_t size)
             pos += (uint32_t)got;
         }
         free(file);
+        if (pos < 44) { free(out); return 0; }   /* the blocks must hold at least the archive header */
         m->raw = out; m->raw_size = pos;
     } else { free(file); return 0; }
     const uint32_t *h = (const uint32_t *)m->raw;
