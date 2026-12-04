@@ -4,6 +4,64 @@ MechAssault 2 PC recompilation - changes
 You have version {{VERSION}} (build {{BUILD}}).
 
 
+1.2.4
+-----
+- Fixed a freeze in Base War on Rush Hour with bots, when a building was
+  destroyed.
+- Fixed the game freezing after many rounds in a row from the Briefing
+  Room.
+- A slow or stalled drive no longer freezes the game while it writes its
+  log.
+- In split screen, the match now pauses when the second player's
+  controller is unplugged or runs out of battery, instead of going on
+  without them. If that controller stays away, player 1 can resume or
+  quit from the pause menu.
+- Saves and settings are now written whole, so a game closed or killed
+  in the middle of a save no longer leaves a broken save.
+- A settings file or save that another program is reading or writing at
+  that moment is no longer taken for damaged and replaced.
+- A pc_settings.ini that Windows saved as Unicode text is no longer
+  taken for damaged and reset to the defaults.
+- Install folders with Japanese or emoji names now work, including
+  long ones, in the game and the Scenario Editor.
+- Fixed a crash with very long install or save folder paths.
+- Damaged or unusual custom scenario files are now skipped instead of
+  crashing the game or slowing its start.
+- The Scenario Editor no longer hangs on some damaged map files.
+- A damaged texture pack now falls back to the original textures.
+- New optional frame pacing for stutter when the frame limit matches the
+  screen's refresh rate: add PresentPacing=4 under [Render] in
+  pc_settings.ini. It is off by default.
+- The log now records whether the game's sound reaches Windows, and the
+  device and volume-mixer levels, to help with no-sound reports.
+- Under Proton or Wine (Linux, Steam Deck), the game now writes its own
+  log file, and MA2 Report keeps bot recordings there.
+- Fixed a case where a very long log line could keep the Windows user
+  name.
+- The installer now says so when the drive runs out of space, instead
+  of "Something went wrong" or asking for the disc again.
+- Read-only files and files your antivirus holds for a moment no longer
+  stop the install. If a file stays blocked, the installer names it.
+- Fixed the installer failing on every try after its saved progress was
+  damaged.
+- The installer now refuses an install folder whose path is too long
+  for the game, and says how long it can be. Existing installs still
+  update as before.
+- Shaders are now built ahead of time for installs in a long folder
+  path too.
+- A damaged installer download is now reported instead of closing
+  without a word.
+- An install whose files were removed (for example by antivirus) can
+  now be repaired or uninstalled instead of being refused.
+- Only one installer at a time can work on an install folder; a second
+  one says so and changes nothing.
+- A missing Windows TEMP folder no longer stops the install.
+- If the drive fills up between install steps, the installer now says
+  so, and an update puts the old game back.
+- The installer's checks no longer fail when a tool prints text the
+  installer cannot decode.
+
+
 1.2.3
 -----
 - Fixed the game freezing while loading a level after a long play
