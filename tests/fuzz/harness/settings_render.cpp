@@ -42,7 +42,7 @@ static int fuzz_one(const uint8_t *data, size_t size)
     nv2a_wake_init();
     if (s_exec_wake < 0 || s_exec_wake > 2 || s_exec_active_us < 0 || s_exec_active_us > 2000 ||
         s_exec_window_us < 50 || s_exec_window_us > 250) abort();
-    /* nv2a_gpu_d3d11.c: 0 or 1 from the ini (2, the A/B test, only from the environment) */
+    /* nv2a_gpu_d3d11.c: the wait order is 0 or 1 whatever the mode (ini 0, 1, 3 or 4; 2, the A/B test, only from the environment) */
     int pacing = present_pacing_first();
     if (pacing < 0 || pacing > 1) abort();
     int source = 0;

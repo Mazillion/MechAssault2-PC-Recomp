@@ -263,6 +263,7 @@ void ma2_cpuid_pin_note(uint32_t site, uint32_t stale_edx)
 static double g_ma2_ms_rem;
 extern void nv2a_pace_trace(char kind, double value, unsigned aux);
 extern void nv2a_pace_game_step(double elapsed_s);
+extern double nv2a_pace_display_elapsed(double real_s);
 static int ma2_ms_carry_enabled(void)
 {
     static int on = -1;
@@ -469,7 +470,10 @@ double ma2_frame_elapsed(int producer, double elapsed)
 {
     nv2a_pace_trace('S', elapsed, ((unsigned)producer << 28) | (GUEST32(0x004E2420u) & 0x0FFFFFFFu));
     if (th2_mode < 0) th2_init();
-    if (producer == 0 && GetCurrentThreadId() == th2_tid) nv2a_pace_game_step(elapsed);   /* [PACING] */
+    if (producer == 0 && GetCurrentThreadId() == th2_tid) {
+        elapsed = nv2a_pace_display_elapsed(elapsed);   /* RECOMP_PRESENT_PACING=3/4; unchanged otherwise */
+        nv2a_pace_game_step(elapsed);                   /* [PACING] */
+    }
     if (!th2_mode) return elapsed;
     if (GetCurrentThreadId() != th2_tid) { th2_calls[3]++; return elapsed; }
     th2_calls[producer & 3]++;

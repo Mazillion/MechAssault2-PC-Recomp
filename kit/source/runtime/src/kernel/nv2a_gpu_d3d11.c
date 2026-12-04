@@ -2926,6 +2926,9 @@ static LARGE_INTEGER s_pace_frame_start;   /* [PACING] work: end of the last lim
 /* The FrameLimit pacer: wait for the next point of an ideal cadence (period = 1/FrameLimit).
  * Keep the ideal cadence instead of accumulating each sleep's overshoot. With VSync, leave a
  * small scheduling margin so the next Present can reach its refresh rather than missing it. */
+static int present_pacing_mode(void);
+static void pace_display_ready(LONGLONG now,LONGLONG frequency);
+static LONGLONG pace_display_period(LONGLONG frequency,LONGLONG period,LONGLONG *deadline);
 static void frame_pace(void)
 {
     static LARGE_INTEGER frequency;
@@ -2934,6 +2937,7 @@ static void frame_pace(void)
     LARGE_INTEGER now;
     if(!frequency.QuadPart)QueryPerformanceFrequency(&frequency);
     QueryPerformanceCounter(&now);
+    if(present_pacing_mode()>=3)pace_display_ready(now.QuadPart,frequency.QuadPart);
     if(limit>0) {
         if(high_res_pacing<0) {
             high_res_pacing=gpu_option("RECOMP_HIGH_RES_PACING",1);
@@ -2947,6 +2951,8 @@ static void frame_pace(void)
         double wait_start=nv2a_gpu_cpu_begin();
         nv2a_frame_pacer_wait(&s.frame_pacer,frequency.QuadPart,cadence_target,high_res_pacing);
         nv2a_gpu_cpu_end(NV2A_CPU_PACER,wait_start,0);
+        if(present_pacing_mode()==4 && !s.vsync)
+            period=pace_display_period(frequency.QuadPart,period,&s.present_deadline.QuadPart);
         s.present_deadline.QuadPart+=period;
     }
     else s.present_deadline.QuadPart=0;
@@ -2964,18 +2970,130 @@ static void frame_pace(void)
  * so it stays off until it is measured on a machine that holds the cap.
  * 1.2.4: also [Render] PresentPacing=0|1 in pc_settings.ini (no menu row), so a player can try 1 without
  * an environment variable; the environment still wins when set, and the ini takes 0 or 1 only (2 is a
- * test aid). The effective order and where it came from are logged once as a [PACING] line. */
-static int present_pacing_first(void)
+ * test aid). The effective order and where it came from are logged once as a [PACING] line.
+ * 3 = display-time clock: the order of 1, and the game's frame step is no longer the wall time between
+ * two samples but the distance between the two moments the frames are due on screen (the limiter's
+ * next cadence point, or now + the usual build time when the frame is already late). On cadence the
+ * step is exactly one period, so the picture's time and Present's time move together; the sum of the
+ * steps is a difference of real QPC times, so the game clock cannot drift from the wall clock.
+ * 4 = 3, and when FrameLimit is within 1% of the desktop compositor's refresh the cadence is slaved to
+ * the display: the period is the measured refresh period and the phase is steered (2% of a period per
+ * frame at most) to RECOMP_PRESENT_PHASE percent of a refresh after the vblank (default 50, the point
+ * furthest from the compositor's latch on either side), so cap = refresh no longer beats against it.
+ * The ini takes 0, 1, 3 or 4. */
+static int present_pacing_mode(void)
 {
     static int mode=-1;
     if(mode<0) {
+        static const char *const names[5]={"after","before","alternate","display-clock","display-lock"};
+        static const char *const texts[5]={"the FrameLimit wait comes after Present (1.2.3 order)",
+            "the FrameLimit wait comes just before Present","A/B test, the two orders alternate every 10 s",
+            "wait before Present, the game clock steps by display time",
+            "wait before Present, the game clock steps by display time, cadence locked to the display"};
         int source=PC_SWITCH_DEFAULT;
         mode=pc_switch_ex("RECOMP_PRESENT_PACING","Render","PresentPacing",PRESENT_PACING_DEFAULT,&source);
-        if(mode<0 || mode>(source==PC_SWITCH_ENV?2:1)){mode=PRESENT_PACING_DEFAULT;source=PC_SWITCH_DEFAULT;}
-        fprintf(stderr,"[PACING] wait=%s (%s): %s\n",mode==2?"alternate":mode?"before":"after",
-            pc_switch_source_name(source),mode==2?"A/B test, the two orders alternate every 10 s":
-            mode?"the FrameLimit wait comes just before Present":"the FrameLimit wait comes after Present (1.2.3 order)");
+        if(mode<0 || mode>4 || (mode==2 && source!=PC_SWITCH_ENV)){mode=PRESENT_PACING_DEFAULT;source=PC_SWITCH_DEFAULT;}
+        fprintf(stderr,"[PACING] wait=%s (%s): %s\n",names[mode],pc_switch_source_name(source),texts[mode]);
     }
+    return mode;
+}
+
+/* Modes 3 and 4. The limiter thread publishes its cadence; the game thread turns it into the frame step. */
+static volatile LONGLONG s_pace_sample_qpc;     /* when the game last sampled its clock */
+static volatile LONGLONG s_pace_build_qpc;      /* smoothed sample-to-ready time (the frame's build time) */
+static void pace_display_ready(LONGLONG now,LONGLONG frequency)
+{
+    LONGLONG sample=s_pace_sample_qpc;
+    if(sample && now>sample && now-sample<frequency/5) {
+        LONGLONG build=s_pace_build_qpc;
+        s_pace_build_qpc=build?build+(now-sample-build)/16:now-sample;
+    }
+}
+double nv2a_pace_display_elapsed(double real_s)
+{
+    static LONGLONG frequency,previous_target;
+    static double debt;     /* time already handed out by a second sample inside one frame */
+    static int logged;
+    int limit;
+    LARGE_INTEGER now;
+    LONGLONG deadline,target,period;
+    double out;
+    if(present_pacing_mode()<3)return real_s;
+    limit=pc_setting_get(PC_FRAME_LIMIT,0);
+    deadline=s.present_deadline.QuadPart;
+    QueryPerformanceCounter(&now);
+    s_pace_sample_qpc=now.QuadPart;
+    if(!frequency){LARGE_INTEGER f;QueryPerformanceFrequency(&f);frequency=f.QuadPart;}
+    /* No limiter, a load, a pause or a stall: the real time, and start again from there. */
+    if(limit<=0 || !deadline || !(real_s>0.0 && real_s<0.1)){previous_target=0;debt=0.0;return real_s;}
+    period=frequency/limit;
+    target=now.QuadPart+s_pace_build_qpc;           /* a late frame is shown as soon as it is built */
+    if(target<deadline)target=deadline;             /* on cadence: shown at the next cadence point */
+    if(!previous_target){previous_target=target;return real_s;}
+    out=(double)(target-previous_target)/(double)frequency;
+    previous_target=target;
+    /* The lead (target - now) stays inside one period, so the two steps differ by less than a period. */
+    if(!(out>0.0)){debt+=real_s;return real_s;}     /* sampled twice before a Present: same display time */
+    if(fabs(out-real_s)*(double)frequency>1.5*(double)period){debt=0.0;return real_s;}
+    if(debt>0.0) {   /* keep the sum of the steps equal to the display-time distance */
+        double take=debt<out*0.5?debt:out*0.5;
+        out-=take;debt-=take;
+    }
+    if(!logged){logged=1;fprintf(stderr,"[GPU-D3D11] frame pacing: the game clock follows the display time\n");}
+    nv2a_pace_trace('C',out,(unsigned)limit);
+    return out;
+}
+/* Mode 4: the compositor's vblank clock (dwmapi, loaded on demand). Returns the period to use and may
+ * move *deadline (the cadence point just waited for) a little towards the wanted phase. */
+static LONGLONG pace_display_period(LONGLONG frequency,LONGLONG period,LONGLONG *deadline)
+{
+    typedef struct { UINT32 n,d; } Ratio;
+#pragma pack(push,1)
+    typedef struct {
+        UINT cbSize;Ratio rateRefresh;ULONGLONG qpcRefreshPeriod;Ratio rateCompose;ULONGLONG qpcVBlank;
+        ULONGLONG rest[32];
+    } Timing;   /* the head of DWM_TIMING_INFO; the rest is not read */
+#pragma pack(pop)
+    typedef HRESULT (WINAPI *TimingFn)(HWND,void *);
+    static TimingFn timing;
+    static int state,phase_pct=-1,logged;
+    static LONGLONG refresh,vblank,checked;
+    if(state<0)return period;
+    if(!state) {
+        HMODULE dwm=LoadLibraryW(L"dwmapi.dll");
+        timing=dwm?(TimingFn)(void *)GetProcAddress(dwm,"DwmGetCompositionTimingInfo"):NULL;
+        phase_pct=gpu_option("RECOMP_PRESENT_PHASE",50);
+        if(phase_pct<0 || phase_pct>99)phase_pct=50;
+        state=timing?1:-1;
+        if(state<0){fprintf(stderr,"[GPU-D3D11] frame pacing: no display clock, the cadence stays free-running\n");return period;}
+    }
+    if(!checked || *deadline-checked>frequency/4) {   /* four readings a second */
+        Timing t;
+        memset(&t,0,sizeof(t));t.cbSize=sizeof(t);
+        checked=*deadline;refresh=0;
+        if(SUCCEEDED(timing(NULL,&t)) && t.qpcRefreshPeriod && t.qpcVBlank) {
+            refresh=(LONGLONG)t.qpcRefreshPeriod;vblank=(LONGLONG)t.qpcVBlank;
+        }
+    }
+    if(!refresh || llabs(refresh-period)*100>period)return period;   /* FrameLimit is not the refresh rate */
+    {
+        LONGLONG wanted=vblank+refresh*phase_pct/100;
+        LONGLONG error=(*deadline-wanted)%refresh,step=refresh/50;
+        if(error>refresh/2)error-=refresh;
+        if(error<-refresh/2)error+=refresh;
+        if(error>step)error=step;
+        if(error<-step)error=-step;
+        *deadline-=error;
+    }
+    if(!logged){logged=1;fprintf(stderr,"[GPU-D3D11] frame pacing: cadence locked to the display (%.3f Hz, phase %d%%)\n",
+        (double)frequency/(double)refresh,phase_pct);}
+    return refresh;
+}
+
+static int present_pacing_first(void)
+{
+    int mode=present_pacing_mode();
+    if(mode>=3)return 1;
     if(mode==2) {   /* test only: alternate the two orders every 10 s under the same load */
         static int current=-1;
         int now=(int)((GetTickCount64()/10000)&1);
