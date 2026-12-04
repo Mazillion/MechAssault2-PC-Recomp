@@ -40,7 +40,9 @@ def main():
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     bat = vcvars()
-    env = dict(os.environ, TEMP=str(out), TMP=str(out))
+    # RECOMP_SDL_PADS=0: the SDL3 pad layer starts no thread (with no SDL3.dll that thread could still be printing
+    # while a test process exits, an access violation in the CRT's shutdown); these tests are about XInput.
+    env = dict(os.environ, TEMP=str(out), TMP=str(out), RECOMP_SDL_PADS='0')
     failed = []
     for name, (extra, libs, opt) in TESTS.items():
         src = [str(REPO / 'tests' / 'game' / (name + '.c'))] + [str(p) for p in extra]
