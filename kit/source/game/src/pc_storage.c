@@ -259,10 +259,25 @@ int ma2_pc_ini_end(const char *ini)
 #define PC_INI_READ(f, buffer, size, got) ReadFile((f), (buffer), (size), (got), NULL)
 #endif
 
-/* 1 = the file reads as an ini (some text and a [section]; UTF-16 with a BOM counts as whole), 0 = damaged (empty,
- * zero-filled, NUL bytes, no section), -1 = absent. Only a read that worked can say "damaged": a file that cannot be
- * opened or read right now (another program writing it holds a byte-range lock, a sharing violation, a disk hiccup)
- * counts as whole and is left alone (release review S2); the read is retried briefly first. */
+/* UTF-16 text without a BOM: Windows' profile functions take a file for Unicode by its contents (IsTextUnicode) and then
+ * write their keys in UTF-16, so a settings save can leave such a file; read as bytes it has NUL bytes. 1 = whole as
+ * UTF-16 (even length, no NUL character, a [section]). A zero-filled or torn file has NUL characters either way. */
+static int ini_whole_utf16(const unsigned char *b, DWORD n)
+{
+    int section = 0;
+    if (n < 2 || n % 2) return 0;
+    for (DWORD i = 0; i < n; i += 2) {
+        unsigned c = b[i] | (unsigned)b[i + 1] << 8;
+        if (!c) return 0;
+        if (c == '[' && (i == 0 || (b[i - 2] == '\n' && !b[i - 1]))) section = 1;
+    }
+    return section;
+}
+
+/* 1 = the file reads as an ini (some text and a [section]; UTF-16 with a BOM counts as whole, and UTF-16 without one when
+ * it is whole as UTF-16), 0 = damaged (empty, zero-filled, NUL bytes, no section), -1 = absent. Only a read that worked can
+ * say "damaged": a file that cannot be opened or read right now (another program writing it holds a byte-range lock, a
+ * sharing violation, a disk hiccup) counts as whole and is left alone (release review S2); the read is retried briefly first. */
 int ma2_pc_ini_whole(const wchar_t *path)
 {
     static char buffer[65536];
@@ -291,6 +306,7 @@ int ma2_pc_ini_whole(const wchar_t *path)
                 if (buffer[i] == '[' && line_start) section = 1;
             }
             if (!section) result = 0;
+            if (!result) result = ini_whole_utf16((const unsigned char *)buffer, got);
         }
     }
     ReleaseSRWLockExclusive(&lock);
