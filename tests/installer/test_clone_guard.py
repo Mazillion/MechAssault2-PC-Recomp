@@ -1,0 +1,60 @@
+"""1.2.4 CloneGuard (soak 1.2.4 Finding 3): an entity set never copies a member list whose end lies before its begin.
+
+Checks the patch set hooks MoeEntitySet_CloneProps (sub_000B7000) before its copy, the off switch and the log line, and
+builds + runs the C unit test tests/game/clone_guard_test.c (a model of the copy: the Rush Hour list asks the heap for
+-5064384 bytes before, and is skipped after) when the MSVC x64 tools are found (else that test is skipped).
+"""
+import json, subprocess, sys, tempfile, unittest
+from pathlib import Path
+sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import isolate                                             # noqa: E402  (never the real %LOCALAPPDATA%\MechAssault2; first, before any installer import)
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+KIT = REPO / 'kit'
+SRC = KIT / 'source' / 'game' / 'src'
+sys.path.insert(0, str(HERE))
+from test_update_notice import vcvars, NO_WINDOW                         # noqa: E402
+
+
+class CloneGuard(unittest.TestCase):
+    def test_copy_hooked(self):
+        ops = json.loads((KIT / 'patches' / 'diff' / 'recomp_0019.c.json').read_text(encoding='utf-8'))
+        lines = [l for op in ops for l in op[2] if isinstance(l, str)]
+        self.assertIn('int ma2_clone_guard(uint32_t self, uint32_t src, uint32_t sp);\r\n', lines)
+        hook = [l for l in lines if l.lstrip().startswith('if (ma2_clone_guard(edi, ebp, esp)) goto loc_000B701F;')]
+        self.assertEqual(len(hook), 1, lines)
+        man = json.loads((KIT / 'patches' / 'manifest.json').read_text(encoding='utf-8'))
+        self.assertIn('recomp_0019.c', man['patched'])
+        self.assertNotIn('sub_000B7000', (KIT / 'patches' / 'fastcode' / 'fastcode_hot.txt').read_text(encoding='utf-8'))
+
+    def test_switch_and_helper(self):
+        src = (SRC / 'recomp_manual.c').read_text(encoding='utf-8')
+        self.assertIn('dot_env("RECOMP_CLONE_GUARD", 1)', src)
+        self.assertIn('getenv("RECOMP_TEST_CLONE_BAD")', src)       # test hook: the Rush Hour range at the n-th copy
+        self.assertIn('keep_b + 5064384u', src)
+        self.assertIn('int ma2_clone_guard(uint32_t self, uint32_t src, uint32_t sp)', src)
+        (SRC / 'ma2_clone_guard.h').read_bytes().decode('ascii')
+        self.assertIn('\\n"', src[src.index('[CLONE-GUARD] skipped'):][:400])  # the log line ends with its own line end
+
+    def test_c_unit_test(self):
+        bat = vcvars()
+        if not bat:
+            self.skipTest('MSVC x64 tools not found')
+        with tempfile.TemporaryDirectory() as out:
+            exe = Path(out) / 'clone_guard_test.exe'
+            script = Path(out) / 'build.cmd'
+            script.write_text('@echo off\r\ncall "%s" >nul || exit /b 9\r\n'
+                              'cl /nologo /W3 /WX tests\\game\\clone_guard_test.c /Fo"%s\\\\" /Fe"%s"\r\n' % (bat, out, exe),
+                              encoding='ascii')
+            r = subprocess.run(['cmd', '/d', '/c', str(script)], cwd=REPO, capture_output=True, text=True, creationflags=NO_WINDOW,
+                               timeout=600)
+            self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
+            r = subprocess.run([str(exe)], capture_output=True, text=True, creationflags=NO_WINDOW, timeout=120)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertRegex(r.stdout, r'clone_guard_test: \d+ checks, 0 failed')
+            self.assertIn('before: CloneProps asked HeapAlloc for -5064384 bytes', r.stdout)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

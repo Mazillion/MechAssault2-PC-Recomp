@@ -1506,6 +1506,56 @@ static void rsg_test(uint32_t sp, int guard_on)
     g_eax = r_eax; g_ecx = r_ecx; g_edx = r_edx; g_ebx = r_ebx; g_esi = r_esi; g_edi = r_edi;
     g_esp = r_esp; g_ebp = r_ebp; g_seh_ebp = r_seh;   /* xmm: the sort the game is about to run clobbers them too */
 }
+/* CloneGuard (RECOMP_CLONE_GUARD, default on; 0 = up to 1.2.3): MoeEntitySet_CloneProps (sub_000B7000) never copies a
+ * source member list whose end lies before its begin (ma2_clone_guard.h, soak 1.2.4 Finding 3: Rush Hour Base War froze
+ * on HeapAlloc of -5064384 bytes). Hooked before its copy: `if (ma2_clone_guard(edi = this, ebp = src, esp))` skips
+ * PtrVec_AssignRange. Each skip logs one [CLONE-GUARD] line (the first 8, then every 256th) naming both sets, their
+ * vtables, the bad range and CloneProps' caller (the return address at esp+0xC: three registers are pushed by then). */
+#include "ma2_clone_guard.h"
+static int cg_ok(void *ctx, uint32_t va, uint32_t len)
+{
+    (void)ctx;
+    return va >= 0x10000u && va < 0x3FFF000u && len <= 0x3FFF000u - va;
+}
+static uint32_t cg_rd(void *ctx, uint32_t va) { (void)ctx; return *(volatile uint32_t *)(g_xbox_mem_offset + va); }
+static const ma2_cg_mem g_cg_mem = { 0, cg_ok, cg_rd };
+int ma2_clone_guard(uint32_t self, uint32_t src, uint32_t sp)
+{
+    static int on = -1;
+    static long hits = 0, test_at = 0, calls = 0;
+    uint32_t b, e, keep_b = 0, keep_e = 0;
+    int why, test = 0;
+    if (on < 0) {
+        const char *t = getenv("RECOMP_TEST_CLONE_BAD");
+        on = dot_env("RECOMP_CLONE_GUARD", 1);
+        test_at = t && *t ? atol(t) : 0;
+    }
+    if (test_at > 0 && ++calls == test_at && cg_ok(0, src + MA2_CG_BEGIN, 8)) {
+        /* test hook: the source set's list words become the Rush Hour ones (end 5064384 bytes before begin) */
+        keep_b = cg_rd(0, src + MA2_CG_BEGIN); keep_e = cg_rd(0, src + MA2_CG_END); test = 1;
+        *(volatile uint32_t *)(g_xbox_mem_offset + src + MA2_CG_BEGIN) = keep_b + 5064384u;
+        *(volatile uint32_t *)(g_xbox_mem_offset + src + MA2_CG_END) = keep_b;
+        fprintf(stderr, "[CLONE-GUARD] test: copy #%ld (set %08X from %08X): the source list is now %08X..%08X, guard %s\n",
+                calls, self, src, keep_b + 5064384u, keep_b, on ? "on" : "off");
+        fflush(stderr);
+    }
+    if (!on) return 0;
+    why = ma2_clone_guard_check(&g_cg_mem, src, &b, &e);
+    if (test) {                                     /* the made-up range was only for the check: give the set its list back */
+        *(volatile uint32_t *)(g_xbox_mem_offset + src + MA2_CG_BEGIN) = keep_b;
+        *(volatile uint32_t *)(g_xbox_mem_offset + src + MA2_CG_END) = keep_e;
+    }
+    if (why == MA2_CG_COPY) return 0;
+    if (++hits <= 8 || !(hits & 255)) {
+        fprintf(stderr, "[CLONE-GUARD] skipped an entity-set copy (#%ld, %s): set %08X vt %08X from %08X vt %08X "
+                "begin %08X end %08X, called from %08X\n", hits, ma2_clone_guard_why(why),
+                self, cg_ok(0, self, 4) ? cg_rd(0, self) : 0, src, cg_ok(0, src, 4) ? cg_rd(0, src) : 0, b, e,
+                cg_ok(0, sp + 0xCu, 4) ? cg_rd(0, sp + 0xCu) : 0);
+        fflush(stderr);
+    }
+    return 1;
+}
+
 uint32_t ma2_ray_sort_guard(uint32_t first, uint32_t last, uint32_t sp)
 {
     static int on = -1;
