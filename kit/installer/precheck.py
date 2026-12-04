@@ -369,6 +369,39 @@ def can_write(folder):
                 time.sleep(0.05)
     return ok
 
+def _usable_dir(path):
+    """`path` is a folder files can be made in, made first when it is missing (never raises)."""
+    try:
+        if not path or not os.path.isabs(path): return False
+        if not os.path.isdir(path): os.makedirs(path, exist_ok=True)
+        return os.path.isdir(path) and can_write(path)
+    except (OSError, ValueError):
+        return False
+
+def ensure_temp(log=lambda s: None, fallback=None):
+    """1.2.4: TEMP and TMP name a folder every tool the install starts can write. Microsoft's compiler writes its intermediate files to
+    TMP and stops at the first file (C1083 "Cannot open compiler intermediate file") when that folder is gone: deleted, or on a drive
+    that is not there any more (a RAM disk, a USB stick). A missing folder is made again; when it cannot be, TEMP and TMP point at
+    %LOCALAPPDATA%\\Temp (or `fallback`) for this run and everything it starts. Windows' own setting is never changed.
+    Returns the folder TEMP names afterwards ('' when none could be found: everything stays as it was). Never raises."""
+    try:
+        vals = {v: (os.environ.get(v) or '').strip().strip('"') for v in ('TEMP', 'TMP')}
+        good = next((vals[v] for v in ('TMP', 'TEMP') if _usable_dir(vals[v])), '')
+        if not good:
+            base = os.environ.get('LOCALAPPDATA') or str(Path.home() / 'AppData' / 'Local')
+            for cand in (os.path.join(base, 'Temp'), str(fallback) if fallback else ''):
+                if _usable_dir(cand): good = cand; break
+            if not good: return ''
+            log('  the temporary folder %s can\'t be used (it or its drive is gone); this install and its tools use %s'
+                % (vals['TMP'] or vals['TEMP'] or '(TEMP is not set)', good))
+        for v in ('TEMP', 'TMP'):
+            if vals[v] != good and not _usable_dir(vals[v]):
+                os.environ[v] = good
+        tempfile.tempdir = None                     # (Python's own temporary folder is worked out again)
+        return os.environ.get('TEMP') or good
+    except Exception:
+        return ''
+
 def default_install_folder(keep_old=True):
     """C:\\Games\\MechAssault 2 Expanded (on the system drive), else %LOCALAPPDATA%\\Programs\\MechAssault 2 Expanded if that
     can't be created. An install already in an earlier default folder (old_default_install) wins unless keep_old is False

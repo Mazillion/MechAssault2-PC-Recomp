@@ -678,6 +678,25 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         return 1;
     }
     temp.resize(tn);
+    {   // 1.2.4: GetTempPathW names the TEMP folder even when it is gone. A deleted folder is made again; one on a drive that is not
+        // there any more (a RAM disk, a USB stick) is replaced by %LOCALAPPDATA%\Temp for this run and everything it starts (the
+        // compiler stops at its first file without a usable TMP). 1.2.3: "Cannot write to the temporary folder ... antivirus".
+        std::error_code ec; fs::create_directories(fs::path(temp), ec);
+        if (!fs::is_directory(fs::path(temp), ec)) {
+            std::vector<wchar_t> buf(32768);
+            DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf.data(), (DWORD)buf.size());
+            fs::path alt = n && n < buf.size() ? fs::path(std::wstring(buf.data(), n)) / L"Temp" : fs::path();
+            if (!alt.empty()) fs::create_directories(alt, ec);
+            if (alt.empty() || !fs::is_directory(alt, ec)) {
+                slog(L"no usable temporary folder: " + temp);
+                fail(L"Windows' temporary folder (" + temp + L") can't be used: it or its drive is gone. Check the TEMP setting, then try again.", console);
+                return 1;
+            }
+            slog(L"the temporary folder " + temp + L" can't be used (it or its drive is gone); using " + alt.wstring());
+            temp = alt.wstring() + L"\\";
+            SetEnvironmentVariableW(L"TEMP", alt.c_str()); SetEnvironmentVariableW(L"TMP", alt.c_str());
+        }
+    }
     u.dest = std::wstring(temp) + L"MA2RecompInstaller-" + widen(std::string(t.id, 16));
     {   // The mutex above proves no other installer is running, so unpacked kits of other versions (left by killed runs, several hundred MB each) are dead weight.
         std::error_code ec; const wchar_t *prefix = L"MA2RecompInstaller-";

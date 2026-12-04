@@ -2163,6 +2163,7 @@ class Installer:
         self.log('  log file: %s' % self.session_log)
         try: self.log('  session %s' % precheck.session_id())          # the same id is in the stub's and the window's logs
         except Exception: pass
+        precheck.ensure_temp(self.log)             # 1.2.4: a TEMP folder that is gone stops the compiler (C1083): made again or replaced
         self.old_stamp = precheck.read_stamp(self.dest)
         try: self.prune_previous()                 # 1.1.7: the version kept by the last update goes once the new one has started fine
         except Exception as e: self.log('  (the kept earlier version was not checked: %s)' % e)
