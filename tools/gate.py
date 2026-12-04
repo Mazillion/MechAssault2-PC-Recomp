@@ -56,7 +56,7 @@ GATES = [
      'inputs': ['VERSION', 'kit/installer/data/release.json', 'kit/source/game/src/ma2_release.h',
                 'editor/src/app/version.h', 'editor/res/editor.rc', 'tools/build_release.py', 'tools/deps.lock.json']},
     {'name': 'py-installer', 'profiles': ['quick'],
-     'cmd': ['{py}', '-m', 'unittest', 'discover', '-s', 'tests/installer', '-p', 'test_*.py'],
+     'cmd': ['{py}', 'tools/run_suites.py', 'tests/installer'],         # one process per suite, as tools/release.py
      'inputs': ['kit/**', 'installer-exe/**', 'report-helper/**', 'relay/**', 'tools/**', 'tests/installer/**', 'VERSION',
                 '!tools/gate.py']},
     {'name': 'py-release', 'profiles': ['quick'],

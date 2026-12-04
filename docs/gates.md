@@ -37,7 +37,7 @@ commands at below-normal priority, for unattended runs; on a busy PC that can st
 | `privacy` | `tools/privacy_scan.py` over every file git would commit | everything |
 | `identity` | every commit in `base..HEAD`: author and committer are the project identity, no co-author or generated-with trailer; and the identity git would use for the next commit here | the commit range |
 | `versions` | `versions()` of `tools/build_release.py` (the version is the same in every place it is written) and the Python version pinned in `tools/deps.lock.json` | the version files |
-| `py-installer` | `unittest` over `tests/installer/test_*.py` | `kit/`, `installer-exe/`, `report-helper/`, `relay/`, `tools/`, `tests/installer/`, `VERSION` |
+| `py-installer` | `tools/run_suites.py`: every `tests/installer/test_*.py` in its own process, as the release tooling runs them (some suites patch installer modules for the whole process) | `kit/`, `installer-exe/`, `report-helper/`, `relay/`, `tools/`, `tests/installer/`, `VERSION` |
 | `py-release` | `unittest` over `tests/release/test_*.py` | `tools/release.py`, the version files, `kit/defaults/Docs/`, `.github/` |
 | `py-gate` | `tests/test_gate.py` (this tool's own tests) | `tests/test_gate.py` (and the tool itself, like every gate) |
 | `game-c` | `tests/game/run_tests.py`: the game-layer C unit tests | `tests/game/`, `kit/source/game/src/`, `kit/source/runtime/src/` |
