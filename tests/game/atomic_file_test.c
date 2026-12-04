@@ -217,21 +217,25 @@ static void part_c(const char *self)
     for (int atomic = 1; atomic >= 0; atomic--) {
         char ini[MAX_PATH], cmd[MAX_PATH * 3];
         int whole = 0, mixed = 0, damaged = 0, newer = 0, rounds = 16;
+        DWORD window = 2500;   /* kill within 40 ms .. window; widened below on a slow (loaded) machine */
         snprintf(ini, sizeof ini, "%s\\c%d.ini", dir, atomic);
         for (int r = 0; r < rounds; r++) {
             STARTUPINFOA si; PROCESS_INFORMATION pi; int round = 0, state;
+            DWORD t0 = GetTickCount();
             put_text(ini, defaults_text, (long)strlen(defaults_text));
             {   /* a first whole save, so a kill before the first commit still has keys to compare */
                 ma2_pc_ini_begin(ini);
                 for (int k = 0; k < C_KEYS; k++) { char key[16]; snprintf(key, sizeof key, "Key%03d", k); ma2_pc_ini_put(ini, "Bindings", key, "0"); }
                 ma2_pc_ini_end(ini);
             }
+            if (r == 0 && (GetTickCount() - t0) * 3 > window)   /* one save took this long here: leave room for saves */
+                window = (GetTickCount() - t0) * 3;           /* to complete between kills (the check below) */
             memset(&si, 0, sizeof si); si.cb = sizeof si;
             snprintf(cmd, sizeof cmd, "\"%s\" child \"%s\" %d", self, ini, atomic);
             if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
                 check(0, "C child starts"); return;
             }
-            Sleep(40 + rand() % 2500);
+            Sleep(40 + rand() % window);
             TerminateProcess(pi.hProcess, 9);                         /* this test's own child only */
             WaitForSingleObject(pi.hProcess, 5000);
             CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
@@ -248,8 +252,8 @@ static void part_c(const char *self)
                 }
             }
         }
-        printf("C %s: %d kills: %d whole from one save (%d of them a newer save), %d mixed saves, %d damaged\n",
-               atomic ? "atomic" : "in place (before)", rounds, whole, newer, mixed, damaged);
+        printf("C %s: %d kills (within %lu ms): %d whole from one save (%d of them a newer save), %d mixed saves, %d damaged\n",
+               atomic ? "atomic" : "in place (before)", rounds, (unsigned long)(40 + window), whole, newer, mixed, damaged);
         if (atomic) {
             check(whole == rounds, "C atomic: every kill leaves a whole file from one save");
             check(newer > 0, "C atomic: saves did complete between kills");
