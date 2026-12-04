@@ -778,6 +778,7 @@ static void obj_bomb_mode_spot(Ma2Brain *b, const Ma2World *w, const Ma2PlayerVi
     if (me->actor != b->bspot_actor) { b->bspot_actor = me->actor; b->bspot_t0 = 0.0; b->bspot_done = 0; }   /* a new life */
     if (b->bomb_out) b->bspot_done = 1;
     if (kind < 0 || b->bspot_done || !c7_on("bombspots", "RECOMP_BOT_BOMB_SPOTS", "BombSpots", 1)) return;
+    if (!c7_on("pbomb", "RECOMP_BOT_PILOT_BOMB", "PilotBomb", 1)) return;   /* no pilot bombs: no walk to a spot either */
     for (i = 0; i < w->nobjectives; i++) {
         const Ma2ObjectiveView *o = &w->objectives[i];
         float d = hdist(me->pos, o->pos);

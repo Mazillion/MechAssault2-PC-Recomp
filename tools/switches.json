@@ -1139,7 +1139,7 @@
     {
       "name": "RECOMP_BOT_BOMB_WAY_START",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:890"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:891"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'bombwaystart' ([Bots] BombWayStart).",
@@ -1282,7 +1282,7 @@
     {
       "name": "RECOMP_BOT_CARRIER_FIRE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:1012"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:1013"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'carrierfire' ([Bots] CarrierFire).",
@@ -1585,7 +1585,7 @@
     {
       "name": "RECOMP_BOT_CORE_TOUCH",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:986"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:987"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'coretouch' ([Bots] CoreTouch).",
@@ -2195,7 +2195,7 @@
     {
       "name": "RECOMP_BOT_EJECT_CAP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:1030"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:1031"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'ejectcap' ([Bots] EjectCap).",
@@ -2206,7 +2206,7 @@
     {
       "name": "RECOMP_BOT_EJECT_CLEAR",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:1056"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:1057"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'ejectclear' ([Bots] EjectClear).",
@@ -2217,7 +2217,7 @@
     {
       "name": "RECOMP_BOT_EJECT_CLOSE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:1065"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:1066"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'ejectclose' ([Bots] EjectClose).",
@@ -2272,7 +2272,7 @@
     {
       "name": "RECOMP_BOT_EJECT_TURRET",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:1032"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:1033"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'ejectturret' ([Bots] EjectTurret).",
@@ -2719,7 +2719,7 @@
     {
       "name": "RECOMP_BOT_FLAG_DIRECT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:971"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:972"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'flagdirect' ([Bots] FlagDirect).",
@@ -2730,7 +2730,7 @@
     {
       "name": "RECOMP_BOT_FLAG_TOUCH",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:979"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:980"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'flagtouch' ([Bots] FlagTouch).",
@@ -3053,7 +3053,7 @@
       "name": "RECOMP_BOT_GUARD_RING",
       "files": [
         "kit/source/game/src/bots/ma2_bot_brain.c:6619",
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:922"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:923"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'guardring' ([Bots] GuardRing).",
@@ -3221,8 +3221,8 @@
     {
       "name": "RECOMP_BOT_HOLD_STILL",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:944",
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:965"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:945",
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:966"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'holdstill' ([Bots] HoldStill).",
@@ -3344,7 +3344,7 @@
     {
       "name": "RECOMP_BOT_HUNT_TARGET",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:995"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:996"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'hunttarget' ([Bots] HuntTarget).",
@@ -4510,6 +4510,7 @@
     {
       "name": "RECOMP_BOT_PILOT_BOMB",
       "files": [
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:781",
         "kit/source/game/src/bots/ma2_bot_ctrl.c:6472"
       ],
       "default": "1",
@@ -6405,7 +6406,7 @@
     {
       "name": "RECOMP_BOT_VTOL_FLAG_RETURN",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_brain_obj.c:805"
+        "kit/source/game/src/bots/ma2_bot_brain_obj.c:806"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'vtolret' ([Bots] VtolFlagReturn).",
