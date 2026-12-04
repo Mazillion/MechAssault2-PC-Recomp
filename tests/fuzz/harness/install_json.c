@@ -17,6 +17,7 @@ static DWORD fuzz_module_w(HMODULE m, wchar_t *out, DWORD n) { (void)m; return (
 #define GetModuleFileNameW fuzz_module_w
 #include "pc_update_check.h"
 #include "pc_messages.h"
+#include "pc_path.h"          /* main.c sizes paths with PC_PATH_BYTES and reads its own path with pc_module_path (unicode-paths) */
 #include "slice0.inc"
 
 static int fuzz_one(const uint8_t *data, size_t size)
