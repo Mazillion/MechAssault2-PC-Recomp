@@ -172,6 +172,8 @@ def gather_seeds(spec, seed_dirs, corpus, cap=400, max_bytes=None):
     corpus.mkdir(parents=True, exist_ok=True)
     n = 0
     for p in regress_inputs(spec['name']):
+        if p.name.startswith('gen_'):   # made in the harness at run time (large and slow by design)
+            continue
         shutil.copy2(p, corpus / ('r_' + p.name)); n += 1
     for sd in seed_dirs:
         for g in spec.get('seed_globs', []):

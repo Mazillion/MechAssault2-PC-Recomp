@@ -677,7 +677,9 @@ static int parse_ini(Scn *s, const char *text, size_t len)
         } else if (!_stricmp(section, "Strings")) {
             int n = atoi(key);
             if (n >= 1 && n <= (int)SCN_TEXT_LOCAL_MAX && s->nstrings < (int)SCN_TEXT_LOCAL_MAX) {
-                Str *grown = (Str *)realloc(s->strings, (size_t)(s->nstrings + 1) * sizeof(Str));
+                /* doubled at each power of two: one realloc per line copied the list 65,535 times */
+                int pow2 = !(s->nstrings & (s->nstrings - 1));
+                Str *grown = pow2 ? (Str *)realloc(s->strings, (size_t)(s->nstrings ? s->nstrings * 2 : 1) * sizeof(Str)) : s->strings;
                 if (!grown) continue;
                 s->strings = grown;
                 s->strings[s->nstrings].n = (uint16_t)n;
@@ -702,7 +704,9 @@ static int parse_ini(Scn *s, const char *text, size_t len)
         } else if (!_stricmp(section, "Assets")) {
             if (!_stricmp(key, "File")) {
                 char *bar = strchr(val, '|');
-                Asset *grown = bar && s->nassets < SCN_MAX_ASSETS ? (Asset *)realloc(s->assets, (size_t)(s->nassets + 1) * sizeof(Asset)) : NULL;
+                int pow2 = !(s->nassets & (s->nassets - 1));
+                Asset *grown = !bar || s->nassets >= SCN_MAX_ASSETS ? NULL :
+                               pow2 ? (Asset *)realloc(s->assets, (size_t)(s->nassets ? s->nassets * 2 : 1) * sizeof(Asset)) : s->assets;
                 if (grown) {
                     *bar = 0;
                     s->assets = grown;
