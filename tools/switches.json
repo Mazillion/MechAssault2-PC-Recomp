@@ -9284,6 +9284,17 @@
       "review": true
     },
     {
+      "name": "RECOMP_SAVE_ATOMIC",
+      "files": [
+        "kit/source/runtime/src/kernel/kernel_file.c:402"
+      ],
+      "default": "1",
+      "purpose": "Atomic guest saves: each write to UserData/TitleData goes to a shadow file that replaces the save in one flushed rename on close, with a .ma2bak last good copy for damaged profiles; 0 = saves written in place (up to 1.2.3).",
+      "area": "kernel",
+      "kind": "setting",
+      "review": false
+    },
+    {
       "name": "RECOMP_SAVE_DIR",
       "files": [
         "kit/source/game/src/ma2_startup_policy.h:22",

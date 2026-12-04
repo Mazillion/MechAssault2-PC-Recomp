@@ -401,6 +401,12 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
 
     s_initialized = TRUE;
     xbox_log(XBOX_LOG_INFO, XBOX_LOG_PATH, "Path init: game=%S, save=%S", s_game_dir, s_save_dir);
+    xbox_file_shadow_sweep();
+}
+
+const WCHAR *xbox_save_root(void)
+{
+    return s_initialized && s_save_dir[0] ? s_save_dir : NULL;
 }
 
 /* The host path the last translation produced.

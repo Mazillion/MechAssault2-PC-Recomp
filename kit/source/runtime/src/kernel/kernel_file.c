@@ -359,6 +359,509 @@ static BOOL translate_obj_path(PXBOX_OBJECT_ATTRIBUTES ObjectAttributes,
     return xbox_translate_path(xbox_path, win_path, buf_size);
 }
 
+/* ---- Atomic saves (task/atomic-writes) -----------------------------------------------------
+ *
+ * The title writes its saves in place: MAProfileManager_SaveProfile (0x00167B25) opens
+ * U:\<profile>\MASave.sav with OPEN_ALWAYS and writes the 308 bytes over the old ones;
+ * CopyFileExA (0x002BD76E) truncates U:\<profile>\MASaveGame.wdf and copies the 3 MB checkpoint
+ * into it in 64 KB pieces; GlobalSettings.dat is rewritten the same way. A crash, a power cut or a
+ * full disk part-way through left a short or mixed file, and the title then treats the profile or
+ * the checkpoint as damaged (it deletes a checkpoint that fails its signature).
+ *
+ * So every open WITH WRITE ACCESS of a file under <save>\UserData\ or <save>\TitleData\ is given a
+ * shadow: a temporary file in the same folder (<name>.<pid>-<n>.ma2tmp). The title's handle is a handle
+ * to the shadow. An OPEN or OPEN_IF of an existing file copies it first, so reads and partial
+ * writes through the handle see exactly what they would have seen in place. When the last handle
+ * of the shadow closes, the shadow is flushed and renamed over the save with
+ * MoveFileEx(REPLACE_EXISTING | WRITE_THROUGH): the save on disk is the old one or the whole new
+ * one, never a mix.
+ *
+ *   - Another open of the same save while the shadow is open (a read-back, a second writer) opens
+ *     the shadow, so the title sees its own writes as on the console.
+ *   - A write, end-of-file or allocation that fails (a full disk) marks the shadow failed: at close
+ *     it is dropped and the previous save stays. The title still gets the error, as before.
+ *   - A handle opened with write access that never changed anything leaves the save untouched.
+ *   - Whenever a shadow cannot be made (no slot, the copy fails, a path too long), the file is
+ *     opened in place exactly as before. Nothing here can make an open fail that worked before.
+ *   - A crash leaves only a *.ma2tmp, which xbox_file_shadow_sweep removes at the next start.
+ *
+ * Profiles (MASave.sav, MAScns.sav) and GlobalSettings.dat also keep a good copy (<name>.ma2bak,
+ * the last whole save). Their size is fixed and stored in the file, so a short or zeroed file is
+ * detectable here (the signature is the title's job): when the title opens one for reading and it is
+ * damaged (a disk error, or a file torn by a build without this), the good copy is put back, with one
+ * log line.
+ *
+ * RECOMP_SAVE_ATOMIC=0 turns all of this off (saves written in place, as before). */
+#define SHADOW_MAX      16
+#define SHADOW_HANDLES  16
+#define SHADOW_SUFFIX   L".ma2tmp"
+#define SAVE_BAK_SUFFIX L".ma2bak"
+#define SHADOW_WRITE_ACCESS (XBOX_FILE_WRITE_DATA | XBOX_FILE_APPEND_DATA | XBOX_GENERIC_WRITE | XBOX_GENERIC_ALL)
+
+typedef struct {
+    int      used;            /* slot taken */
+    int      open;            /* 1 while handles are open; 0 while it is being committed */
+    WCHAR    target[MAX_PATH];
+    WCHAR    temp[MAX_PATH];
+    HANDLE   handles[SHADOW_HANDLES];
+    int      handle_count;
+    int      modified;        /* something changed: commit at close */
+    int      failed;          /* a write failed: drop at close, keep the old save */
+    int      delete_on_close; /* the title deleted the file through a handle */
+    int      detached;        /* renamed by the title: nothing left to commit */
+    DWORD    error;
+    DWORD    share;           /* Win32 share mode of the first open */
+    FILETIME creation;        /* the old save's creation time, kept across the replace */
+    int      have_creation;
+} SaveShadow;
+
+static SaveShadow s_shadow[SHADOW_MAX];
+static SRWLOCK s_shadow_lock = SRWLOCK_INIT;
+static volatile LONG s_shadow_count;      /* slots in use: no lookups on the I/O paths while 0 */
+static volatile LONG s_shadow_sequence;
+
+static int save_atomic_enabled(void)
+{
+    static int mode = -1;
+    if (mode < 0) { const char *e = getenv("RECOMP_SAVE_ATOMIC"); mode = e && *e ? atoi(e) != 0 : 1; }
+    return mode;
+}
+
+static const WCHAR *path_body(const WCHAR *p)          /* without a \\?\ prefix */
+{
+    return p && !wcsncmp(p, L"\\\\?\\", 4) ? p + 4 : p;
+}
+
+static const WCHAR *path_leaf(const WCHAR *p)
+{
+    const WCHAR *slash = p ? wcsrchr(p, L'\\') : NULL;
+    return slash ? slash + 1 : p;
+}
+
+/* 1 = a file under <save>\UserData\ or <save>\TitleData\ (not Cache\: the title's disc caches and its
+ * session checkpoint there are rebuilt, and are written while other handles stream them). */
+static int shadow_in_scope(const WCHAR *path)
+{
+    const WCHAR *root = xbox_save_root(), *p = path_body(path);
+    size_t n;
+    if (!root || !*root || !p) return 0;
+    root = path_body(root);
+    n = wcslen(root);
+    if (_wcsnicmp(p, root, n) || p[n] != L'\\') return 0;
+    p += n + 1;
+    return !_wcsnicmp(p, L"UserData\\", 9) || !_wcsnicmp(p, L"TitleData\\", 10);
+}
+
+static int same_path(const WCHAR *a, const WCHAR *b)
+{
+    return !_wcsicmp(path_body(a), path_body(b));
+}
+
+/* Saves whose damage is detectable without the title's keys: 1 = a profile (MASave.sav, or
+ * MAScns.sav in custom scenarios), 2 = GlobalSettings.dat. */
+static int save_kind(const WCHAR *path)
+{
+    const WCHAR *name = path_leaf(path);
+    if (!name) return 0;
+    if (!_wcsicmp(name, L"MASave.sav") || !_wcsicmp(name, L"MAScns.sav")) return 1;
+    if (!_wcsicmp(name, L"GlobalSettings.dat")) return 2;
+    return 0;
+}
+
+/* 1 = whole (the size and the size and version fields the title checks), 0 = damaged,
+ * -1 = absent or unreadable. MASave.sav: 0x134 bytes, size at +0, profile version 6 at +0x18.
+ * GlobalSettings.dat: 0x48 bytes, size at +0x14, version 0x108 at +0x18. */
+static int save_file_whole(const WCHAR *path, int kind, DWORD *size_out)
+{
+    unsigned char b[0x134];
+    DWORD want = kind == 1 ? 0x134u : 0x48u, got = 0, size_field, version;
+    LARGE_INTEGER size;
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (size_out) *size_out = 0;
+    if (h == INVALID_HANDLE_VALUE) return -1;
+    if (!GetFileSizeEx(h, &size)) { CloseHandle(h); return -1; }
+    if (size_out) *size_out = size.QuadPart > 0xFFFFFFFFll ? 0xFFFFFFFFu : (DWORD)size.QuadPart;
+    if (size.QuadPart != (LONGLONG)want || !ReadFile(h, b, want, &got, NULL) || got != want) { CloseHandle(h); return 0; }
+    CloseHandle(h);
+    memcpy(&size_field, b + (kind == 1 ? 0x00 : 0x14), 4);
+    memcpy(&version, b + 0x18, 4);
+    return size_field == want && version == (kind == 1 ? 6u : 0x108u);
+}
+
+/* Copies `from` over `to` in place (the fallback when the rename cannot replace the save, e.g.
+ * another handle holds it without delete sharing). 1 = done and flushed. */
+static int copy_in_place(const WCHAR *from, const WCHAR *to)
+{
+    static unsigned char buffer[65536];
+    static SRWLOCK buffer_lock = SRWLOCK_INIT;
+    HANDLE in, out;
+    DWORD got, put;
+    int ok = 1;
+    in = CreateFileW(from, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                     OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (in == INVALID_HANDLE_VALUE) return 0;
+    out = CreateFileW(to, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                      OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (out == INVALID_HANDLE_VALUE) { CloseHandle(in); return 0; }
+    AcquireSRWLockExclusive(&buffer_lock);
+    for (;;) {
+        if (!ReadFile(in, buffer, sizeof buffer, &got, NULL)) { ok = 0; break; }
+        if (!got) break;
+        if (!WriteFile(out, buffer, got, &put, NULL) || put != got) { ok = 0; break; }
+    }
+    ReleaseSRWLockExclusive(&buffer_lock);
+    ok = ok && SetEndOfFile(out) && FlushFileBuffers(out);
+    CloseHandle(out);
+    CloseHandle(in);
+    return ok;
+}
+
+/* Puts `from` in place of `to`: rename (atomic, durable), else copy in place. 1 = done. */
+static int replace_file(const WCHAR *from, const WCHAR *to, DWORD *error)
+{
+    for (int attempt = 0; attempt < 10; attempt++) {
+        if (MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 1;
+        *error = GetLastError();
+        if (*error != ERROR_ACCESS_DENIED && *error != ERROR_SHARING_VIOLATION && *error != ERROR_LOCK_VIOLATION) break;
+        Sleep(20);                                   /* a scanner (AV, indexer, sync) holding it briefly */
+    }
+    if (copy_in_place(from, to)) {
+        fprintf(stderr, "[SAVE] %ls: could not be replaced (Windows error %lu); written in place\n",
+                path_leaf(to), (unsigned long)*error);
+        DeleteFileW(from);
+        return 1;
+    }
+    return 0;
+}
+
+/* Restores a damaged profile or GlobalSettings.dat from its previous copy before the title reads
+ * it. A file that is absent stays absent (the title deleted it, or there never was one). */
+static void save_check_on_read(const WCHAR *path)
+{
+    static volatile LONG logged;
+    WCHAR bak[MAX_PATH], temp[MAX_PATH];
+    DWORD size = 0, bak_size = 0, error = 0;
+    int kind = save_kind(path);
+    if (!kind || save_file_whole(path, kind, &size) != 0) return;
+    if (_snwprintf_s(bak, MAX_PATH, _TRUNCATE, L"%s%s", path, SAVE_BAK_SUFFIX) < 0 ||
+        _snwprintf_s(temp, MAX_PATH, _TRUNCATE, L"%s.r%s", path, SHADOW_SUFFIX) < 0) return;
+    if (save_file_whole(bak, kind, &bak_size) == 1 && CopyFileW(bak, temp, FALSE)) {
+        if (replace_file(temp, path, &error)) {
+            fprintf(stderr, "[SAVE] %ls was damaged (%lu bytes): restored the last good copy\n",
+                    path_leaf(path), (unsigned long)size);
+            return;
+        }
+        DeleteFileW(temp);
+    }
+    if (InterlockedIncrement(&logged) <= 8)
+        fprintf(stderr, "[SAVE] %ls is damaged (%lu bytes) and there is no good previous copy: the game "
+                "treats it as unreadable\n", path_leaf(path), (unsigned long)size);
+}
+
+/* Lock held. */
+static SaveShadow *shadow_by_handle(HANDLE h)
+{
+    for (int i = 0; i < SHADOW_MAX; i++)
+        if (s_shadow[i].used && s_shadow[i].open)
+            for (int k = 0; k < s_shadow[i].handle_count; k++)
+                if (s_shadow[i].handles[k] == h) return &s_shadow[i];
+    return NULL;
+}
+
+/* Lock held. Any state: a shadow being committed is returned too (*committing = 1). */
+static SaveShadow *shadow_by_target(const WCHAR *path, int *committing)
+{
+    for (int i = 0; i < SHADOW_MAX; i++)
+        if (s_shadow[i].used && !s_shadow[i].detached && same_path(s_shadow[i].target, path)) {
+            if (committing) *committing = !s_shadow[i].open;
+            return &s_shadow[i];
+        }
+    return NULL;
+}
+
+static int shadow_add_handle(SaveShadow *s, HANDLE h)
+{
+    if (s->handle_count >= SHADOW_HANDLES) return 0;
+    s->handles[s->handle_count++] = h;
+    return 1;
+}
+
+/* Waits (bounded) while a shadow of `path` is being committed, so an open that follows a close
+ * sees the committed save. Returns with the lock held. */
+static SaveShadow *shadow_lock_target(const WCHAR *path)
+{
+    for (int spin = 0; ; spin++) {
+        int committing = 0;
+        SaveShadow *s;
+        AcquireSRWLockExclusive(&s_shadow_lock);
+        s = shadow_by_target(path, &committing);
+        if (!s || !committing || spin >= 2000) return s && !committing ? s : NULL;
+        ReleaseSRWLockExclusive(&s_shadow_lock);
+        Sleep(1);
+    }
+}
+
+static int truncating(ULONG disposition)
+{
+    return disposition == XBOX_FILE_SUPERSEDE || disposition == XBOX_FILE_OVERWRITE ||
+           disposition == XBOX_FILE_OVERWRITE_IF;
+}
+
+/* An open of a save that has a shadow open goes to the shadow. Lock held by the caller
+ * (shadow_lock_target). Returns the handle, or INVALID_HANDLE_VALUE with *open_error set. */
+static HANDLE shadow_open_existing(SaveShadow *s, DWORD access, DWORD share, ULONG disposition,
+                                   DWORD flags_and_attrs, ULONG *completion, DWORD *open_error)
+{
+    HANDLE h = CreateFileW(s->temp, access, share, NULL, xbox_disposition_to_win32(disposition),
+                           flags_and_attrs, NULL);
+    *open_error = GetLastError();
+    if (h == INVALID_HANDLE_VALUE) return h;
+    if (flags_and_attrs & FILE_FLAG_NO_BUFFERING)
+        h = file_unbuffered_open_check(h, s->temp, access, share, flags_and_attrs, open_error);
+    if (h == INVALID_HANDLE_VALUE) return h;
+    if (!shadow_add_handle(s, h)) {
+        CloseHandle(h);
+        *open_error = ERROR_TOO_MANY_OPEN_FILES;
+        return INVALID_HANDLE_VALUE;
+    }
+    if (truncating(disposition)) s->modified = 1;
+    switch (disposition) {
+        case XBOX_FILE_SUPERSEDE: *completion = 0; break;
+        case XBOX_FILE_OVERWRITE: case XBOX_FILE_OVERWRITE_IF: *completion = 3; break;
+        default: *completion = 1; break;
+    }
+    return h;
+}
+
+/* A new shadow for a write open of `path`. 1 = *out is the title's handle; 0 = no shadow (the caller
+ * opens the file in place, as before). Lock not held. */
+static int shadow_create(const WCHAR *path, DWORD access, DWORD share, ULONG disposition,
+                         DWORD flags_and_attrs, HANDLE *out, ULONG *completion)
+{
+    WIN32_FILE_ATTRIBUTE_DATA info;
+    WCHAR temp[MAX_PATH];
+    HANDLE h;
+    DWORD error = 0;
+    int exists, keep, slot = -1;
+    exists = GetFileAttributesExW(path, GetFileExInfoStandard, &info) != 0;
+    if (exists && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return 0;
+    if (!exists && GetLastError() != ERROR_FILE_NOT_FOUND) return 0;       /* no folder, no access: as before */
+    if (!exists && (disposition == XBOX_FILE_OPEN || disposition == XBOX_FILE_OVERWRITE)) return 0;
+    if (exists && disposition == XBOX_FILE_CREATE) return 0;                /* the collision, as before */
+    if (exists) {
+        /* The open the title asked for must be allowed on the save itself (read-only file, the share
+         * mode of a handle open on it); if not, the in-place open reports it exactly as before. */
+        HANDLE probe = INVALID_HANDLE_VALUE;
+        for (int attempt = 0; attempt < 6 && probe == INVALID_HANDLE_VALUE; attempt++) {
+            probe = CreateFileW(path, access, share, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (probe == INVALID_HANDLE_VALUE) {
+                error = GetLastError();
+                if (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION) break;
+                Sleep(20);                       /* a scanner holding it a moment (B4.2) */
+            }
+        }
+        if (probe == INVALID_HANDLE_VALUE) return 0;
+        CloseHandle(probe);
+    }
+    if (_snwprintf_s(temp, MAX_PATH, _TRUNCATE, L"%s.%lu-%ld%s", path, GetCurrentProcessId(),
+                     InterlockedIncrement(&s_shadow_sequence), SHADOW_SUFFIX) < 0)
+        return 0;
+    keep = exists && !truncating(disposition);
+    if (keep) {
+        if (!CopyFileW(path, temp, FALSE)) { DeleteFileW(temp); return 0; }
+        h = CreateFileW(temp, access, share, NULL, OPEN_EXISTING, flags_and_attrs, NULL);
+    } else {
+        h = CreateFileW(temp, access, share, NULL, CREATE_ALWAYS, flags_and_attrs, NULL);
+    }
+    if (h != INVALID_HANDLE_VALUE && (flags_and_attrs & FILE_FLAG_NO_BUFFERING))
+        h = file_unbuffered_open_check(h, temp, access, share, flags_and_attrs, &error);
+    if (h == INVALID_HANDLE_VALUE) { DeleteFileW(temp); return 0; }
+    AcquireSRWLockExclusive(&s_shadow_lock);
+    for (int i = 0; i < SHADOW_MAX && slot < 0; i++) if (!s_shadow[i].used) slot = i;
+    if (slot < 0) {
+        ReleaseSRWLockExclusive(&s_shadow_lock);
+        CloseHandle(h);
+        DeleteFileW(temp);
+        return 0;
+    }
+    {
+        SaveShadow *s = &s_shadow[slot];
+        memset(s, 0, sizeof(*s));
+        s->used = s->open = 1;
+        wcscpy_s(s->target, MAX_PATH, path);
+        wcscpy_s(s->temp, MAX_PATH, temp);
+        s->handles[0] = h;
+        s->handle_count = 1;
+        s->modified = !keep;                     /* a created or truncated file is a change */
+        s->share = share;
+        if (exists) { s->creation = info.ftCreationTime; s->have_creation = 1; }
+        InterlockedIncrement(&s_shadow_count);
+    }
+    ReleaseSRWLockExclusive(&s_shadow_lock);
+    switch (disposition) {
+        case XBOX_FILE_SUPERSEDE: *completion = exists ? 0 : 2; break;
+        case XBOX_FILE_OPEN: *completion = 1; break;
+        case XBOX_FILE_CREATE: *completion = 2; break;
+        case XBOX_FILE_OPEN_IF: *completion = exists ? 1 : 2; break;
+        case XBOX_FILE_OVERWRITE: *completion = 3; break;
+        case XBOX_FILE_OVERWRITE_IF: *completion = exists ? 3 : 2; break;
+    }
+    *out = h;
+    return 1;
+}
+
+/* The last handle closed: commit, drop or delete. Lock not held; the slot is in its committing state. */
+static void shadow_finish(SaveShadow *s)
+{
+    const WCHAR *name = path_leaf(s->target);
+    WCHAR bak[MAX_PATH];
+    LARGE_INTEGER size = {0};
+    DWORD error = 0;
+    int kind, flushed = 0;
+    HANDLE f;
+    LARGE_INTEGER t0, t1, frequency;
+    QueryPerformanceCounter(&t0);
+    if (s->detached) return;
+    if (s->delete_on_close) {
+        DeleteFileW(s->temp);
+        DeleteFileW(s->target);
+        return;
+    }
+    if (s->failed) {
+        DeleteFileW(s->temp);
+        fprintf(stderr, "[SAVE] %ls: a write failed (Windows error %lu); the previous copy is kept\n",
+                name, (unsigned long)s->error);
+        return;
+    }
+    if (!s->modified) { DeleteFileW(s->temp); return; }
+    /* The data reaches the disk before the rename does (the rename itself is write-through). */
+    f = CreateFileW(s->temp, GENERIC_WRITE | FILE_WRITE_ATTRIBUTES,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        if (s->have_creation) SetFileTime(f, &s->creation, NULL, NULL);
+        GetFileSizeEx(f, &size);
+        flushed = FlushFileBuffers(f);
+        if (!flushed) error = GetLastError();
+        CloseHandle(f);
+    } else error = GetLastError();
+    if (!flushed) {
+        DeleteFileW(s->temp);
+        fprintf(stderr, "[SAVE] %ls: could not be flushed (Windows error %lu); the previous copy is kept\n",
+                name, (unsigned long)error);
+        return;
+    }
+    if (!replace_file(s->temp, s->target, &error)) {
+        DeleteFileW(s->temp);
+        fprintf(stderr, "[SAVE] %ls: could not be replaced (Windows error %lu); the previous copy is kept\n",
+                name, (unsigned long)error);
+        return;
+    }
+    /* The good copy save_check_on_read falls back to: the save just written, when it is whole. A copy
+     * cut short by a crash is not whole and is never used. */
+    kind = save_kind(s->target);
+    if (kind && _snwprintf_s(bak, MAX_PATH, _TRUNCATE, L"%s%s", s->target, SAVE_BAK_SUFFIX) >= 0 &&
+        save_file_whole(s->target, kind, NULL) == 1)
+        CopyFileW(s->target, bak, FALSE);
+    QueryPerformanceCounter(&t1); QueryPerformanceFrequency(&frequency);
+    fprintf(stderr, "[SAVE] %ls written (%lld bytes; flush and replace %.1f ms)\n", name, (long long)size.QuadPart,
+            (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)frequency.QuadPart);
+}
+
+/* After a write, end-of-file, allocation or attribute change through `h`. */
+static void shadow_note(HANDLE h, int ok, DWORD error)
+{
+    SaveShadow *s;
+    if (!InterlockedCompareExchange(&s_shadow_count, 0, 0)) return;
+    AcquireSRWLockExclusive(&s_shadow_lock);
+    s = shadow_by_handle(h);
+    if (s) {
+        if (ok) s->modified = 1;
+        else if (!s->failed) { s->failed = 1; s->error = error; }
+    }
+    ReleaseSRWLockExclusive(&s_shadow_lock);
+}
+
+BOOL xbox_file_close(HANDLE h)
+{
+    SaveShadow *s;
+    BOOL ok;
+    xbox_dir_context_drop(h);
+    if (!InterlockedCompareExchange(&s_shadow_count, 0, 0)) return CloseHandle(h);
+    AcquireSRWLockExclusive(&s_shadow_lock);
+    s = shadow_by_handle(h);
+    if (s) {
+        for (int k = 0; k < s->handle_count; k++)
+            if (s->handles[k] == h) { s->handles[k] = s->handles[--s->handle_count]; break; }
+        if (!s->handle_count) s->open = 0;   /* committing: opens of this save wait */
+        else s = NULL;
+    }
+    ok = CloseHandle(h);
+    ReleaseSRWLockExclusive(&s_shadow_lock);
+    if (s) {
+        shadow_finish(s);
+        AcquireSRWLockExclusive(&s_shadow_lock);
+        memset(s, 0, sizeof(*s));
+        InterlockedDecrement(&s_shadow_count);
+        ReleaseSRWLockExclusive(&s_shadow_lock);
+    }
+    return ok;
+}
+
+void xbox_file_handle_duplicated(HANDLE source, HANDLE dup, int closed_source)
+{
+    SaveShadow *s;
+    if (!InterlockedCompareExchange(&s_shadow_count, 0, 0)) return;
+    AcquireSRWLockExclusive(&s_shadow_lock);
+    s = shadow_by_handle(source);
+    if (s) {
+        if (closed_source) {
+            for (int k = 0; k < s->handle_count; k++)
+                if (s->handles[k] == source) { s->handles[k] = dup; dup = NULL; break; }
+        }
+        if (dup && !shadow_add_handle(s, dup))
+            fprintf(stderr, "[SAVE] %ls: too many handles; a duplicate is not tracked\n", path_leaf(s->target));
+    }
+    ReleaseSRWLockExclusive(&s_shadow_lock);
+}
+
+static void shadow_sweep_folder(const WCHAR *folder, int depth, int *removed)
+{
+    WIN32_FIND_DATAW entry;
+    WCHAR pattern[MAX_PATH], child[MAX_PATH];
+    HANDLE find;
+    size_t suffix = wcslen(SHADOW_SUFFIX);
+    if (depth > 4 || _snwprintf_s(pattern, MAX_PATH, _TRUNCATE, L"%s\\*", folder) < 0) return;
+    find = FindFirstFileW(pattern, &entry);
+    if (find == INVALID_HANDLE_VALUE) return;
+    do {
+        size_t n = wcslen(entry.cFileName);
+        if (!wcscmp(entry.cFileName, L".") || !wcscmp(entry.cFileName, L"..") ||
+            (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+            _snwprintf_s(child, MAX_PATH, _TRUNCATE, L"%s\\%s", folder, entry.cFileName) < 0) continue;
+        if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) shadow_sweep_folder(child, depth + 1, removed);
+        else if (n > suffix && !_wcsicmp(entry.cFileName + n - suffix, SHADOW_SUFFIX)) {
+            if (entry.dwFileAttributes & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(child, FILE_ATTRIBUTE_NORMAL);
+            if (DeleteFileW(child)) (*removed)++;
+        }
+    } while (FindNextFileW(find, &entry));
+    FindClose(find);
+}
+
+void xbox_file_shadow_sweep(void)
+{
+    static const WCHAR *subs[] = { L"UserData", L"TitleData" };
+    const WCHAR *root = xbox_save_root();
+    WCHAR folder[MAX_PATH];
+    int removed = 0;
+    if (!root) return;
+    for (int i = 0; i < 2; i++)
+        if (_snwprintf_s(folder, MAX_PATH, _TRUNCATE, L"%s\\%s", root, subs[i]) >= 0) shadow_sweep_folder(folder, 0, &removed);
+    if (removed)
+        fprintf(stderr, "[SAVE] removed %d unfinished save write(s) left by an earlier run (the saves themselves are whole)\n",
+                removed);
+}
+
 NTSTATUS __stdcall xbox_NtCreateFile(
     PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     PXBOX_OBJECT_ATTRIBUTES ObjectAttributes, PXBOX_IO_STATUS_BLOCK IoStatusBlock,
@@ -366,10 +869,10 @@ NTSTATUS __stdcall xbox_NtCreateFile(
     ULONG CreateDisposition, ULONG CreateOptions)
 {
     WCHAR win_path[MAX_PATH];
-    HANDLE h;
+    HANDLE h = INVALID_HANDLE_VALUE;
     DWORD flags_and_attrs = FILE_ATTRIBUTE_NORMAL;
     ULONG completion=1; /* FILE_OPENED */
-    DWORD open_error;
+    DWORD open_error = 0;
     (void)AllocationSize;
 
     if (!FileHandle || !ObjectAttributes || CreateDisposition>XBOX_FILE_OVERWRITE_IF)
@@ -447,7 +950,26 @@ NTSTATUS __stdcall xbox_NtCreateFile(
          * sync) holding the file for a moment fails with a sharing or lock violation. Retry
          * that, up to 5 x 20 ms, but ONLY for a write open inside the save tree: a read-only
          * probe must keep failing at once (see the comment at the failure path below). */
-        for (int attempt = 0; ; attempt++) {
+        int shadowed = 0;
+        if (save_atomic_enabled() && shadow_in_scope(win_path)) {
+            /* Atomic saves (above): an open of a save with a shadow open goes to the shadow; a new
+             * write open gets a shadow; a read checks a profile or GlobalSettings.dat first. */
+            if (InterlockedCompareExchange(&s_shadow_count, 0, 0)) {
+                SaveShadow *s = shadow_lock_target(win_path);          /* returns with the lock held */
+                if (s) {
+                    h = shadow_open_existing(s, xbox_access_to_win32(DesiredAccess), xbox_share_to_win32(ShareAccess),
+                                             CreateDisposition, flags_and_attrs, &completion, &open_error);
+                    shadowed = 1;
+                }
+                ReleaseSRWLockExclusive(&s_shadow_lock);
+            }
+            if (!shadowed && (DesiredAccess & SHADOW_WRITE_ACCESS))
+                shadowed = shadow_create(win_path, xbox_access_to_win32(DesiredAccess), xbox_share_to_win32(ShareAccess),
+                                         CreateDisposition, flags_and_attrs, &h, &completion);
+            else if (!shadowed && (CreateDisposition == XBOX_FILE_OPEN || CreateDisposition == XBOX_FILE_OPEN_IF))
+                save_check_on_read(win_path);
+        }
+        for (int attempt = 0; !shadowed; attempt++) {
             h = CreateFileW(win_path, xbox_access_to_win32(DesiredAccess),
                 xbox_share_to_win32(ShareAccess), NULL,
                 xbox_disposition_to_win32(CreateDisposition), flags_and_attrs, NULL);
@@ -463,7 +985,7 @@ NTSTATUS __stdcall xbox_NtCreateFile(
                     (unsigned long)open_error, attempt + 1);
             Sleep(20);
         }
-        if (h!=INVALID_HANDLE_VALUE) {
+        if (!shadowed && h!=INVALID_HANDLE_VALUE) {
             switch (CreateDisposition) {
                 case XBOX_FILE_CREATE: completion=2; break;
                 case XBOX_FILE_OPEN_IF: completion=open_error==ERROR_ALREADY_EXISTS?1:2; break;
@@ -610,6 +1132,7 @@ NTSTATUS __stdcall xbox_NtWriteFile(
     }
 
     if (result) {
+        shadow_note(FileHandle, 1, 0);                      /* atomic saves: a change to commit */
         IoStatusBlock->Status = STATUS_SUCCESS;
         IoStatusBlock->Information = bytes_written;
         if (Event) SetEvent(Event);
@@ -617,6 +1140,7 @@ NTSTATUS __stdcall xbox_NtWriteFile(
     }
 
     DWORD error=GetLastError();
+    shadow_note(FileHandle, 0, error);                      /* atomic saves: keep the previous copy */
     /* B4.4 (T1-1): a failed save write must show in a normal log, not only under trace. */
     fprintf(stderr, "[FILE] write failed: err=%lu len=%u\n", (unsigned long)error, (unsigned)Length);
     return file_error(IoStatusBlock,error);
@@ -626,8 +1150,7 @@ NTSTATUS __stdcall xbox_NtClose(HANDLE Handle)
 {
     XBOX_TRACE(XBOX_LOG_FILE, "NtClose(handle=%p)", Handle);
     if (Handle && Handle != INVALID_HANDLE_VALUE) {
-        xbox_dir_context_drop(Handle);
-        CloseHandle(Handle);
+        xbox_file_close(Handle);                            /* also commits an atomic save */
         return STATUS_SUCCESS;
     }
     return STATUS_INVALID_HANDLE;
@@ -640,6 +1163,18 @@ NTSTATUS __stdcall xbox_NtDeleteFile(PXBOX_OBJECT_ATTRIBUTES ObjectAttributes)
         return STATUS_OBJECT_PATH_NOT_FOUND;
 
     XBOX_TRACE(XBOX_LOG_FILE, "NtDeleteFile: %S", win_path);
+    if (InterlockedCompareExchange(&s_shadow_count, 0, 0)) {
+        /* A save with a shadow open: deleted when its last handle closes, if its handles allow it
+         * (as an open file on the console). */
+        SaveShadow *s = shadow_lock_target(win_path);
+        NTSTATUS status = STATUS_SUCCESS;
+        if (s) {
+            if (!(s->share & FILE_SHARE_DELETE)) status = STATUS_SHARING_VIOLATION;
+            else { s->delete_on_close = 1; DeleteFileW(win_path); }
+        }
+        ReleaseSRWLockExclusive(&s_shadow_lock);
+        if (s) return status;
+    }
     if (DeleteFileW(win_path))    return STATUS_SUCCESS;
     if (RemoveDirectoryW(win_path)) return STATUS_SUCCESS;
     return STATUS_OBJECT_NAME_NOT_FOUND;
@@ -756,6 +1291,15 @@ NTSTATUS __stdcall xbox_NtSetInformationFile(
             memcpy(native->FileName, destination, (chars + 1) * sizeof(WCHAR));
             if (SetFileInformationByHandle(FileHandle, FileRenameInfo, native, (DWORD)bytes)) {
                 status = STATUS_SUCCESS;
+                if (InterlockedCompareExchange(&s_shadow_count, 0, 0)) {
+                    /* Atomic saves: the shadow (the file's current content) now has the new name, so the
+                     * old save goes, as it would have moved; nothing is left to commit at close. */
+                    SaveShadow *s;
+                    AcquireSRWLockExclusive(&s_shadow_lock);
+                    s = shadow_by_handle(FileHandle);
+                    if (s && !s->detached) { s->detached = 1; DeleteFileW(s->target); }
+                    ReleaseSRWLockExclusive(&s_shadow_lock);
+                }
             } else {
                 DWORD error = GetLastError();
                 status = file_error(IoStatusBlock,error);
@@ -790,8 +1334,10 @@ NTSTATUS __stdcall xbox_NtSetInformationFile(
                 xbox_log(XBOX_LOG_WARN, XBOX_LOG_FILE,
                     "SetEndOfFile failed: size=%lld err=%u",
                     (long long)info->EndOfFile.QuadPart, error);
+                shadow_note(FileHandle, 0, error);
                 return file_error(IoStatusBlock,error);
             }
+            shadow_note(FileHandle, 1, 0);
             return file_complete(IoStatusBlock,STATUS_SUCCESS);
         }
         case XboxFileAllocationInformation: {
@@ -822,13 +1368,19 @@ NTSTATUS __stdcall xbox_NtSetInformationFile(
                  * Xbox "problem with the disc" screen. Windows never returns 120
                  * here, so this changes nothing there. */
                 if (error!=ERROR_NOT_SUPPORTED && error!=ERROR_INVALID_FUNCTION &&
-                    error!=ERROR_CALL_NOT_IMPLEMENTED)
+                    error!=ERROR_CALL_NOT_IMPLEMENTED) {
+                    shadow_note(FileHandle, 0, error);
                     return file_error(IoStatusBlock,error);
+                }
                 FILE_END_OF_FILE_INFO native;
                 native.EndOfFile=info->EndOfFile;
-                if (!SetFileInformationByHandle(FileHandle,FileEndOfFileInfo,&native,sizeof(native)))
-                    return file_error(IoStatusBlock,GetLastError());
+                if (!SetFileInformationByHandle(FileHandle,FileEndOfFileInfo,&native,sizeof(native))) {
+                    error = GetLastError();
+                    shadow_note(FileHandle, 0, error);
+                    return file_error(IoStatusBlock,error);
+                }
             }
+            shadow_note(FileHandle, 1, 0);
             return file_complete(IoStatusBlock,STATUS_SUCCESS);
         }
         case XboxFileDispositionInformation: {
@@ -841,6 +1393,14 @@ NTSTATUS __stdcall xbox_NtSetInformationFile(
                 xbox_log(XBOX_LOG_WARN, XBOX_LOG_FILE,
                          "SetFileDispositionInfo failed: err=%u", error);
                 return file_error(IoStatusBlock,error);
+            }
+            if (InterlockedCompareExchange(&s_shadow_count, 0, 0)) {
+                /* Atomic saves: the shadow goes with the handle; the save itself is deleted at close. */
+                SaveShadow *s;
+                AcquireSRWLockExclusive(&s_shadow_lock);
+                s = shadow_by_handle(FileHandle);
+                if (s) s->delete_on_close = info->DeleteFile != 0;
+                ReleaseSRWLockExclusive(&s_shadow_lock);
             }
             return file_complete(IoStatusBlock,STATUS_SUCCESS);
         }
@@ -856,6 +1416,15 @@ NTSTATUS __stdcall xbox_NtSetInformationFile(
             native.FileAttributes=info->FileAttributes;
             if (!SetFileInformationByHandle(FileHandle,FileBasicInfo,&native,sizeof(native)))
                 return file_error(IoStatusBlock,GetLastError());
+            if (InterlockedCompareExchange(&s_shadow_count, 0, 0)) {
+                /* Atomic saves: attributes or times set through the handle are a change; a creation
+                 * time the title set itself is not replaced by the old save's at commit. */
+                SaveShadow *s;
+                AcquireSRWLockExclusive(&s_shadow_lock);
+                s = shadow_by_handle(FileHandle);
+                if (s) { s->modified = 1; if (info->CreationTime.QuadPart) s->have_creation = 0; }
+                ReleaseSRWLockExclusive(&s_shadow_lock);
+            }
             return file_complete(IoStatusBlock,STATUS_SUCCESS);
         }
         default:
@@ -961,6 +1530,13 @@ NTSTATUS __stdcall xbox_NtQueryFullAttributesFile(
         return STATUS_OBJECT_PATH_NOT_FOUND;
 
     xbox_overlay_read_path(win_path, MAX_PATH);
+
+    if (InterlockedCompareExchange(&s_shadow_count, 0, 0)) {
+        /* Atomic saves: a save with a shadow open reports the shadow (its size so far). */
+        SaveShadow *s = shadow_lock_target(win_path);
+        if (s && s->open) wcscpy_s(win_path, MAX_PATH, s->temp);
+        ReleaseSRWLockExclusive(&s_shadow_lock);
+    }
 
     if (!GetFileAttributesExW(win_path, GetFileExInfoStandard, &fad)) {
         DWORD err = GetLastError();
@@ -1351,6 +1927,17 @@ NTSTATUS __stdcall xbox_NtClose(HANDLE Handle)
         return STATUS_SUCCESS;
     }
     return STATUS_INVALID_HANDLE;
+}
+
+/* Atomic saves are Windows-only for now (kernel_file.c, Win32 backend): a plain close here. */
+BOOL xbox_file_close(HANDLE Handle)
+{
+    return CloseHandle(Handle);
+}
+
+void xbox_file_handle_duplicated(HANDLE source, HANDLE dup, int closed_source)
+{
+    (void)source; (void)dup; (void)closed_source;
 }
 
 NTSTATUS __stdcall xbox_NtDeleteFile(PXBOX_OBJECT_ATTRIBUTES ObjectAttributes)

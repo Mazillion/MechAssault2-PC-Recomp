@@ -801,6 +801,10 @@ static unsigned save_probe_kind(HANDLE file)
     DWORD count=GetFinalPathNameByHandleW(file,path,1024,FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
     if(count && count<1024){
         WCHAR *name=wcsrchr(path,L'\\');name=name?name+1:path;
+        {   /* an atomic save's shadow, <name>.<n>.ma2tmp (kernel_file.c): classify it by <name> */
+            size_t n=wcslen(name);WCHAR *dot;
+            if(n>7 && !_wcsicmp(name+n-7,L".ma2tmp")){name[n-7]=0;if((dot=wcsrchr(name,L'.'))!=NULL)*dot=0;}
+        }
         if(!_wcsicmp(name,L"MASave.sav"))kind=SAVE_PROBE_PROFILE;
         else if(!_wcsicmp(name,L"MASaveGame.wdf")){
             kind=SAVE_PROBE_WDF;
@@ -1022,11 +1026,8 @@ static void bridge_NtClose(void)
     if (raw_handle && raw_handle != 0xDEAD0001u && raw_handle != 0xBEEF0010u) {
         HANDLE h = bridge_take_handle(raw_handle);
         if (h && h != INVALID_HANDLE_VALUE) {
-#ifdef _WIN32
-            xbox_dir_context_drop(h);
-#endif
             uint64_t save_started=save_probe_io_begin(h);
-            BOOL closed=CloseHandle(h);
+            BOOL closed=xbox_file_close(h);     /* drops a directory search; commits an atomic save (kernel_file.c) */
             save_probe_io_end(SAVE_PROBE_CLOSE,h,save_started,0,0,
                 closed?0:0xC0000001u,closed?0:(int64_t)GetLastError());
         }
@@ -5929,6 +5930,7 @@ static void bridge_NtDuplicateObject(void)
         g_eax = 0xC0000001u;   /* STATUS_UNSUCCESSFUL */
         return;
     }
+    xbox_file_handle_duplicated(src, dup, (opts & DUPLICATE_CLOSE_SOURCE) != 0);   /* atomic saves count handles */
     bridge_write_handle(target_va, dup);
     g_eax = 0;
 }
