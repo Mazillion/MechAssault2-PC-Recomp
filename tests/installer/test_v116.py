@@ -356,8 +356,12 @@ class Heartbeats(Tmp):
 
     def test_no_heartbeat_while_output_flows(self):
         i = self.inst(); i.HEARTBEAT = 0.5
-        beats = self.run_tool(i, 'import time\nfor n in range(12): print(n, flush=True); time.sleep(0.15)')
-        self.assertEqual(beats, [])
+        self.run_tool(i, 'import time\nfor n in range(12): print(n, flush=True); time.sleep(0.15)')
+        # only once output flows: on a loaded PC the child Python can take over HEARTBEAT (0.5 s) to print its first
+        # line, and a beat in that silence is right (1.2.4: this failed in gate runs next to game builds)
+        self.assertIn('  0', self.lines, self.lines)
+        flowing = self.lines[self.lines.index('  0'):]
+        self.assertEqual([l for l in flowing if 'still working' in l], [], self.lines)
 
     def test_fault_heartbeat_cannot_start(self):
         i = self.inst(); i.HEARTBEAT = 0.2

@@ -901,9 +901,13 @@ void xbox_file_handle_duplicated(HANDLE source, HANDLE dup, int closed_source)
 }
 
 /* 1 = `name` (its first `stem` characters before .ma2tmp) is <save>.<pid>-<n> of another game still running on the
- * same save folder (release review N5): its shadow may be between the last close and the rename. */
-static int shadow_of_live_process(const WCHAR *name, size_t stem)
+ * same save folder (release review N5): its shadow may be between the last close and the rename. A process with that
+ * pid that started after the shadow was made is a later one reusing the pid: its writer is gone (1.2.4: a killed
+ * writer's shadow was kept while its pid was reused). `made` = the later of the shadow's creation and last-write
+ * times (a shadow copied from the save keeps the save's last-write time; its creation time is the copy's). */
+static int shadow_of_live_process(const WCHAR *name, size_t stem, const FILETIME *made)
 {
+    FILETIME created, exited, kernel, user;
     WCHAR part[32];
     const WCHAR *dot = NULL;
     WCHAR *end = NULL;
@@ -916,9 +920,12 @@ static int shadow_of_live_process(const WCHAR *name, size_t stem)
     part[name + stem - dot - 1] = 0;
     pid = wcstoul(part, &end, 10);
     if (!pid || !end || *end != L'-' || pid == GetCurrentProcessId()) return 0;
-    process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) process = OpenProcess(SYNCHRONIZE, FALSE, pid);
     if (!process) return GetLastError() == ERROR_ACCESS_DENIED;
     alive = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+    if (alive && made && GetProcessTimes(process, &created, &exited, &kernel, &user) && CompareFileTime(&created, made) > 0)
+        alive = 0;
     CloseHandle(process);
     return alive;
 }
@@ -939,7 +946,9 @@ static void shadow_sweep_folder(const WCHAR *folder, int depth, int *removed)
             _snwprintf_s(child, MAX_PATH, _TRUNCATE, L"%s\\%s", folder, entry.cFileName) < 0) continue;
         if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) shadow_sweep_folder(child, depth + 1, removed);
         else if (n > suffix && !_wcsicmp(entry.cFileName + n - suffix, SHADOW_SUFFIX) &&
-                 !shadow_of_live_process(entry.cFileName, n - suffix)) {
+                 !shadow_of_live_process(entry.cFileName, n - suffix,
+                                         CompareFileTime(&entry.ftCreationTime, &entry.ftLastWriteTime) > 0 ?
+                                         &entry.ftCreationTime : &entry.ftLastWriteTime)) {
             if (entry.dwFileAttributes & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(child, FILE_ATTRIBUTE_NORMAL);
             if (DeleteFileW(child)) (*removed)++;
         }

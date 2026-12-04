@@ -353,6 +353,8 @@ int main(int argc, char **argv)
         host_path("U:\\crash", q);
         check(count_suffix(q, SHADOW_SUFFIX) > 0 || torn_on, "crash: a killed write leaves a shadow file behind");
         xbox_file_shadow_sweep();
+        /* a scanner may still hold a deleted shadow open for a moment (it stays listed until closed) */
+        for (int w = 0; w < 40 && count_suffix(q, SHADOW_SUFFIX); w++) Sleep(50);
         check(count_suffix(q, SHADOW_SUFFIX) == 0, "crash: the start-up sweep removes it");
         host_path("U:\\crash\\big.dat", q);
         check(version_of(q) >= 0, "crash: the save is whole after the sweep");
@@ -598,7 +600,20 @@ int main(int argc, char **argv)
         _snwprintf_s(live, MAX_PATH, _TRUNCATE, L"%s\\MASave.sav.%lu-1%s", folder, pi.dwProcessId, SHADOW_SUFFIX);
         _snwprintf_s(dead, MAX_PATH, _TRUNCATE, L"%s\\MASave.sav.%lu-1%s", folder, 4000000000ul, SHADOW_SUFFIX);
         write_host(live, "x", 1); write_host(dead, "y", 1);
-        xbox_file_shadow_sweep();
+        {   /* 1.2.4: a killed writer whose pid a later process reuses: the shadow is older than that process */
+            WCHAR reused[MAX_PATH]; HANDLE f; FILETIME old;
+            ULARGE_INTEGER u;
+            _snwprintf_s(reused, MAX_PATH, _TRUNCATE, L"%s\\MASave.sav.%lu-7%s", folder, pi.dwProcessId, SHADOW_SUFFIX);
+            write_host(reused, "z", 1);
+            GetSystemTimeAsFileTime(&old);
+            u.LowPart = old.dwLowDateTime; u.HighPart = old.dwHighDateTime; u.QuadPart -= 3600ull * 10000000ull;   /* an hour ago */
+            old.dwLowDateTime = u.LowPart; old.dwHighDateTime = u.HighPart;
+            f = CreateFileW(reused, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+            check(f != INVALID_HANDLE_VALUE && SetFileTime(f, &old, NULL, &old), "N5: a shadow made before that process started");
+            if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+            xbox_file_shadow_sweep();
+            check(file_size(reused) < 0, "N5: a shadow older than the process now holding its pid is removed (pid reuse)");
+        }
         check(file_size(live) == 1, "N5: a running game's shadow is kept");
         check(file_size(dead) < 0, "N5: an ended game's shadow is removed");
         TerminateProcess(pi.hProcess, 0); WaitForSingleObject(pi.hProcess, 5000);
