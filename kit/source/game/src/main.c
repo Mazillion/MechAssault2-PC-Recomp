@@ -60,6 +60,7 @@ void xbox_log_redact(char *text, size_t size);
 /* Native pipeline M0 (2026-10-31): the shared switch reader (env > ini > default) and the CPU
  * topology / thread-role API. pc_cpu_topo.c has no build edge of its own: it compiles here. */
 #include "platform/pc_switch.h"
+#include "platform/pc_wine.h"   /* Wine/Proton facts (own log file, naps) */
 #include "platform/pc_cpu_topo.c"
 /* 1.1.8: the EcoQoS opt-out with its Windows 10 fallback (see the call in main). */
 #include "pc_power_throttle.h"
@@ -131,6 +132,18 @@ static BOOL load_xbe(const char *path, void **out_data, size_t *out_size);
 
 static int g_overlay_from_env;   /* RECOMP_GAME_OVERLAY was set before start-up (W-11 skips the asset check) */
 static char g_log_path[PC_PATH_BYTES]; /* this run's log file (W-06a crash box) */
+/* Wine/Proton: every process started from Linux gets Linux's stdin/stdout/stderr as its standard handles, GUI
+ * programs too (dlls/ntdll/unix/env.c get_initial_console). Steam (the journal), Lutris, Heroic, umu, RecompLauncher
+ * and PROTON_LOG=1 hand the game a pipe or a file there, which looked like a test harness redirect: the game wrote no
+ * log of its own, so a crash, freeze or "Report a problem" report from Proton had no game log. Under Wine the game now
+ * writes its own log unless a harness started it (RECOMP_SAVE_DIR: tools/game_run.py and the installer's shader seed
+ * harvest set it and read the redirected stream). The redirected stream gets one line naming the log file.
+ * RECOMP_WINE_LOG_FILE=0: follow the redirect as on Windows. Windows never takes this path. */
+static int wine_own_log(void)
+{
+    const char *e = getenv("RECOMP_WINE_LOG_FILE");
+    return pc_wine() && !getenv("RECOMP_SAVE_DIR") && !(e && *e == '0');
+}
 static void configure_logging(void)
 {
     DWORD out_type = GetFileType(GetStdHandle(STD_OUTPUT_HANDLE));
@@ -141,8 +154,8 @@ static void configure_logging(void)
         freopen("CONOUT$", "w", stdout);
         freopen("CONOUT$", "w", stderr);
         freopen("CONIN$", "r", stdin);
-    } else if (out_type != FILE_TYPE_DISK && out_type != FILE_TYPE_PIPE &&
-               err_type != FILE_TYPE_DISK && err_type != FILE_TYPE_PIPE) {
+    } else if ((out_type != FILE_TYPE_DISK && out_type != FILE_TYPE_PIPE &&
+                err_type != FILE_TYPE_DISK && err_type != FILE_TYPE_PIPE) || wine_own_log()) {
         char directory[PC_PATH_BYTES], path[PC_PATH_BYTES];
         DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", directory, sizeof(directory));
         if ((!n || n >= sizeof(directory)) && !pc_exe_directory(directory, sizeof(directory))) directory[0] = 0;
@@ -159,6 +172,10 @@ static void configure_logging(void)
             snprintf(path, sizeof(path), "%s\\%04u%02u%02u-%02u%02u%02u-%lu.log", directory,
                 now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
                 GetCurrentProcessId());
+            if (err_type == FILE_TYPE_DISK || err_type == FILE_TYPE_PIPE) {   /* Wine/Proton (wine_own_log) */
+                fprintf(stderr, "[LOG] Wine/Proton: this run's log is %s in the game's Logs folder\n", strrchr(path, '\\') + 1);
+                fflush(stderr);
+            }
             freopen(path, "w", stderr);
             freopen("NUL", "w", stdout);
             snprintf(g_log_path, sizeof(g_log_path), "%s", path);

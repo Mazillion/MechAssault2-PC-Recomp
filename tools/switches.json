@@ -3,8 +3,8 @@
     {
       "name": "RECOMP_AC97_READY",
       "files": [
-        "kit/source/game/src/main.c:1199",
-        "kit/source/game/src/main.c:310",
+        "kit/source/game/src/main.c:1217",
+        "kit/source/game/src/main.c:332",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:2903"
       ],
       "default": "1",
@@ -27,8 +27,8 @@
     {
       "name": "RECOMP_ALLOC_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:1111",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3877"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:1117",
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3889"
       ],
       "default": "0",
       "purpose": "Control alloc trace in kernel_bridge.c.",
@@ -39,8 +39,8 @@
     {
       "name": "RECOMP_ALLOW_MULTI",
       "files": [
-        "kit/source/game/src/ma2_startup_policy.h:22",
-        "kit/source/game/src/main.c:595"
+        "kit/source/game/src/ma2_startup_policy.h:23",
+        "kit/source/game/src/main.c:613"
       ],
       "default": "0",
       "purpose": "Control allow multi in ma2_startup_policy.h.",
@@ -106,7 +106,7 @@
     {
       "name": "RECOMP_APU_DSP_PARAMS",
       "files": [
-        "kit/source/game/src/main.c:1095",
+        "kit/source/game/src/main.c:1113",
         "kit/source/runtime/src/apu/native/dsp_native.c:56"
       ],
       "default": "0",
@@ -409,8 +409,8 @@
     {
       "name": "RECOMP_ASYNC_IO",
       "files": [
-        "kit/source/game/src/main.c:243",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:3941"
+        "kit/source/game/src/main.c:265",
+        "kit/source/runtime/src/kernel/kernel_bridge.c:3977"
       ],
       "default": "1",
       "purpose": "Control async io in main.c.",
@@ -528,8 +528,8 @@
     {
       "name": "RECOMP_AUDIO_VOLUME",
       "files": [
-        "kit/source/game/src/main.c:311",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:333",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:513",
         "kit/source/runtime/src/apu/apu_core.c:510"
       ],
@@ -575,7 +575,7 @@
     {
       "name": "RECOMP_BOTS_AUTOBALANCE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:116"
+        "kit/source/game/src/bots/ma2_bots_ui.c:117"
       ],
       "default": "unknown",
       "purpose": "Control bots autobalance in ma2_bots_ui.c.",
@@ -586,7 +586,7 @@
     {
       "name": "RECOMP_BOTS_BLUE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:113"
+        "kit/source/game/src/bots/ma2_bots_ui.c:114"
       ],
       "default": "unknown",
       "purpose": "Control bots blue in ma2_bots_ui.c.",
@@ -597,7 +597,7 @@
     {
       "name": "RECOMP_BOTS_FFA",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:114"
+        "kit/source/game/src/bots/ma2_bots_ui.c:115"
       ],
       "default": "unknown",
       "purpose": "Control bots ffa in ma2_bots_ui.c.",
@@ -609,7 +609,7 @@
       "name": "RECOMP_BOTS_MAX",
       "files": [
         "kit/source/game/src/bots/ma2_bots_core.c:387",
-        "kit/source/game/src/bots/ma2_bots_ui.c:88"
+        "kit/source/game/src/bots/ma2_bots_ui.c:89"
       ],
       "default": "12",
       "purpose": "Total players cap (humans + bots). RECOMP_BOTS_MAX=12 raises it.",
@@ -620,7 +620,7 @@
     {
       "name": "RECOMP_BOTS_RED",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:112"
+        "kit/source/game/src/bots/ma2_bots_ui.c:113"
       ],
       "default": "unknown",
       "purpose": "Environment overrides take priority (like every other pc_settings key).",
@@ -631,7 +631,7 @@
     {
       "name": "RECOMP_BOTS_SKILL",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:115"
+        "kit/source/game/src/bots/ma2_bots_ui.c:116"
       ],
       "default": "unknown",
       "purpose": "Control bots skill in ma2_bots_ui.c.",
@@ -642,7 +642,7 @@
     {
       "name": "RECOMP_BOT_AIR_AHEAD",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3889"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3893"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'airahead' ([Bots] AirAhead).",
@@ -708,7 +708,7 @@
     {
       "name": "RECOMP_BOT_AVOID_HYBRID",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2835"
+        "kit/source/game/src/bots/ma2_bots_core.c:2851"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'avoid' ([Bots] AvoidHybrid).",
@@ -719,7 +719,7 @@
     {
       "name": "RECOMP_BOT_BACK_CARROT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3808"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3812"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'backcarrot' ([Bots] BackCarrot).",
@@ -741,7 +741,7 @@
     {
       "name": "RECOMP_BOT_BA_ANIM_DIAG",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5874"
+        "kit/source/game/src/bots/ma2_bots_core.c:5890"
       ],
       "default": "0",
       "purpose": "Control bot ba anim diag in ma2_bots_core.c.",
@@ -752,7 +752,7 @@
     {
       "name": "RECOMP_BOT_BA_ANIM_DUMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5887"
+        "kit/source/game/src/bots/ma2_bots_core.c:5903"
       ],
       "default": "0",
       "purpose": "every live float of the body and its component",
@@ -785,7 +785,7 @@
     {
       "name": "RECOMP_BOT_BA_CLAMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6169"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6173"
       ],
       "default": "1",
       "purpose": "Control bot ba clamp in ma2_bot_ctrl.c.",
@@ -808,7 +808,7 @@
     {
       "name": "RECOMP_BOT_BA_DIP_HOP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5993"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5997"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'badiphop' ([Bots] BaDipHop).",
@@ -841,7 +841,7 @@
     {
       "name": "RECOMP_BOT_BA_HACK_FLEE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6516"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6520"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'bahackflee' ([Bots] BaHackFlee).",
@@ -852,7 +852,7 @@
     {
       "name": "RECOMP_BOT_BA_HACK_HOP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5872"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5876"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'bahackhop' ([Bots] BaHackHop).",
@@ -863,7 +863,7 @@
     {
       "name": "RECOMP_BOT_BA_LAND",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5951"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5955"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'baland' ([Bots] BaLand).",
@@ -874,7 +874,7 @@
     {
       "name": "RECOMP_BOT_BA_LAND_DROP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5969"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5973"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'balanddrop' ([Bots] BaLandDrop).",
@@ -896,7 +896,7 @@
     {
       "name": "RECOMP_BOT_BA_RECLAW",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6145"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6149"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'bareclaw' ([Bots] BaReclaw).",
@@ -907,7 +907,7 @@
     {
       "name": "RECOMP_BOT_BA_ROOF_LAND",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5964"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5968"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'baroofland' ([Bots] BaRoofLand).",
@@ -929,7 +929,7 @@
     {
       "name": "RECOMP_BOT_BA_TOUCH_THROUGH",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5499"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5503"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'batouchthrough' ([Bots] BaTouchThrough).",
@@ -940,8 +940,8 @@
     {
       "name": "RECOMP_BOT_BA_UNSTICK",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4633",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4927"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4637",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4931"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'baunstick' ([Bots] BaUnstick).",
@@ -974,7 +974,7 @@
     {
       "name": "RECOMP_BOT_BLAST_BRAKE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7293"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7297"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'blastbrake' ([Bots] BlastBrake).",
@@ -985,7 +985,7 @@
     {
       "name": "RECOMP_BOT_BLAST_DRIVE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6505"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6509"
       ],
       "default": "1",
       "purpose": "Control bot blast drive in ma2_bot_ctrl.c.",
@@ -996,7 +996,7 @@
     {
       "name": "RECOMP_BOT_BLAST_HOLD_FIRE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6507"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6511"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'blastholdfire' ([Bots] BlastHoldFire).",
@@ -1007,7 +1007,7 @@
     {
       "name": "RECOMP_BOT_BLAST_HOP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6506"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6510"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'blasthop' ([Bots] BlastHop).",
@@ -1018,7 +1018,7 @@
     {
       "name": "RECOMP_BOT_BLAST_LINGER",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4194"
+        "kit/source/game/src/bots/ma2_bots_core.c:4210"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'blastlinger' ([Bots] BlastLinger).",
@@ -1051,7 +1051,7 @@
     {
       "name": "RECOMP_BOT_BOARD_DIAG",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5273"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5277"
       ],
       "default": "0",
       "purpose": "Control bot board diag in ma2_bot_ctrl.c.",
@@ -1062,7 +1062,7 @@
     {
       "name": "RECOMP_BOT_BOARD_NO_REPLAN",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3838"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3842"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'boardnoreplan' ([Bots] BoardNoReplan).",
@@ -1073,7 +1073,7 @@
     {
       "name": "RECOMP_BOT_BODY_GUARD",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1982"
+        "kit/source/game/src/bots/ma2_bots_core.c:1998"
       ],
       "default": "1",
       "purpose": "Control bot body guard in ma2_bots_core.c.",
@@ -1084,7 +1084,7 @@
     {
       "name": "RECOMP_BOT_BOMB_AVOID",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4163"
+        "kit/source/game/src/bots/ma2_bots_core.c:4179"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'bombavoid' ([Bots] BombAvoid).",
@@ -1095,7 +1095,7 @@
     {
       "name": "RECOMP_BOT_BOMB_DETONATE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6685"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6689"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'pbombdet' ([Bots] BombDetonate).",
@@ -1106,7 +1106,7 @@
     {
       "name": "RECOMP_BOT_BOMB_GATE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6648"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6652"
       ],
       "default": "0",
       "purpose": "Control bot bomb gate in ma2_bot_ctrl.c.",
@@ -1117,7 +1117,7 @@
     {
       "name": "RECOMP_BOT_BOMB_OUT_STATUS",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6772"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6776"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'bomboutstatus' ([Bots] BombOutStatus).",
@@ -1150,7 +1150,7 @@
     {
       "name": "RECOMP_BOT_BOX_NEAR",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5829"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5833"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'boxnear' ([Bots] BoxNear).",
@@ -1161,7 +1161,7 @@
     {
       "name": "RECOMP_BOT_BOX_WEDGE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5835"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5839"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'boxwedge' ([Bots] BoxWedge).",
@@ -1238,7 +1238,7 @@
     {
       "name": "RECOMP_BOT_CAMWATCH",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5094"
+        "kit/source/game/src/bots/ma2_bots_core.c:5110"
       ],
       "default": "0",
       "purpose": "Control bot camwatch in ma2_bots_core.c.",
@@ -1387,7 +1387,7 @@
       "name": "RECOMP_BOT_CHOKES",
       "files": [
         "kit/source/game/src/bots/ma2_bot_brain.c:6974",
-        "kit/source/game/src/bots/ma2_bots_core.c:3785"
+        "kit/source/game/src/bots/ma2_bots_core.c:3801"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'chokes' ([Bots] Chokes).",
@@ -1453,7 +1453,7 @@
     {
       "name": "RECOMP_BOT_CHOKE_PROFILE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3811"
+        "kit/source/game/src/bots/ma2_bots_core.c:3827"
       ],
       "default": "0",
       "purpose": "tuning aid: the width along the lane",
@@ -1464,7 +1464,7 @@
     {
       "name": "RECOMP_BOT_CHOKE_WAIT_YIELD",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4287"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4291"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'chokewaityield' ([Bots] ChokeWaitYield).",
@@ -1475,7 +1475,7 @@
     {
       "name": "RECOMP_BOT_CHURN",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7254"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7258"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'churn' ([Bots] Churn).",
@@ -1497,7 +1497,7 @@
     {
       "name": "RECOMP_BOT_CLIMB_AHEAD",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4601"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4605"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'climbahead' ([Bots] ClimbAhead).",
@@ -1508,7 +1508,7 @@
     {
       "name": "RECOMP_BOT_CLIMB_TEST",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6211"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6215"
       ],
       "default": "-1",
       "purpose": "Control bot climb test in ma2_bot_ctrl.c.",
@@ -1519,7 +1519,7 @@
     {
       "name": "RECOMP_BOT_CLOAK",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2683"
+        "kit/source/game/src/bots/ma2_bots_core.c:2699"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'cloak' ([Bots] BotCloak).",
@@ -1552,7 +1552,7 @@
     {
       "name": "RECOMP_BOT_COMMIT_MS",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3007"
+        "kit/source/game/src/bots/ma2_bots_core.c:3023"
       ],
       "default": "3",
       "purpose": "Control bot commit ms in ma2_bots_core.c.",
@@ -1563,7 +1563,7 @@
     {
       "name": "RECOMP_BOT_COMMIT_SLICE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2981"
+        "kit/source/game/src/bots/ma2_bots_core.c:2997"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'commitslice' ([Bots] CommitSlice).",
@@ -1596,7 +1596,7 @@
     {
       "name": "RECOMP_BOT_CRUISE_PACE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4654"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4658"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'cruisepace' ([Bots] CruisePace).",
@@ -1684,7 +1684,7 @@
     {
       "name": "RECOMP_BOT_DEATH_BLAST",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4230"
+        "kit/source/game/src/bots/ma2_bots_core.c:4246"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'deathblast' ([Bots] DeathBlastFlee).",
@@ -1717,7 +1717,7 @@
     {
       "name": "RECOMP_BOT_DECK_JET",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4566"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4570"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'deckjet' ([Bots] DeckJet).",
@@ -1792,99 +1792,99 @@
         "kit/source/game/src/bots/ma2_bot_ctrl.c:3275",
         "kit/source/game/src/bots/ma2_bot_ctrl.c:3324",
         "kit/source/game/src/bots/ma2_bot_ctrl.c:3418",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3495",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3520",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3597",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3602",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3638",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3717",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3789",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3847",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3864",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3948",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3973",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3978",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4013",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4039",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4046",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4049",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4058",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4070",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4145",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4304",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4310",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4430",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4453",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4481",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4625",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4639",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4680",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4745",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4777",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4784",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4845",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4850",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4870",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4879",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4890",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4901",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4919",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4945",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4958",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5111",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5144",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5155",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5244",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5311",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5347",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3499",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3524",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3601",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3606",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3642",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3721",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3793",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3851",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3868",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3952",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3977",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3982",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4017",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4043",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4050",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4053",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4062",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4074",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4149",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4308",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4314",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4434",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4457",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4485",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4629",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4643",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4684",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4749",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4781",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4788",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4849",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4854",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4874",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4883",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4894",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4905",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4923",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4949",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4962",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5115",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5148",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5159",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5248",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5315",
         "kit/source/game/src/bots/ma2_bot_ctrl.c:5351",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5374",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5452",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5492",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5736",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5841",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5914",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5932",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5980",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6035",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6104",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6177",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6182",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6242",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6322",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6355",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6367",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6589",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6655",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6786",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6799",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6865",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6881",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6903",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6935",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6987",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7068",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7074",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7076",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7113",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7140",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7168",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5355",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5378",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5456",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5496",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5740",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5845",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5918",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5936",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5984",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6039",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6108",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6181",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6186",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6246",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6326",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6359",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6371",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6593",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6659",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6790",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6803",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6869",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6885",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6907",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6939",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6991",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7072",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7078",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7080",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7117",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7144",
         "kit/source/game/src/bots/ma2_bot_ctrl.c:7172",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7237",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7283",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7316",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7374",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7410",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7417",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7422",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7434",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7471",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7509",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7514",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7552",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7176",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7241",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7287",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7320",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7378",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7414",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7421",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7426",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7438",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7475",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7513",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7518",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7556",
         "kit/source/game/src/bots/ma2_bot_ctrl.c:787",
         "kit/source/game/src/bots/ma2_bot_ctrl.c:97",
-        "kit/source/game/src/bots/ma2_bot_nav.c:1427",
+        "kit/source/game/src/bots/ma2_bot_nav.c:1453",
         "kit/source/game/src/bots/ma2_bot_objective.c:269",
         "kit/source/game/src/bots/ma2_bot_objective.c:315",
         "kit/source/game/src/bots/ma2_bot_objective.c:388",
@@ -1893,54 +1893,54 @@
         "kit/source/game/src/bots/ma2_bot_objective.c:444",
         "kit/source/game/src/bots/ma2_bot_player.c:58",
         "kit/source/game/src/bots/ma2_bot_player.c:67",
-        "kit/source/game/src/bots/ma2_bots_core.c:1263",
-        "kit/source/game/src/bots/ma2_bots_core.c:1335",
-        "kit/source/game/src/bots/ma2_bots_core.c:1338",
-        "kit/source/game/src/bots/ma2_bots_core.c:1405",
-        "kit/source/game/src/bots/ma2_bots_core.c:1657",
-        "kit/source/game/src/bots/ma2_bots_core.c:1688",
-        "kit/source/game/src/bots/ma2_bots_core.c:1963",
-        "kit/source/game/src/bots/ma2_bots_core.c:2708",
-        "kit/source/game/src/bots/ma2_bots_core.c:2824",
-        "kit/source/game/src/bots/ma2_bots_core.c:2899",
-        "kit/source/game/src/bots/ma2_bots_core.c:3045",
-        "kit/source/game/src/bots/ma2_bots_core.c:3060",
-        "kit/source/game/src/bots/ma2_bots_core.c:3066",
-        "kit/source/game/src/bots/ma2_bots_core.c:3090",
+        "kit/source/game/src/bots/ma2_bots_core.c:1279",
+        "kit/source/game/src/bots/ma2_bots_core.c:1351",
+        "kit/source/game/src/bots/ma2_bots_core.c:1354",
+        "kit/source/game/src/bots/ma2_bots_core.c:1421",
+        "kit/source/game/src/bots/ma2_bots_core.c:1673",
+        "kit/source/game/src/bots/ma2_bots_core.c:1704",
+        "kit/source/game/src/bots/ma2_bots_core.c:1979",
+        "kit/source/game/src/bots/ma2_bots_core.c:2724",
+        "kit/source/game/src/bots/ma2_bots_core.c:2840",
+        "kit/source/game/src/bots/ma2_bots_core.c:2915",
+        "kit/source/game/src/bots/ma2_bots_core.c:3061",
+        "kit/source/game/src/bots/ma2_bots_core.c:3076",
+        "kit/source/game/src/bots/ma2_bots_core.c:3082",
         "kit/source/game/src/bots/ma2_bots_core.c:3106",
-        "kit/source/game/src/bots/ma2_bots_core.c:3252",
-        "kit/source/game/src/bots/ma2_bots_core.c:3321",
-        "kit/source/game/src/bots/ma2_bots_core.c:3407",
-        "kit/source/game/src/bots/ma2_bots_core.c:3486",
-        "kit/source/game/src/bots/ma2_bots_core.c:3583",
-        "kit/source/game/src/bots/ma2_bots_core.c:3609",
-        "kit/source/game/src/bots/ma2_bots_core.c:3830",
-        "kit/source/game/src/bots/ma2_bots_core.c:3949",
-        "kit/source/game/src/bots/ma2_bots_core.c:3977",
-        "kit/source/game/src/bots/ma2_bots_core.c:4105",
-        "kit/source/game/src/bots/ma2_bots_core.c:4149",
-        "kit/source/game/src/bots/ma2_bots_core.c:4152",
+        "kit/source/game/src/bots/ma2_bots_core.c:3122",
+        "kit/source/game/src/bots/ma2_bots_core.c:3268",
+        "kit/source/game/src/bots/ma2_bots_core.c:3337",
+        "kit/source/game/src/bots/ma2_bots_core.c:3423",
+        "kit/source/game/src/bots/ma2_bots_core.c:3502",
+        "kit/source/game/src/bots/ma2_bots_core.c:3599",
+        "kit/source/game/src/bots/ma2_bots_core.c:3625",
+        "kit/source/game/src/bots/ma2_bots_core.c:3846",
+        "kit/source/game/src/bots/ma2_bots_core.c:3965",
+        "kit/source/game/src/bots/ma2_bots_core.c:3993",
+        "kit/source/game/src/bots/ma2_bots_core.c:4121",
+        "kit/source/game/src/bots/ma2_bots_core.c:4165",
+        "kit/source/game/src/bots/ma2_bots_core.c:4168",
         "kit/source/game/src/bots/ma2_bots_core.c:417",
-        "kit/source/game/src/bots/ma2_bots_core.c:4221",
-        "kit/source/game/src/bots/ma2_bots_core.c:4247",
-        "kit/source/game/src/bots/ma2_bots_core.c:4281",
-        "kit/source/game/src/bots/ma2_bots_core.c:4722",
-        "kit/source/game/src/bots/ma2_bots_core.c:4823",
-        "kit/source/game/src/bots/ma2_bots_core.c:5124",
-        "kit/source/game/src/bots/ma2_bots_core.c:5408",
-        "kit/source/game/src/bots/ma2_bots_core.c:5526",
-        "kit/source/game/src/bots/ma2_bots_core.c:5532",
-        "kit/source/game/src/bots/ma2_bots_core.c:6270",
-        "kit/source/game/src/bots/ma2_bots_core.c:6294",
-        "kit/source/game/src/bots/ma2_bots_core.c:6375",
-        "kit/source/game/src/bots/ma2_bots_core.c:6378",
+        "kit/source/game/src/bots/ma2_bots_core.c:4237",
+        "kit/source/game/src/bots/ma2_bots_core.c:4263",
+        "kit/source/game/src/bots/ma2_bots_core.c:4297",
+        "kit/source/game/src/bots/ma2_bots_core.c:4738",
+        "kit/source/game/src/bots/ma2_bots_core.c:4839",
+        "kit/source/game/src/bots/ma2_bots_core.c:5140",
+        "kit/source/game/src/bots/ma2_bots_core.c:5424",
+        "kit/source/game/src/bots/ma2_bots_core.c:5542",
+        "kit/source/game/src/bots/ma2_bots_core.c:5548",
+        "kit/source/game/src/bots/ma2_bots_core.c:6286",
+        "kit/source/game/src/bots/ma2_bots_core.c:6310",
+        "kit/source/game/src/bots/ma2_bots_core.c:6391",
+        "kit/source/game/src/bots/ma2_bots_core.c:6394",
         "kit/source/game/src/bots/ma2_bots_core.c:739",
         "kit/source/game/src/bots/ma2_bots_core.c:830",
         "kit/source/game/src/bots/ma2_bots_core.c:849",
-        "kit/source/game/src/bots/ma2_bots_ui.c:1450",
-        "kit/source/game/src/bots/ma2_bots_ui.c:326",
-        "kit/source/game/src/bots/ma2_bots_ui.c:378",
-        "kit/source/game/src/bots/ma2_bots_ui.c:394",
+        "kit/source/game/src/bots/ma2_bots_ui.c:1453",
+        "kit/source/game/src/bots/ma2_bots_ui.c:329",
+        "kit/source/game/src/bots/ma2_bots_ui.c:381",
+        "kit/source/game/src/bots/ma2_bots_ui.c:397",
         "kit/source/game/src/recomp_manual.c:37"
       ],
       "default": "0",
@@ -1952,7 +1952,7 @@
     {
       "name": "RECOMP_BOT_DIAG_NAV",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1405"
+        "kit/source/game/src/bots/ma2_bots_core.c:1421"
       ],
       "default": "0",
       "purpose": "Control bot diag nav in ma2_bots_core.c.",
@@ -1963,7 +1963,7 @@
     {
       "name": "RECOMP_BOT_DIAG_NEAR",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3647"
+        "kit/source/game/src/bots/ma2_bots_core.c:3663"
       ],
       "default": "unknown",
       "purpose": "Control bot diag near in ma2_bots_core.c.",
@@ -1974,7 +1974,7 @@
     {
       "name": "RECOMP_BOT_DIAG_PROPS",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3695"
+        "kit/source/game/src/bots/ma2_bots_core.c:3711"
       ],
       "default": "0",
       "purpose": "Control bot diag props in ma2_bots_core.c.",
@@ -1985,7 +1985,7 @@
     {
       "name": "RECOMP_BOT_DIAG_SURF",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3631"
+        "kit/source/game/src/bots/ma2_bots_core.c:3647"
       ],
       "default": "unknown",
       "purpose": "Control bot diag surf in ma2_bots_core.c.",
@@ -1996,7 +1996,7 @@
     {
       "name": "RECOMP_BOT_DMGSCAN",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4958"
+        "kit/source/game/src/bots/ma2_bots_core.c:4974"
       ],
       "default": "0",
       "purpose": "RE probe: which actor/player fields name the shooter?",
@@ -2007,7 +2007,7 @@
     {
       "name": "RECOMP_BOT_DODGE_BURN",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7547"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7551"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'dodgeburn' ([Bots] DodgeBurn).",
@@ -2051,7 +2051,7 @@
     {
       "name": "RECOMP_BOT_DROP_EDGE_RUN",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4035"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4039"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'dropedgerun' ([Bots] DropEdgeRun).",
@@ -2084,7 +2084,7 @@
     {
       "name": "RECOMP_BOT_DROP_LATCH",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7232"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7236"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'droplatch' ([Bots] DropLatch).",
@@ -2095,7 +2095,7 @@
     {
       "name": "RECOMP_BOT_DROP_LEDGE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3997"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4001"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'dropledge' ([Bots] DropLedge).",
@@ -2106,7 +2106,7 @@
     {
       "name": "RECOMP_BOT_DROP_SETTLE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4003"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4007"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'dropsettle' ([Bots] DropSettle).",
@@ -2117,7 +2117,7 @@
     {
       "name": "RECOMP_BOT_DROP_SHORT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4010"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4014"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'dropshort' ([Bots] DropShort).",
@@ -2139,7 +2139,7 @@
     {
       "name": "RECOMP_BOT_DROP_TRAP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4781"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4785"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'droptrap' ([Bots] DropTrap).",
@@ -2162,7 +2162,7 @@
       "name": "RECOMP_BOT_EDGE_BEND_AHEAD",
       "files": [
         "kit/source/game/src/bots/ma2_bot_ctrl.c:2189",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4352"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4356"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'edgebendahead' ([Bots] EdgeBendAhead).",
@@ -2184,7 +2184,7 @@
     {
       "name": "RECOMP_BOT_EJECT_BLAST",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4211"
+        "kit/source/game/src/bots/ma2_bots_core.c:4227"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'ejectblast' ([Bots] EjectBlast).",
@@ -2228,7 +2228,7 @@
     {
       "name": "RECOMP_BOT_EJECT_GRACE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4694"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4698"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'ejectgrace' ([Bots] EjectGrace).",
@@ -2250,7 +2250,7 @@
     {
       "name": "RECOMP_BOT_EJECT_SINK",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7494"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7498"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'ejectsink' ([Bots] EjectSink).",
@@ -2261,7 +2261,7 @@
     {
       "name": "RECOMP_BOT_EJECT_STEP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3546"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3550"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'ejectstep' ([Bots] EjectStep).",
@@ -2305,7 +2305,7 @@
     {
       "name": "RECOMP_BOT_EMBED_MARK",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6901"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6905"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'embedmark' ([Bots] EmbedMark).",
@@ -2316,7 +2316,7 @@
     {
       "name": "RECOMP_BOT_END_GAP_STOP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4094"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4098"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'endgapstop' ([Bots] EndGapStop).",
@@ -2327,7 +2327,7 @@
     {
       "name": "RECOMP_BOT_ENTRY_FIX",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2757"
+        "kit/source/game/src/bots/ma2_bots_core.c:2773"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'entry' ([Bots] EntryFix).",
@@ -2338,7 +2338,7 @@
     {
       "name": "RECOMP_BOT_ESC_DIRECT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6613"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6617"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'escdirect' ([Bots] EscapeDirect).",
@@ -2349,7 +2349,7 @@
     {
       "name": "RECOMP_BOT_EXACT_DIRECT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5418"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5422"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'exactdirect' ([Bots] ExactDirect).",
@@ -2360,7 +2360,7 @@
     {
       "name": "RECOMP_BOT_EXIT_UNWEDGE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6853"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6857"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'exitunwedge' ([Bots] ExitUnwedge).",
@@ -2395,7 +2395,7 @@
       "name": "RECOMP_BOT_F19",
       "files": [
         "kit/source/game/src/bots/ma2_bot_brain.c:4666",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6157"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6161"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'f19' ([Bots] BaHackCommit).",
@@ -2417,7 +2417,7 @@
     {
       "name": "RECOMP_BOT_F21",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1440"
+        "kit/source/game/src/bots/ma2_bots_core.c:1456"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'f21' ([Bots] CustomNavCheck).",
@@ -2450,7 +2450,7 @@
     {
       "name": "RECOMP_BOT_F28",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4437"
+        "kit/source/game/src/bots/ma2_bots_core.c:4453"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'f28' ([Bots] BotSightCap).",
@@ -2483,8 +2483,8 @@
     {
       "name": "RECOMP_BOT_F2_TUNE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4678",
-        "kit/source/game/src/bots/ma2_bots_core.c:4685"
+        "kit/source/game/src/bots/ma2_bots_core.c:4694",
+        "kit/source/game/src/bots/ma2_bots_core.c:4701"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'F2' ([Bots] SkillTuneFix).",
@@ -2496,7 +2496,7 @@
       "name": "RECOMP_BOT_F39",
       "files": [
         "kit/source/game/src/bots/ma2_bot_brain.c:1022",
-        "kit/source/game/src/bots/ma2_bots_core.c:4361"
+        "kit/source/game/src/bots/ma2_bots_core.c:4377"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'f39' ([Bots] BotGameRadar).",
@@ -2551,7 +2551,7 @@
     {
       "name": "RECOMP_BOT_F73",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4784"
+        "kit/source/game/src/bots/ma2_bots_core.c:4800"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'F73' ([Bots] BotDamageCredit).",
@@ -2663,7 +2663,7 @@
     {
       "name": "RECOMP_BOT_FIRST_LEG",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3675"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3679"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'firstleg' ([Bots] FirstLeg).",
@@ -2864,7 +2864,7 @@
     {
       "name": "RECOMP_BOT_FOOT_RIDE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2764"
+        "kit/source/game/src/bots/ma2_bots_core.c:2780"
       ],
       "default": "1",
       "purpose": "Control bot foot ride in ma2_bots_core.c.",
@@ -2919,7 +2919,7 @@
     {
       "name": "RECOMP_BOT_FPROBE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5633"
+        "kit/source/game/src/bots/ma2_bots_core.c:5649"
       ],
       "default": "unknown",
       "purpose": "Control bot fprobe in ma2_bots_core.c.",
@@ -2963,8 +2963,8 @@
     {
       "name": "RECOMP_BOT_GOTO_CHAIN",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3665",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3783"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3669",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3787"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'gotochain' ([Bots] GotoChain).",
@@ -2975,7 +2975,7 @@
     {
       "name": "RECOMP_BOT_GOTO_WALK",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3644"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3648"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'gotowalk' ([Bots] GotoWalk).",
@@ -2986,7 +2986,7 @@
     {
       "name": "RECOMP_BOT_GOTO_WINDOW",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3652"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3656"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'gotowin' ([Bots] GotoWindow).",
@@ -3030,7 +3030,7 @@
     {
       "name": "RECOMP_BOT_GRINDER_SWAP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2764"
+        "kit/source/game/src/bots/ma2_bots_core.c:2780"
       ],
       "default": "1",
       "purpose": "Control bot grinder swap in ma2_bots_core.c.",
@@ -3187,7 +3187,7 @@
       "files": [
         "kit/source/game/src/bots/ma2_bot_brain.c:5166",
         "kit/source/game/src/bots/ma2_bot_brain.c:5198",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5427"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5431"
       ],
       "default": "1",
       "purpose": "F79b: walked into the corner itself",
@@ -3277,7 +3277,7 @@
     {
       "name": "RECOMP_BOT_HPROBE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1514"
+        "kit/source/game/src/bots/ma2_bots_core.c:1530"
       ],
       "default": "unknown",
       "purpose": "Control bot hprobe in ma2_bots_core.c.",
@@ -3288,8 +3288,8 @@
     {
       "name": "RECOMP_BOT_HULL_CACHE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3134",
-        "kit/source/game/src/bots/ma2_bots_core.c:3156"
+        "kit/source/game/src/bots/ma2_bots_core.c:3150",
+        "kit/source/game/src/bots/ma2_bots_core.c:3172"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'F32' ([Bots] HullCacheFix).",
@@ -3300,7 +3300,7 @@
     {
       "name": "RECOMP_BOT_HULL_PROFILE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3238"
+        "kit/source/game/src/bots/ma2_bots_core.c:3254"
       ],
       "default": "0",
       "purpose": "developer: the hull's reach per height above its origin",
@@ -3311,7 +3311,7 @@
     {
       "name": "RECOMP_BOT_HULL_TEST",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6389"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6393"
       ],
       "default": "0",
       "purpose": "Control bot hull test in ma2_bot_ctrl.c.",
@@ -3410,7 +3410,7 @@
     {
       "name": "RECOMP_BOT_JET_SHOW",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6422"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6426"
       ],
       "default": "0",
       "purpose": "Control bot jet show in ma2_bot_ctrl.c.",
@@ -3456,7 +3456,7 @@
     {
       "name": "RECOMP_BOT_JUMP_LAND",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4556"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4560"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'jumpland' ([Bots] JumpLand).",
@@ -3467,7 +3467,7 @@
     {
       "name": "RECOMP_BOT_KICK_FIRING",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4465"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4469"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'kickfiring' ([Bots] KickFiring).",
@@ -3478,7 +3478,7 @@
     {
       "name": "RECOMP_BOT_KICK_NO_RESET",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4446"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4450"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'kicknoreset' ([Bots] KickNoReset).",
@@ -3489,8 +3489,8 @@
     {
       "name": "RECOMP_BOT_KICK_PINNED",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4467",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4472"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4471",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4476"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'kickpinned' ([Bots] KickPinned).",
@@ -3501,7 +3501,7 @@
     {
       "name": "RECOMP_BOT_KIDS_DIAG",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2069"
+        "kit/source/game/src/bots/ma2_bots_core.c:2085"
       ],
       "default": "0",
       "purpose": "Control bot kids diag in ma2_bots_core.c.",
@@ -3512,7 +3512,7 @@
     {
       "name": "RECOMP_BOT_LANDED_LEG",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3518"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3522"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'landedleg' ([Bots] LandedLeg).",
@@ -3523,7 +3523,7 @@
     {
       "name": "RECOMP_BOT_LANE_BACK",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3740"
+        "kit/source/game/src/bots/ma2_bots_core.c:3756"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'laneback' ([Bots] LaneBack).",
@@ -3567,7 +3567,7 @@
     {
       "name": "RECOMP_BOT_LANE_PIN",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4018"
+        "kit/source/game/src/bots/ma2_bots_core.c:4034"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'lanepin' ([Bots] LanePin).",
@@ -3611,7 +3611,7 @@
     {
       "name": "RECOMP_BOT_LANGUAGE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:160"
+        "kit/source/game/src/bots/ma2_bots_ui.c:163"
       ],
       "default": "unknown",
       "purpose": "0..5, Ma2Language order (testing)",
@@ -3666,7 +3666,7 @@
     {
       "name": "RECOMP_BOT_LEAP_NOT_WALK",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3469"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3473"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'leapnotwalk' ([Bots] LeapNotWalk).",
@@ -3699,7 +3699,7 @@
     {
       "name": "RECOMP_BOT_LEAP_STALL_QUICK",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3929"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3933"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'leapstallquick' ([Bots] LeapStallQuick).",
@@ -3710,8 +3710,8 @@
     {
       "name": "RECOMP_BOT_LEAP_STALL_UP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3481",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3923"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3485",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3927"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'leapstallup' ([Bots] LeapStallUp).",
@@ -3959,7 +3959,7 @@
     {
       "name": "RECOMP_BOT_LOW_WALL_LEARN",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4858"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4862"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'lowwall' ([Bots] LowWallLearn).",
@@ -3982,7 +3982,7 @@
     {
       "name": "RECOMP_BOT_MECH_CLIMB_JET",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4592"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4596"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'mechclimbjet' ([Bots] MechClimbJet).",
@@ -3993,7 +3993,7 @@
     {
       "name": "RECOMP_BOT_MECH_JUMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4652"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4656"
       ],
       "default": "1",
       "purpose": "Control bot mech jump in ma2_bot_ctrl.c.",
@@ -4015,7 +4015,7 @@
     {
       "name": "RECOMP_BOT_NAV_CACHE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1787"
+        "kit/source/game/src/bots/ma2_bots_core.c:1803"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'navcache' ([Bots] NavCache).",
@@ -4026,8 +4026,8 @@
     {
       "name": "RECOMP_BOT_NAV_CACHE_VERIFY",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1688",
-        "kit/source/game/src/bots/ma2_bots_core.c:1816"
+        "kit/source/game/src/bots/ma2_bots_core.c:1704",
+        "kit/source/game/src/bots/ma2_bots_core.c:1832"
       ],
       "default": "0",
       "purpose": "Control bot nav cache verify in ma2_bots_core.c.",
@@ -4038,7 +4038,7 @@
     {
       "name": "RECOMP_BOT_NAV_FILE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1407"
+        "kit/source/game/src/bots/ma2_bots_core.c:1423"
       ],
       "default": "unset",
       "purpose": "Control bot nav file in ma2_bots_core.c.",
@@ -4071,7 +4071,7 @@
     {
       "name": "RECOMP_BOT_NAV_MAP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1455"
+        "kit/source/game/src/bots/ma2_bots_core.c:1471"
       ],
       "default": "unset",
       "purpose": "Control bot nav map in ma2_bots_core.c.",
@@ -4082,8 +4082,8 @@
     {
       "name": "RECOMP_BOT_NAV_REGION",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1395",
-        "kit/source/game/src/bots/ma2_bots_core.c:1397"
+        "kit/source/game/src/bots/ma2_bots_core.c:1411",
+        "kit/source/game/src/bots/ma2_bots_core.c:1413"
       ],
       "default": "0",
       "purpose": "\"x0,z0,x1,z1\": the grid there as text",
@@ -4094,7 +4094,7 @@
     {
       "name": "RECOMP_BOT_NAV_SLICE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1302"
+        "kit/source/game/src/bots/ma2_bots_core.c:1318"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'navslice' ([Bots] NavSlice).",
@@ -4105,8 +4105,8 @@
     {
       "name": "RECOMP_BOT_NAV_SLICE_MS",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1316",
-        "kit/source/game/src/bots/ma2_bots_core.c:1319"
+        "kit/source/game/src/bots/ma2_bots_core.c:1332",
+        "kit/source/game/src/bots/ma2_bots_core.c:1335"
       ],
       "default": "6",
       "purpose": "Control bot nav slice ms in ma2_bots_core.c.",
@@ -4117,7 +4117,7 @@
     {
       "name": "RECOMP_BOT_NAV_STEP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1486"
+        "kit/source/game/src/bots/ma2_bots_core.c:1502"
       ],
       "default": "7",
       "purpose": "Control bot nav step in ma2_bots_core.c.",
@@ -4128,7 +4128,7 @@
     {
       "name": "RECOMP_BOT_NOPATH_HOLD",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4116"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4120"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'nopath_hold' ([Bots] NoPathHold).",
@@ -4216,7 +4216,7 @@
     {
       "name": "RECOMP_BOT_OBJ_SIDESTEP",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7450"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7454"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'objside' ([Bots] ObjSideStep).",
@@ -4238,7 +4238,7 @@
     {
       "name": "RECOMP_BOT_PADTRACE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7026"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7030"
       ],
       "default": "0",
       "purpose": "test hook: the pad run, 4 lines a second",
@@ -4295,9 +4295,9 @@
     {
       "name": "RECOMP_BOT_PATHTEST",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1344",
-        "kit/source/game/src/bots/ma2_bots_core.c:1345",
-        "kit/source/game/src/bots/ma2_bots_core.c:1499"
+        "kit/source/game/src/bots/ma2_bots_core.c:1360",
+        "kit/source/game/src/bots/ma2_bots_core.c:1361",
+        "kit/source/game/src/bots/ma2_bots_core.c:1515"
       ],
       "default": "0",
       "purpose": "\"x0,z0,x1,z1,radius,crush,drop[|...]\": plan and print",
@@ -4308,8 +4308,8 @@
     {
       "name": "RECOMP_BOT_PATHTEST_DYN",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1356",
-        "kit/source/game/src/bots/ma2_bots_core.c:1357"
+        "kit/source/game/src/bots/ma2_bots_core.c:1372",
+        "kit/source/game/src/bots/ma2_bots_core.c:1373"
       ],
       "default": "0",
       "purpose": "Control bot pathtest dyn in ma2_bots_core.c.",
@@ -4320,7 +4320,7 @@
     {
       "name": "RECOMP_BOT_PATHTEST_SLICE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1366"
+        "kit/source/game/src/bots/ma2_bots_core.c:1382"
       ],
       "default": "0",
       "purpose": "W7: a queued, sliced plan must give the same path as the synchronous one (plain, then with a danger circle on the way)",
@@ -4331,7 +4331,7 @@
     {
       "name": "RECOMP_BOT_PATHTEST_SLOPE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1353"
+        "kit/source/game/src/bots/ma2_bots_core.c:1369"
       ],
       "default": "0",
       "purpose": "TankSlope check",
@@ -4375,7 +4375,7 @@
     {
       "name": "RECOMP_BOT_PATH_SLICE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3844"
+        "kit/source/game/src/bots/ma2_bots_core.c:3860"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'pathslice' ([Bots] PathSlice).",
@@ -4386,7 +4386,7 @@
     {
       "name": "RECOMP_BOT_PATH_SLICE_MS",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4407"
+        "kit/source/game/src/bots/ma2_bots_core.c:4423"
       ],
       "default": "6",
       "purpose": "Control bot path slice ms in ma2_bots_core.c.",
@@ -4421,7 +4421,7 @@
     {
       "name": "RECOMP_BOT_PERF",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5494"
+        "kit/source/game/src/bots/ma2_bots_core.c:5510"
       ],
       "default": "0",
       "purpose": "Control bot perf in ma2_bots_core.c.",
@@ -4432,7 +4432,7 @@
     {
       "name": "RECOMP_BOT_PICKUP_CAP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3331"
+        "kit/source/game/src/bots/ma2_bots_core.c:3347"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'F67' ([Bots] PickupCap).",
@@ -4510,7 +4510,7 @@
     {
       "name": "RECOMP_BOT_PILOT_BOMB",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6468"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6472"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'pbomb' ([Bots] PilotBomb).",
@@ -4532,7 +4532,7 @@
     {
       "name": "RECOMP_BOT_PILOT_EXACT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5425"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5429"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'pilotexact' ([Bots] PilotExact).",
@@ -4543,8 +4543,8 @@
     {
       "name": "RECOMP_BOT_PILOT_FACE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4839",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6874"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4843",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6878"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'pilotface' ([Bots] PilotFace).",
@@ -4566,7 +4566,7 @@
     {
       "name": "RECOMP_BOT_PILOT_RUN_IN",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4503"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4507"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'pilotrunin' ([Bots] PilotRunIn).",
@@ -4588,7 +4588,7 @@
     {
       "name": "RECOMP_BOT_PLAIN_CORP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2012"
+        "kit/source/game/src/bots/ma2_bots_core.c:2028"
       ],
       "default": "1",
       "purpose": "Control bot plain corp in ma2_bots_core.c.",
@@ -4610,7 +4610,7 @@
     {
       "name": "RECOMP_BOT_PLAN_CATCHUP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4408"
+        "kit/source/game/src/bots/ma2_bots_core.c:4424"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'plancatchup' ([Bots] PlanCatchUp).",
@@ -4643,7 +4643,7 @@
     {
       "name": "RECOMP_BOT_POCKET_BAIL",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4771"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4775"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'pocketbail' ([Bots] PocketBail).",
@@ -4676,7 +4676,7 @@
     {
       "name": "RECOMP_BOT_POCKET_MARK",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4776"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4780"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'pocketmark' ([Bots] PocketMark).",
@@ -4687,7 +4687,7 @@
     {
       "name": "RECOMP_BOT_POCKET_STILL",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4769"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4773"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'pocketstill' ([Bots] PocketStill).",
@@ -4698,7 +4698,7 @@
     {
       "name": "RECOMP_BOT_PROBE_TERRAIN_ONLY",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4440"
+        "kit/source/game/src/bots/ma2_bots_core.c:4456"
       ],
       "default": "0",
       "purpose": "Control bot probe terrain only in ma2_bots_core.c.",
@@ -4720,7 +4720,7 @@
     {
       "name": "RECOMP_BOT_PU_DUMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3589"
+        "kit/source/game/src/bots/ma2_bots_core.c:3605"
       ],
       "default": "0",
       "purpose": "find PowerupWeaponFireClass0/1/2",
@@ -4753,7 +4753,7 @@
     {
       "name": "RECOMP_BOT_PU_OFF",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3577"
+        "kit/source/game/src/bots/ma2_bots_core.c:3593"
       ],
       "default": "unknown",
       "purpose": "Control bot pu off in ma2_bots_core.c.",
@@ -4841,8 +4841,8 @@
     {
       "name": "RECOMP_BOT_RADAR",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4360",
-        "kit/source/game/src/bots/ma2_bots_core.c:4361"
+        "kit/source/game/src/bots/ma2_bots_core.c:4376",
+        "kit/source/game/src/bots/ma2_bots_core.c:4377"
       ],
       "default": "300",
       "purpose": "F39: the game's RadarDist",
@@ -4864,7 +4864,7 @@
     {
       "name": "RECOMP_BOT_RAYTEST",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4463"
+        "kit/source/game/src/bots/ma2_bots_core.c:4479"
       ],
       "default": "0",
       "purpose": "Control bot raytest in ma2_bots_core.c.",
@@ -5023,7 +5023,7 @@
     {
       "name": "RECOMP_BOT_RIDE_QUIET",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7366"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7370"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'ridequiet' ([Bots] RideQuiet).",
@@ -5034,9 +5034,9 @@
     {
       "name": "RECOMP_BOT_RIM_SLIDE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5223",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5267",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5328"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5227",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5271",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5332"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'rimslide' ([Bots] RimSlide).",
@@ -5069,7 +5069,7 @@
     {
       "name": "RECOMP_BOT_ROOFS",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3416"
+        "kit/source/game/src/bots/ma2_bots_core.c:3432"
       ],
       "default": "1",
       "purpose": "Control bot roofs in ma2_bots_core.c.",
@@ -5147,7 +5147,7 @@
     {
       "name": "RECOMP_BOT_SCOREDUMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4375"
+        "kit/source/game/src/bots/ma2_bots_core.c:4391"
       ],
       "default": "0",
       "purpose": "Control bot scoredump in ma2_bots_core.c.",
@@ -5158,7 +5158,7 @@
     {
       "name": "RECOMP_BOT_SHORT_SIDE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:1402"
+        "kit/source/game/src/bots/ma2_bots_ui.c:1405"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'shortside' ([Bots] ShortSide).",
@@ -5169,7 +5169,7 @@
     {
       "name": "RECOMP_BOT_SHUTTLE_RESET",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4670"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4674"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'shuttlereset' ([Bots] ShuttleReset).",
@@ -5224,7 +5224,7 @@
     {
       "name": "RECOMP_BOT_SKILL_TUNE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4684"
+        "kit/source/game/src/bots/ma2_bots_core.c:4700"
       ],
       "default": "1",
       "purpose": "Control bot skill tune in ma2_bots_core.c.",
@@ -5246,7 +5246,7 @@
     {
       "name": "RECOMP_BOT_SLOPE_STALE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3768"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3772"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'slopestale' ([Bots] SlopeStale).",
@@ -5257,7 +5257,7 @@
     {
       "name": "RECOMP_BOT_SLOPE_STUCK",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3754"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3758"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'slopestuck' ([Bots] SlopeStuck).",
@@ -5268,7 +5268,7 @@
     {
       "name": "RECOMP_BOT_SLOPE_TURN",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3750"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3754"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'slopeturn' ([Bots] SlopeTurn).",
@@ -5614,7 +5614,7 @@
     {
       "name": "RECOMP_BOT_STALE_TURN",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3769"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3773"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'staleturn' ([Bots] StaleTurn).",
@@ -5625,7 +5625,7 @@
     {
       "name": "RECOMP_BOT_STALL",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2420"
+        "kit/source/game/src/bots/ma2_bots_core.c:2436"
       ],
       "default": "0",
       "purpose": "Control bot stall in ma2_bots_core.c.",
@@ -5636,7 +5636,7 @@
     {
       "name": "RECOMP_BOT_STALLPROBE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5670"
+        "kit/source/game/src/bots/ma2_bots_core.c:5686"
       ],
       "default": "0",
       "purpose": "Control bot stallprobe in ma2_bots_core.c.",
@@ -5658,7 +5658,7 @@
     {
       "name": "RECOMP_BOT_STALL_MENU_MS",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2216"
+        "kit/source/game/src/bots/ma2_bots_core.c:2232"
       ],
       "default": "15000",
       "purpose": "Control bot stall menu ms in ma2_bots_core.c.",
@@ -5669,7 +5669,7 @@
     {
       "name": "RECOMP_BOT_STALL_SLICE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2987"
+        "kit/source/game/src/bots/ma2_bots_core.c:3003"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'stallslice' ([Bots] StallSlice).",
@@ -5714,7 +5714,7 @@
     {
       "name": "RECOMP_BOT_STUCK_MEMORY",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1232"
+        "kit/source/game/src/bots/ma2_bots_core.c:1244"
       ],
       "default": "0",
       "purpose": "Control bot stuck memory in ma2_bots_core.c.",
@@ -5736,7 +5736,7 @@
     {
       "name": "RECOMP_BOT_SWAP_COOL",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2763"
+        "kit/source/game/src/bots/ma2_bots_core.c:2779"
       ],
       "default": "1",
       "purpose": "Control bot swap cool in ma2_bots_core.c.",
@@ -5781,7 +5781,7 @@
     {
       "name": "RECOMP_BOT_TALL_SOLID",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1890"
+        "kit/source/game/src/bots/ma2_bots_core.c:1906"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'tallsolid' ([Bots] TallSolid).",
@@ -5792,7 +5792,7 @@
     {
       "name": "RECOMP_BOT_TANK_BLAST_SWERVE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6622"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6626"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'tankblastswerve' ([Bots] TankBlastSwerve).",
@@ -5803,7 +5803,7 @@
     {
       "name": "RECOMP_BOT_TANK_BRAKE_SWERVE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7306"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7310"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'tankbrakeswerve' ([Bots] TankBrakeSwerve).",
@@ -5814,7 +5814,7 @@
     {
       "name": "RECOMP_BOT_TANK_CREST",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6913"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6917"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'tankcrest' ([Bots] TankCrest).",
@@ -5837,7 +5837,7 @@
       "name": "RECOMP_BOT_TANK_FACE",
       "files": [
         "kit/source/game/src/bots/ma2_bot_ctrl.c:2339",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4716"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4720"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'tankface' ([Bots] TankFace).",
@@ -5848,7 +5848,7 @@
     {
       "name": "RECOMP_BOT_TANK_FACE_REAL",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4713"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4717"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'tankfacereal' ([Bots] TankFaceReal).",
@@ -5882,8 +5882,8 @@
     {
       "name": "RECOMP_BOT_TANK_PIVOT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3626",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5563"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3630",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5567"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'tankpivot' ([Bots] TankPivot).",
@@ -5905,7 +5905,7 @@
     {
       "name": "RECOMP_BOT_TANK_TOUCH",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5464"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5468"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'tanktouch' ([Bots] TankTouch).",
@@ -5916,7 +5916,7 @@
     {
       "name": "RECOMP_BOT_TANK_UNEMBED",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6894"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6898"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'tankunembed' ([Bots] TankUnembed).",
@@ -5927,7 +5927,7 @@
     {
       "name": "RECOMP_BOT_TEST_FREEZE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5511"
+        "kit/source/game/src/bots/ma2_bots_core.c:5527"
       ],
       "default": "unknown",
       "purpose": "test hook RECOMP_BOT_TEST_FREEZE=\"at:ms\": hold the game thread once (freeze watchdog tests)",
@@ -5938,7 +5938,7 @@
     {
       "name": "RECOMP_BOT_TEST_JUMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5502"
+        "kit/source/game/src/bots/ma2_bots_core.c:5518"
       ],
       "default": "unknown",
       "purpose": "test hook RECOMP_BOT_TEST_JUMP=\"at:add\": advance the game clock once (match-end flow tests)",
@@ -5949,7 +5949,7 @@
     {
       "name": "RECOMP_BOT_TEST_KEEPALIVE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5699"
+        "kit/source/game/src/bots/ma2_bots_core.c:5715"
       ],
       "default": "0",
       "purpose": "Control bot test keepalive in ma2_bots_core.c.",
@@ -5960,7 +5960,7 @@
     {
       "name": "RECOMP_BOT_TEST_LOWHP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5622"
+        "kit/source/game/src/bots/ma2_bots_core.c:5638"
       ],
       "default": "unknown",
       "purpose": "Control bot test lowhp in ma2_bots_core.c.",
@@ -5971,7 +5971,7 @@
     {
       "name": "RECOMP_BOT_TEST_PARK",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6344"
+        "kit/source/game/src/bots/ma2_bots_core.c:6360"
       ],
       "default": "0",
       "purpose": "Control bot test park in ma2_bots_core.c.",
@@ -5982,7 +5982,7 @@
     {
       "name": "RECOMP_BOT_TEST_TELEPORT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6816"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6820"
       ],
       "default": "unknown",
       "purpose": "Control bot test teleport in ma2_bot_ctrl.c.",
@@ -6004,7 +6004,7 @@
     {
       "name": "RECOMP_BOT_TOUCH_JET_CUT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5446"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5450"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'touchjetcut' ([Bots] TouchJetCut).",
@@ -6015,7 +6015,7 @@
     {
       "name": "RECOMP_BOT_TOUCH_STALL",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5490"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5494"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'touchstall' ([Bots] TouchStall).",
@@ -6026,7 +6026,7 @@
     {
       "name": "RECOMP_BOT_TOUCH_STRIDE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5487"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5491"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'touchstride' ([Bots] TouchStride).",
@@ -6037,7 +6037,7 @@
     {
       "name": "RECOMP_BOT_TRACE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6194"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6198"
       ],
       "default": "0",
       "purpose": "Control bot trace in ma2_bot_ctrl.c.",
@@ -6059,9 +6059,9 @@
     {
       "name": "RECOMP_BOT_TRAV",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1298",
-        "kit/source/game/src/bots/ma2_bots_core.c:1302",
-        "kit/source/game/src/bots/ma2_bots_core.c:1325"
+        "kit/source/game/src/bots/ma2_bots_core.c:1314",
+        "kit/source/game/src/bots/ma2_bots_core.c:1318",
+        "kit/source/game/src/bots/ma2_bots_core.c:1341"
       ],
       "default": "1",
       "purpose": "NavCache: the static grid from disk, ready this frame",
@@ -6083,8 +6083,8 @@
     {
       "name": "RECOMP_BOT_TRAV_DUMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1399",
-        "kit/source/game/src/bots/ma2_bots_core.c:1490"
+        "kit/source/game/src/bots/ma2_bots_core.c:1415",
+        "kit/source/game/src/bots/ma2_bots_core.c:1506"
       ],
       "default": "0",
       "purpose": "Control bot trav dump in ma2_bots_core.c.",
@@ -6095,7 +6095,7 @@
     {
       "name": "RECOMP_BOT_TURRET_BATCH",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3319"
+        "kit/source/game/src/bots/ma2_bots_core.c:3335"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'turretbatch' ([Bots] TurretBatch).",
@@ -6117,8 +6117,8 @@
     {
       "name": "RECOMP_BOT_UNDERWATER",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1806",
-        "kit/source/game/src/bots/ma2_bots_core.c:1914"
+        "kit/source/game/src/bots/ma2_bots_core.c:1822",
+        "kit/source/game/src/bots/ma2_bots_core.c:1930"
       ],
       "default": "1",
       "purpose": "Control bot underwater in ma2_bots_core.c.",
@@ -6206,7 +6206,7 @@
     {
       "name": "RECOMP_BOT_VEH_ASSIGN",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2763"
+        "kit/source/game/src/bots/ma2_bots_core.c:2779"
       ],
       "default": "1",
       "purpose": "Control bot veh assign in ma2_bots_core.c.",
@@ -6217,7 +6217,7 @@
     {
       "name": "RECOMP_BOT_VEH_COMMIT",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2763"
+        "kit/source/game/src/bots/ma2_bots_core.c:2779"
       ],
       "default": "1",
       "purpose": "Control bot veh commit in ma2_bots_core.c.",
@@ -6250,7 +6250,7 @@
     {
       "name": "RECOMP_BOT_VTOL_AIR_DUEL",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5685"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5689"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'airduel' ([Bots] VtolAirDuel).",
@@ -6306,7 +6306,7 @@
       "name": "RECOMP_BOT_VTOL_CLIMB_MODE",
       "files": [
         "kit/source/game/src/bots/ma2_bot_ctrl.c:2942",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4514"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4518"
       ],
       "default": "1",
       "purpose": "Control bot vtol climb mode in ma2_bot_ctrl.c.",
@@ -6361,7 +6361,7 @@
     {
       "name": "RECOMP_BOT_VTOL_EDGE_SLIDE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6087"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6091"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'edgeslide' ([Bots] EdgeSlide).",
@@ -6372,7 +6372,7 @@
     {
       "name": "RECOMP_BOT_VTOL_EDGE_STICK_OUT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6072"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6076"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'edgestickout' ([Bots] EdgeStickOut).",
@@ -6440,7 +6440,7 @@
       "files": [
         "kit/source/game/src/bots/ma2_bot_brain.c:6025",
         "kit/source/game/src/bots/ma2_bot_brain.c:6067",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7408"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7412"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'hoverfix' ([Bots] HoverFix).",
@@ -6495,7 +6495,7 @@
     {
       "name": "RECOMP_BOT_VTOL_MANUAL",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4510"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4514"
       ],
       "default": "1",
       "purpose": "Control bot vtol manual in ma2_bot_ctrl.c.",
@@ -6640,7 +6640,7 @@
     {
       "name": "RECOMP_BOT_VTOL_RIDER_HOVER",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7401"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7405"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'riderhover' ([Bots] RiderHover).",
@@ -6719,7 +6719,7 @@
       "name": "RECOMP_BOT_VTOL_STICK_CLIMB",
       "files": [
         "kit/source/game/src/bots/ma2_bot_ctrl.c:2943",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4514"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4518"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'stickclimb' ([Bots] StickClimb).",
@@ -6788,8 +6788,8 @@
         "kit/source/game/src/bots/ma2_bot_ctrl.c:2962",
         "kit/source/game/src/bots/ma2_bot_ctrl.c:3237",
         "kit/source/game/src/bots/ma2_bot_ctrl.c:3278",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4369",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6133"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4373",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6137"
       ],
       "default": "0",
       "purpose": "Control bot vtol trace in ma2_bot_ctrl.c.",
@@ -6833,7 +6833,7 @@
     {
       "name": "RECOMP_BOT_WALK_CHAIN_HOLD",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3695"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3699"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'walkchainhold' ([Bots] WalkChainHold).",
@@ -6855,7 +6855,7 @@
     {
       "name": "RECOMP_BOT_WALK_WALL_OUT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:3731"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:3735"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'walkwallout' ([Bots] WalkWallOut).",
@@ -6866,7 +6866,7 @@
     {
       "name": "RECOMP_BOT_WALL_LEARN",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4867"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4871"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'walllearn' ([Bots] WallLearn).",
@@ -6877,7 +6877,7 @@
     {
       "name": "RECOMP_BOT_WATCH",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2483"
+        "kit/source/game/src/bots/ma2_bots_core.c:2499"
       ],
       "default": "0",
       "purpose": "Control bot watch in ma2_bots_core.c.",
@@ -6910,7 +6910,7 @@
     {
       "name": "RECOMP_BOT_WEDGE_LIVE",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5805"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5809"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'wedgelive' ([Bots] WedgeLive).",
@@ -6921,7 +6921,7 @@
     {
       "name": "RECOMP_BOT_WEDGE_RETRY",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:5260"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:5264"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'wedgeretry' ([Bots] WedgeRetry).",
@@ -6932,7 +6932,7 @@
     {
       "name": "RECOMP_BOT_WORLD_PAUSE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5393"
+        "kit/source/game/src/bots/ma2_bots_core.c:5409"
       ],
       "default": "1",
       "purpose": "Control bot world pause in ma2_bots_core.c.",
@@ -6943,7 +6943,7 @@
     {
       "name": "RECOMP_BOT_WRECK_MS",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3006"
+        "kit/source/game/src/bots/ma2_bots_core.c:3022"
       ],
       "default": "3",
       "purpose": "Control bot wreck ms in ma2_bots_core.c.",
@@ -6954,8 +6954,8 @@
     {
       "name": "RECOMP_BOT_WRECK_SLICE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2981",
-        "kit/source/game/src/bots/ma2_bots_core.c:3098"
+        "kit/source/game/src/bots/ma2_bots_core.c:2997",
+        "kit/source/game/src/bots/ma2_bots_core.c:3114"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'wreckslice' ([Bots] WreckSlice).",
@@ -6966,7 +6966,7 @@
     {
       "name": "RECOMP_BOT_YIELD_HUMAN",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2747"
+        "kit/source/game/src/bots/ma2_bots_core.c:2763"
       ],
       "default": "0",
       "purpose": "Control bot yield human in ma2_bots_core.c.",
@@ -6988,8 +6988,8 @@
     {
       "name": "RECOMP_BUTTON_PROMPTS",
       "files": [
-        "kit/source/game/src/main.c:304",
-        "kit/source/game/src/pc_native_settings.cpp:2221"
+        "kit/source/game/src/main.c:326",
+        "kit/source/game/src/pc_native_settings.cpp:2228"
       ],
       "default": "0",
       "purpose": "Override [Input] ButtonPrompts setting from environment.",
@@ -7012,9 +7012,9 @@
     {
       "name": "RECOMP_CACHE_NAMESPACE",
       "files": [
-        "kit/source/game/src/main.c:1100",
-        "kit/source/game/src/pc_storage.c:462",
-        "kit/source/runtime/src/kernel/kernel_path.c:479"
+        "kit/source/game/src/main.c:1118",
+        "kit/source/game/src/pc_storage.c:613",
+        "kit/source/runtime/src/kernel/kernel_path.c:489"
       ],
       "default": "1",
       "purpose": "Asset extensions must not reuse a cached retail archive.",
@@ -7025,7 +7025,7 @@
     {
       "name": "RECOMP_CACHE_PRUNE",
       "files": [
-        "kit/source/game/src/pc_storage.c:462"
+        "kit/source/game/src/pc_storage.c:613"
       ],
       "default": "1",
       "purpose": "Control cache prune in pc_storage.c.",
@@ -7036,7 +7036,7 @@
     {
       "name": "RECOMP_CAM_POSE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5198"
+        "kit/source/game/src/bots/ma2_bots_core.c:5214"
       ],
       "default": "0",
       "purpose": "Control cam pose in ma2_bots_core.c.",
@@ -7136,7 +7136,7 @@
     {
       "name": "RECOMP_CONSOLE",
       "files": [
-        "kit/source/game/src/main.c:137"
+        "kit/source/game/src/main.c:151"
       ],
       "default": "unknown",
       "purpose": "Control console in main.c.",
@@ -7158,7 +7158,7 @@
     {
       "name": "RECOMP_CRASH_DIR",
       "files": [
-        "kit/source/game/src/main.c:571"
+        "kit/source/game/src/main.c:593"
       ],
       "default": "unset",
       "purpose": "Control crash dir in main.c.",
@@ -7313,7 +7313,7 @@
     {
       "name": "RECOMP_DEFENSE_TEST_CMD",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6308"
+        "kit/source/game/src/bots/ma2_bots_core.c:6324"
       ],
       "default": "12",
       "purpose": "Control defense test cmd in ma2_bots_core.c.",
@@ -7324,7 +7324,7 @@
     {
       "name": "RECOMP_DEMO_MENUS",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:1161"
+        "kit/source/game/src/bots/ma2_bots_ui.c:1164"
       ],
       "default": "0",
       "purpose": "Control demo menus in ma2_bots_ui.c.",
@@ -7371,8 +7371,8 @@
     {
       "name": "RECOMP_DRAW_DISTANCE",
       "files": [
-        "kit/source/game/src/main.c:295",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:317",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
       "default": "50",
@@ -7440,7 +7440,7 @@
     {
       "name": "RECOMP_EDITOR_LIVE",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:2987"
+        "kit/source/game/src/scenario/ma2_scenario.c:3022"
       ],
       "default": "1",
       "purpose": "Control editor live in ma2_scenario.c.",
@@ -7451,7 +7451,7 @@
     {
       "name": "RECOMP_EDITOR_PIPE",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:3402"
+        "kit/source/game/src/scenario/ma2_scenario.c:3437"
       ],
       "default": "unknown",
       "purpose": "Control editor pipe in ma2_scenario.c.",
@@ -7474,7 +7474,7 @@
     {
       "name": "RECOMP_ENT_DUMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5176"
+        "kit/source/game/src/bots/ma2_bots_core.c:5192"
       ],
       "default": "unset",
       "purpose": "Control ent dump in ma2_bots_core.c.",
@@ -7485,7 +7485,7 @@
     {
       "name": "RECOMP_EXIT_ON_CLOSE",
       "files": [
-        "kit/source/game/src/main.c:269",
+        "kit/source/game/src/main.c:291",
         "kit/source/runtime/src/video/fb_present.c:375"
       ],
       "default": "0",
@@ -7508,7 +7508,7 @@
     {
       "name": "RECOMP_FASTCODE",
       "files": [
-        "kit/source/game/src/main.c:1269"
+        "kit/source/game/src/main.c:1287"
       ],
       "default": "1",
       "purpose": "Override [Cpu] FastCode pipeline switch.",
@@ -7520,7 +7520,7 @@
       "name": "RECOMP_FB_DUMP",
       "files": [
         "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1164",
-        "kit/source/runtime/src/video/fb_present.c:829"
+        "kit/source/runtime/src/video/fb_present.c:830"
       ],
       "default": "unset",
       "purpose": "Control fb dump in nv2a_pb_exec.c.",
@@ -7553,8 +7553,8 @@
     {
       "name": "RECOMP_FB_HIDDEN",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:2585",
-        "kit/source/runtime/src/video/fb_present.c:775"
+        "kit/source/game/src/scenario/ma2_scenario.c:2620",
+        "kit/source/runtime/src/video/fb_present.c:776"
       ],
       "default": "0",
       "purpose": "Control fb hidden in ma2_scenario.c.",
@@ -7577,8 +7577,8 @@
     {
       "name": "RECOMP_FB_WINDOW",
       "files": [
-        "kit/source/game/src/main.c:225",
-        "kit/source/runtime/src/video/fb_present.c:990"
+        "kit/source/game/src/main.c:247",
+        "kit/source/runtime/src/video/fb_present.c:991"
       ],
       "default": "1",
       "purpose": "Control fb window in main.c.",
@@ -7589,7 +7589,7 @@
     {
       "name": "RECOMP_FB_WINDOW_DUMP_EVERY",
       "files": [
-        "kit/source/runtime/src/video/fb_present.c:830"
+        "kit/source/runtime/src/video/fb_present.c:831"
       ],
       "default": "0",
       "purpose": "Control fb window dump every in fb_present.c.",
@@ -7633,7 +7633,7 @@
     {
       "name": "RECOMP_FIRSTRUN",
       "files": [
-        "kit/source/game/src/pc_storage.c:184"
+        "kit/source/game/src/pc_storage.c:329"
       ],
       "default": "1",
       "purpose": "Control firstrun in pc_storage.c.",
@@ -7644,7 +7644,7 @@
     {
       "name": "RECOMP_FIRSTRUN_HW",
       "files": [
-        "kit/source/game/src/pc_storage.c:184"
+        "kit/source/game/src/pc_storage.c:329"
       ],
       "default": "1",
       "purpose": "Control firstrun hw in pc_storage.c.",
@@ -7655,7 +7655,7 @@
     {
       "name": "RECOMP_FIRSTRUN_TEST",
       "files": [
-        "kit/source/game/src/pc_storage.c:316"
+        "kit/source/game/src/pc_storage.c:465"
       ],
       "default": "0",
       "purpose": "Control firstrun test in pc_storage.c.",
@@ -7700,7 +7700,7 @@
     {
       "name": "RECOMP_FMV_HOST",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:3629"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:3647"
       ],
       "default": "0",
       "purpose": "Control fmv host in kernel_bridge.c.",
@@ -7711,8 +7711,8 @@
     {
       "name": "RECOMP_FMV_QUALITY",
       "files": [
-        "kit/source/game/src/main.c:297",
-        "kit/source/game/src/pc_native_settings.cpp:2221"
+        "kit/source/game/src/main.c:319",
+        "kit/source/game/src/pc_native_settings.cpp:2228"
       ],
       "default": "0",
       "purpose": "Override [Display] FMVQuality setting from environment.",
@@ -7734,8 +7734,8 @@
     {
       "name": "RECOMP_FOOTER_TRACE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:1007",
-        "kit/source/game/src/bots/ma2_bots_ui.c:853"
+        "kit/source/game/src/bots/ma2_bots_ui.c:1010",
+        "kit/source/game/src/bots/ma2_bots_ui.c:856"
       ],
       "default": "0",
       "purpose": "Control footer trace in ma2_bots_ui.c.",
@@ -7757,8 +7757,8 @@
     {
       "name": "RECOMP_FRAME_LIMIT",
       "files": [
-        "kit/source/game/src/main.c:290",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:312",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:513"
       ],
       "default": "144",
@@ -7858,10 +7858,10 @@
     {
       "name": "RECOMP_FULLSCREEN",
       "files": [
-        "kit/source/game/src/main.c:282",
-        "kit/source/game/src/main.c:286",
-        "kit/source/game/src/pc_native_settings.cpp:2220",
-        "kit/source/runtime/src/video/fb_present.c:802"
+        "kit/source/game/src/main.c:304",
+        "kit/source/game/src/main.c:308",
+        "kit/source/game/src/pc_native_settings.cpp:2227",
+        "kit/source/runtime/src/video/fb_present.c:803"
       ],
       "default": "0",
       "purpose": "Override [Display] Fullscreen setting from environment.",
@@ -7872,11 +7872,11 @@
     {
       "name": "RECOMP_GAME_OVERLAY",
       "files": [
-        "kit/source/game/src/main.c:1092",
-        "kit/source/game/src/main.c:1093",
-        "kit/source/game/src/main.c:1097",
-        "kit/source/game/src/main.c:1102",
-        "kit/source/runtime/src/kernel/kernel_path.c:518",
+        "kit/source/game/src/main.c:1110",
+        "kit/source/game/src/main.c:1111",
+        "kit/source/game/src/main.c:1115",
+        "kit/source/game/src/main.c:1120",
+        "kit/source/runtime/src/kernel/kernel_path.c:535",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:66",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:707"
       ],
@@ -7889,7 +7889,7 @@
     {
       "name": "RECOMP_GPU",
       "files": [
-        "kit/source/game/src/main.c:222",
+        "kit/source/game/src/main.c:244",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:750"
       ],
       "default": "d3d11",
@@ -7991,7 +7991,7 @@
     {
       "name": "RECOMP_GPU_RECOVERY_TEST",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:2043",
+        "kit/source/game/src/pc_native_settings.cpp:2050",
         "kit/source/game/src/pc_settings.cpp:152",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2826",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2859",
@@ -8039,7 +8039,7 @@
     {
       "name": "RECOMP_GUEST_LOCK",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:10143"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:10189"
       ],
       "default": "unknown",
       "purpose": "Control guest lock in kernel_bridge.c.",
@@ -8050,7 +8050,7 @@
     {
       "name": "RECOMP_HANG_MONITOR",
       "files": [
-        "kit/source/game/src/main.c:1002"
+        "kit/source/game/src/main.c:1020"
       ],
       "default": "1",
       "purpose": "Control hang monitor in main.c.",
@@ -8072,7 +8072,7 @@
     {
       "name": "RECOMP_HEAP_RECLAIM",
       "files": [
-        "kit/source/game/src/main.c:226",
+        "kit/source/game/src/main.c:248",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:3440"
       ],
       "default": "1",
@@ -8084,7 +8084,7 @@
     {
       "name": "RECOMP_HEAP_SEGMENTS",
       "files": [
-        "kit/source/game/src/main.c:236"
+        "kit/source/game/src/main.c:258"
       ],
       "default": "unknown",
       "purpose": "Control heap segments in main.c.",
@@ -8095,7 +8095,7 @@
     {
       "name": "RECOMP_HEAP_SEGMENT_MARGIN_MB",
       "files": [
-        "kit/source/game/src/main.c:237"
+        "kit/source/game/src/main.c:259"
       ],
       "default": "1",
       "purpose": "test override, 0..48",
@@ -8106,7 +8106,7 @@
     {
       "name": "RECOMP_HEAP_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:1195",
+        "kit/source/runtime/src/kernel/kernel_bridge.c:1201",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:3398"
       ],
       "default": "0",
@@ -8129,7 +8129,7 @@
     {
       "name": "RECOMP_HITCH",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3295",
+        "kit/source/game/src/bots/ma2_bots_core.c:3311",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:38",
         "kit/source/runtime/src/kernel/nv2a_pb_exec.c:138"
       ],
@@ -8142,7 +8142,7 @@
     {
       "name": "RECOMP_HOST_SECTOR_FIX",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_file.c:148"
+        "kit/source/runtime/src/kernel/kernel_file.c:172"
       ],
       "default": "1",
       "purpose": "Control host sector fix in kernel_file.c.",
@@ -8153,7 +8153,7 @@
     {
       "name": "RECOMP_HUMAN_ACT",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5598"
+        "kit/source/game/src/bots/ma2_bots_core.c:5614"
       ],
       "default": "0",
       "purpose": "Control human act in ma2_bots_core.c.",
@@ -8187,7 +8187,7 @@
     {
       "name": "RECOMP_INPUT_LATCH",
       "files": [
-        "kit/source/game/src/main.c:267",
+        "kit/source/game/src/main.c:289",
         "kit/source/runtime/src/video/fb_present.c:297"
       ],
       "default": "0",
@@ -8199,8 +8199,8 @@
     {
       "name": "RECOMP_INVERT_FLIGHT",
       "files": [
-        "kit/source/game/src/main.c:303",
-        "kit/source/game/src/pc_native_settings.cpp:2221"
+        "kit/source/game/src/main.c:325",
+        "kit/source/game/src/pc_native_settings.cpp:2228"
       ],
       "default": "0",
       "purpose": "Override [Input] InvertFlight setting from environment.",
@@ -8211,8 +8211,8 @@
     {
       "name": "RECOMP_INVERT_Y",
       "files": [
-        "kit/source/game/src/main.c:302",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:324",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
       "default": "0",
@@ -8224,7 +8224,7 @@
     {
       "name": "RECOMP_IO_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:4105"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4146"
       ],
       "default": "0",
       "purpose": "Control io trace in kernel_bridge.c.",
@@ -8235,7 +8235,7 @@
     {
       "name": "RECOMP_IO_TRACE_RA",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:4127"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4168"
       ],
       "default": "0",
       "purpose": "guest return addresses on the stack: who asked for this read",
@@ -8257,7 +8257,7 @@
     {
       "name": "RECOMP_KEEP_STICKY_HOTKEY",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:2021"
+        "kit/source/game/src/pc_native_settings.cpp:2028"
       ],
       "default": "0",
       "purpose": "Control keep sticky hotkey in pc_native_settings.cpp.",
@@ -8279,7 +8279,7 @@
     {
       "name": "RECOMP_KERNEL_SUMMARY",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:10240"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:10286"
       ],
       "default": "0",
       "purpose": "Control kernel summary in kernel_bridge.c.",
@@ -8290,7 +8290,7 @@
     {
       "name": "RECOMP_KERNEL_WATCH",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:10106"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:10152"
       ],
       "default": "unknown",
       "purpose": "Control kernel watch in kernel_bridge.c.",
@@ -8301,7 +8301,7 @@
     {
       "name": "RECOMP_KERNEL_WATCH_ALL",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:10299"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:10345"
       ],
       "default": "0",
       "purpose": "Control kernel watch all in kernel_bridge.c.",
@@ -8312,8 +8312,8 @@
     {
       "name": "RECOMP_KEYBOARD",
       "files": [
-        "kit/source/game/src/main.c:299",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:321",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:514",
         "kit/source/runtime/src/input/xinput_device.c:688",
         "kit/source/runtime/src/usb/usb_gamepad.c:642"
@@ -8327,7 +8327,7 @@
     {
       "name": "RECOMP_KEYBOARD_LAYOUT",
       "files": [
-        "kit/source/game/src/main.c:305",
+        "kit/source/game/src/main.c:327",
         "kit/source/runtime/src/input/xinput_device.c:846",
         "kit/source/runtime/src/input/xinput_device.c:932"
       ],
@@ -8362,7 +8362,7 @@
     {
       "name": "RECOMP_LANGUAGE",
       "files": [
-        "kit/source/game/src/pc_lang.cpp:137"
+        "kit/source/game/src/pc_lang.cpp:140"
       ],
       "default": "unknown",
       "purpose": "a test run: does not change the saved setting",
@@ -8374,7 +8374,7 @@
       "name": "RECOMP_LANG_TRACE",
       "files": [
         "kit/source/game/src/pc_prompts.cpp:222",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:1652"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:1658"
       ],
       "default": "0",
       "purpose": "Control lang trace in pc_prompts.cpp.",
@@ -8385,7 +8385,7 @@
     {
       "name": "RECOMP_LAUNCHER_LINK_TEST",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:949"
+        "kit/source/game/src/pc_native_settings.cpp:956"
       ],
       "default": "unknown",
       "purpose": "Control launcher link test in pc_native_settings.cpp.",
@@ -8440,7 +8440,7 @@
     {
       "name": "RECOMP_LIVE_SECOND_ANY",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:2959"
+        "kit/source/game/src/scenario/ma2_scenario.c:2994"
       ],
       "default": "0",
       "purpose": "tests: any process",
@@ -8451,7 +8451,7 @@
     {
       "name": "RECOMP_LIVE_TEST_STRAY",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:3301"
+        "kit/source/game/src/scenario/ma2_scenario.c:3336"
       ],
       "default": "0",
       "purpose": "Control live test stray in ma2_scenario.c.",
@@ -8484,7 +8484,7 @@
     {
       "name": "RECOMP_MENU_DUMP",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:1785"
+        "kit/source/game/src/pc_native_settings.cpp:1792"
       ],
       "default": "unset",
       "purpose": "Control menu dump in pc_native_settings.cpp.",
@@ -8495,27 +8495,27 @@
     {
       "name": "RECOMP_MENU_TRACE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:1188",
-        "kit/source/game/src/bots/ma2_bots_ui.c:1437",
-        "kit/source/game/src/bots/ma2_bots_ui.c:1485",
-        "kit/source/game/src/bots/ma2_bots_ui.c:602",
-        "kit/source/game/src/bots/ma2_bots_ui.c:621",
-        "kit/source/game/src/bots/ma2_bots_ui.c:640",
+        "kit/source/game/src/bots/ma2_bots_ui.c:1191",
+        "kit/source/game/src/bots/ma2_bots_ui.c:1440",
+        "kit/source/game/src/bots/ma2_bots_ui.c:1488",
+        "kit/source/game/src/bots/ma2_bots_ui.c:605",
+        "kit/source/game/src/bots/ma2_bots_ui.c:624",
+        "kit/source/game/src/bots/ma2_bots_ui.c:643",
         "kit/source/game/src/pc_gui_bridge.c:122",
-        "kit/source/game/src/pc_native_settings.cpp:1539",
-        "kit/source/game/src/pc_native_settings.cpp:1634",
-        "kit/source/game/src/pc_native_settings.cpp:1707",
-        "kit/source/game/src/pc_native_settings.cpp:1731",
-        "kit/source/game/src/pc_native_settings.cpp:1743",
-        "kit/source/game/src/pc_native_settings.cpp:1757",
-        "kit/source/game/src/pc_native_settings.cpp:1760",
-        "kit/source/game/src/pc_native_settings.cpp:2073",
-        "kit/source/game/src/pc_native_settings.cpp:349",
-        "kit/source/game/src/pc_native_settings.cpp:390",
+        "kit/source/game/src/pc_native_settings.cpp:1546",
+        "kit/source/game/src/pc_native_settings.cpp:1641",
+        "kit/source/game/src/pc_native_settings.cpp:1714",
+        "kit/source/game/src/pc_native_settings.cpp:1738",
+        "kit/source/game/src/pc_native_settings.cpp:1750",
+        "kit/source/game/src/pc_native_settings.cpp:1764",
+        "kit/source/game/src/pc_native_settings.cpp:1767",
+        "kit/source/game/src/pc_native_settings.cpp:2080",
+        "kit/source/game/src/pc_native_settings.cpp:352",
+        "kit/source/game/src/pc_native_settings.cpp:393",
         "kit/source/game/src/pc_settings.cpp:70",
         "kit/source/game/src/pc_settings.cpp:76",
         "kit/source/game/src/pc_settings.cpp:94",
-        "kit/source/runtime/src/kernel/kernel_path.c:536"
+        "kit/source/runtime/src/kernel/kernel_path.c:553"
       ],
       "default": "0",
       "purpose": "Control menu trace in ma2_bots_ui.c.",
@@ -8538,8 +8538,8 @@
     {
       "name": "RECOMP_MOUSE_AIM",
       "files": [
-        "kit/source/game/src/main.c:300",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:322",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:514",
         "kit/source/runtime/src/video/fb_present.c:171"
       ],
@@ -8552,7 +8552,7 @@
     {
       "name": "RECOMP_MOUSE_GUEST_POLL",
       "files": [
-        "kit/source/game/src/main.c:268",
+        "kit/source/game/src/main.c:290",
         "kit/source/runtime/src/input/xinput_device.c:788"
       ],
       "default": "1",
@@ -8564,8 +8564,8 @@
     {
       "name": "RECOMP_MOUSE_SENSITIVITY",
       "files": [
-        "kit/source/game/src/main.c:301",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:323",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:514",
         "kit/source/runtime/src/input/xinput_device.c:770"
       ],
@@ -8611,11 +8611,11 @@
     {
       "name": "RECOMP_NO_BARREL_ARROWS",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:1660",
-        "kit/source/game/src/pc_native_settings.cpp:1720",
-        "kit/source/game/src/pc_native_settings.cpp:1738",
-        "kit/source/game/src/pc_native_settings.cpp:1755",
-        "kit/source/game/src/pc_native_settings.cpp:381"
+        "kit/source/game/src/pc_native_settings.cpp:1667",
+        "kit/source/game/src/pc_native_settings.cpp:1727",
+        "kit/source/game/src/pc_native_settings.cpp:1745",
+        "kit/source/game/src/pc_native_settings.cpp:1762",
+        "kit/source/game/src/pc_native_settings.cpp:384"
       ],
       "default": "0",
       "purpose": "Enter and start the game -- that is the Enter key's and the select button's job.",
@@ -8703,7 +8703,7 @@
     {
       "name": "RECOMP_ONLINE_MENUS",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:1160"
+        "kit/source/game/src/bots/ma2_bots_ui.c:1163"
       ],
       "default": "0",
       "purpose": "Control online menus in ma2_bots_ui.c.",
@@ -8868,7 +8868,7 @@
     {
       "name": "RECOMP_PB_EXEC",
       "files": [
-        "kit/source/game/src/main.c:221",
+        "kit/source/game/src/main.c:243",
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:246",
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:283",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:1121"
@@ -8931,9 +8931,9 @@
     {
       "name": "RECOMP_PC_SETTINGS_INI",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:1235",
-        "kit/source/game/src/pc_storage.c:299",
-        "kit/source/game/src/pc_storage.c:311"
+        "kit/source/game/src/bots/ma2_bots_core.c:1247",
+        "kit/source/game/src/pc_storage.c:448",
+        "kit/source/game/src/pc_storage.c:460"
       ],
       "default": "unknown",
       "purpose": "Control pc settings ini in ma2_bots_core.c.",
@@ -9018,7 +9018,7 @@
         "kit/source/runtime/src/apu/apu_core.c:1091",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:992",
         "kit/source/runtime/src/apu/apu_vp.c:333",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:10240",
+        "kit/source/runtime/src/kernel/kernel_bridge.c:10286",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:38",
         "kit/source/runtime/src/kernel/nv2a_pb_exec.c:376",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:1086"
@@ -9077,11 +9077,11 @@
     {
       "name": "RECOMP_PRESERVE_ASPECT",
       "files": [
-        "kit/source/game/src/main.c:287",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:309",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:513",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2744",
-        "kit/source/runtime/src/video/fb_present.c:828"
+        "kit/source/runtime/src/video/fb_present.c:829"
       ],
       "default": "1",
       "purpose": "Override [Display] PreserveAspect setting from environment.",
@@ -9103,9 +9103,9 @@
     {
       "name": "RECOMP_PROFILE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2334",
-        "kit/source/game/src/bots/ma2_bots_core.c:2415",
-        "kit/source/game/src/bots/ma2_bots_core.c:5494"
+        "kit/source/game/src/bots/ma2_bots_core.c:2350",
+        "kit/source/game/src/bots/ma2_bots_core.c:2431",
+        "kit/source/game/src/bots/ma2_bots_core.c:5510"
       ],
       "default": "0",
       "purpose": "Control profile in ma2_bots_core.c.",
@@ -9138,7 +9138,7 @@
     {
       "name": "RECOMP_QUICK_TEST",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:2442"
+        "kit/source/game/src/scenario/ma2_scenario.c:2477"
       ],
       "default": "unknown",
       "purpose": "Control quick test in ma2_scenario.c.",
@@ -9182,8 +9182,8 @@
     {
       "name": "RECOMP_RENDER_SCALE",
       "files": [
-        "kit/source/game/src/main.c:293",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:315",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
       "default": "0",
@@ -9206,7 +9206,7 @@
     {
       "name": "RECOMP_REPORT_DATA_DIR",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:831"
+        "kit/source/game/src/pc_native_settings.cpp:838"
       ],
       "default": "unset",
       "purpose": "Control report data dir in pc_native_settings.cpp.",
@@ -9217,7 +9217,7 @@
     {
       "name": "RECOMP_REPORT_HELPER",
       "files": [
-        "kit/source/game/src/main.c:600"
+        "kit/source/game/src/main.c:618"
       ],
       "default": "unknown",
       "purpose": "Control report helper in main.c.",
@@ -9228,7 +9228,7 @@
     {
       "name": "RECOMP_REPORT_RELAY",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:839",
+        "kit/source/game/src/pc_native_settings.cpp:846",
         "kit/source/game/src/pc_update_check.h:316"
       ],
       "default": "unset",
@@ -9262,7 +9262,7 @@
     {
       "name": "RECOMP_RUMBLE",
       "files": [
-        "kit/source/runtime/src/input/xinput_device.c:1137"
+        "kit/source/runtime/src/input/xinput_device.c:1159"
       ],
       "default": "1",
       "purpose": "Silent owned probes still retire the guest USB transfer normally.",
@@ -9273,7 +9273,7 @@
     {
       "name": "RECOMP_RUMBLE_TRACE",
       "files": [
-        "kit/source/runtime/src/input/xinput_device.c:1139",
+        "kit/source/runtime/src/input/xinput_device.c:1161",
         "kit/source/runtime/src/input/xinput_device.c:561",
         "kit/source/runtime/src/input/xinput_device.c:598"
       ],
@@ -9286,7 +9286,7 @@
     {
       "name": "RECOMP_SAVE_ATOMIC",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_file.c:402"
+        "kit/source/runtime/src/kernel/kernel_file.c:426"
       ],
       "default": "1",
       "purpose": "Atomic guest saves: each write to UserData/TitleData goes to a shadow file that replaces the save in one flushed rename on close, with a .ma2bak last good copy for damaged profiles; 0 = saves written in place (up to 1.2.3).",
@@ -9297,13 +9297,14 @@
     {
       "name": "RECOMP_SAVE_DIR",
       "files": [
-        "kit/source/game/src/ma2_startup_policy.h:22",
-        "kit/source/game/src/main.c:1142",
-        "kit/source/game/src/main.c:1162",
-        "kit/source/game/src/main.c:595",
-        "kit/source/game/src/main.c:968",
-        "kit/source/game/src/pc_native_settings.cpp:839",
-        "kit/source/game/src/pc_storage.c:473",
+        "kit/source/game/src/ma2_startup_policy.h:23",
+        "kit/source/game/src/main.c:1160",
+        "kit/source/game/src/main.c:1180",
+        "kit/source/game/src/main.c:145",
+        "kit/source/game/src/main.c:613",
+        "kit/source/game/src/main.c:986",
+        "kit/source/game/src/pc_native_settings.cpp:846",
+        "kit/source/game/src/pc_storage.c:624",
         "kit/source/game/src/pc_update_check.h:326",
         "kit/source/game/src/recomp_manual.c:1264",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:160",
@@ -9318,7 +9319,7 @@
     {
       "name": "RECOMP_SAVE_LATENCY",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:732"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:737"
       ],
       "default": "unknown",
       "purpose": "Control save latency in kernel_bridge.c.",
@@ -9329,11 +9330,11 @@
     {
       "name": "RECOMP_SCALE_FILTER",
       "files": [
-        "kit/source/game/src/main.c:288",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:310",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:513",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2779",
-        "kit/source/runtime/src/video/fb_present.c:803"
+        "kit/source/runtime/src/video/fb_present.c:804"
       ],
       "default": "1",
       "purpose": "Override [Display] SmoothScaling setting from environment.",
@@ -9355,8 +9356,8 @@
     {
       "name": "RECOMP_SCENARIOS",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:1397",
-        "kit/source/game/src/scenario/ma2_scenario.c:1673"
+        "kit/source/game/src/scenario/ma2_scenario.c:1432",
+        "kit/source/game/src/scenario/ma2_scenario.c:1708"
       ],
       "default": "1",
       "purpose": "Control scenarios in ma2_scenario.c.",
@@ -9367,7 +9368,7 @@
     {
       "name": "RECOMP_SCENARIO_AUTOSTART",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:1324"
+        "kit/source/game/src/scenario/ma2_scenario.c:1359"
       ],
       "default": "1",
       "purpose": "Control scenario autostart in ma2_scenario.c.",
@@ -9378,7 +9379,7 @@
     {
       "name": "RECOMP_SCENARIO_AUTOSTART_DROP",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:2033"
+        "kit/source/game/src/scenario/ma2_scenario.c:2068"
       ],
       "default": "0",
       "purpose": "Control scenario autostart drop in ma2_scenario.c.",
@@ -9389,7 +9390,7 @@
     {
       "name": "RECOMP_SCENARIO_AUTOSTART_STALL",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:2337"
+        "kit/source/game/src/scenario/ma2_scenario.c:2372"
       ],
       "default": "0",
       "purpose": "Control scenario autostart stall in ma2_scenario.c.",
@@ -9400,7 +9401,7 @@
     {
       "name": "RECOMP_SCENARIO_DIR",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:759"
+        "kit/source/game/src/scenario/ma2_scenario.c:778"
       ],
       "default": "unset",
       "purpose": "Control scenario dir in ma2_scenario.c.",
@@ -9411,7 +9412,7 @@
     {
       "name": "RECOMP_SCENARIO_FILE",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:1078"
+        "kit/source/game/src/scenario/ma2_scenario.c:1113"
       ],
       "default": "unset",
       "purpose": "Control scenario file in ma2_scenario.c.",
@@ -9422,7 +9423,7 @@
     {
       "name": "RECOMP_SCENARIO_OPEN_EDITOR",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:3541"
+        "kit/source/game/src/scenario/ma2_scenario.c:3576"
       ],
       "default": "0",
       "purpose": "Control scenario open editor in ma2_scenario.c.",
@@ -9433,8 +9434,8 @@
     {
       "name": "RECOMP_SCENARIO_TRACE",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:3698",
-        "kit/source/game/src/scenario/ma2_scenario.c:3731"
+        "kit/source/game/src/scenario/ma2_scenario.c:3733",
+        "kit/source/game/src/scenario/ma2_scenario.c:3766"
       ],
       "default": "0",
       "purpose": "Control scenario trace in ma2_scenario.c.",
@@ -9468,7 +9469,7 @@
     {
       "name": "RECOMP_SEED_DRAWALL",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:1290"
+        "kit/source/game/src/scenario/ma2_scenario.c:1325"
       ],
       "default": "1",
       "purpose": "Control seed drawall in ma2_scenario.c.",
@@ -9479,7 +9480,7 @@
     {
       "name": "RECOMP_SEED_HARVEST_TOUR",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5326"
+        "kit/source/game/src/bots/ma2_bots_core.c:5342"
       ],
       "default": "0.0",
       "purpose": "Control seed harvest tour in ma2_bots_core.c.",
@@ -9490,7 +9491,7 @@
     {
       "name": "RECOMP_SEED_HOP",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:1187"
+        "kit/source/game/src/scenario/ma2_scenario.c:1222"
       ],
       "default": "1",
       "purpose": "Control seed hop in ma2_scenario.c.",
@@ -9501,7 +9502,7 @@
     {
       "name": "RECOMP_SEED_HOP_K",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:1191"
+        "kit/source/game/src/scenario/ma2_scenario.c:1226"
       ],
       "default": "8",
       "purpose": "Control seed hop k in ma2_scenario.c.",
@@ -9590,8 +9591,8 @@
     {
       "name": "RECOMP_SHADER_PRELOAD",
       "files": [
-        "kit/source/game/src/main.c:298",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:320",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:726"
       ],
       "default": "1",
@@ -9647,10 +9648,10 @@
     {
       "name": "RECOMP_SHOW_FPS",
       "files": [
-        "kit/source/game/src/main.c:294",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:316",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:514",
-        "kit/source/runtime/src/video/fb_present.c:957"
+        "kit/source/runtime/src/video/fb_present.c:958"
       ],
       "default": "0",
       "purpose": "Override [Display] ShowFPS setting from environment.",
@@ -9661,8 +9662,8 @@
     {
       "name": "RECOMP_SPLITSCREEN",
       "files": [
-        "kit/source/game/src/main.c:252",
-        "kit/source/game/src/main.c:254",
+        "kit/source/game/src/main.c:274",
+        "kit/source/game/src/main.c:276",
         "kit/source/runtime/src/input/xinput_device.c:123"
       ],
       "default": "1",
@@ -9674,8 +9675,8 @@
     {
       "name": "RECOMP_SPLITSCREEN_MENUS",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:1160",
-        "kit/source/game/src/main.c:256"
+        "kit/source/game/src/bots/ma2_bots_ui.c:1163",
+        "kit/source/game/src/main.c:278"
       ],
       "default": "0",
       "purpose": "Control splitscreen menus in ma2_bots_ui.c.",
@@ -9697,7 +9698,7 @@
     {
       "name": "RECOMP_SPLIT_JOIN_LOBBY",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_ui.c:1251"
+        "kit/source/game/src/bots/ma2_bots_ui.c:1254"
       ],
       "default": "0",
       "purpose": "Control split join lobby in ma2_bots_ui.c.",
@@ -9730,7 +9731,7 @@
     {
       "name": "RECOMP_STALL_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:4918"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4962"
       ],
       "default": "0",
       "purpose": "Control stall trace in kernel_bridge.c.",
@@ -9885,7 +9886,7 @@
     {
       "name": "RECOMP_TEST_BOT_SET",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4400"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4404"
       ],
       "default": "unknown",
       "purpose": "Control test bot set in ma2_bot_ctrl.c.",
@@ -9907,7 +9908,7 @@
     {
       "name": "RECOMP_TEST_CLOAK",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6313"
+        "kit/source/game/src/bots/ma2_bots_core.c:6329"
       ],
       "default": "0",
       "purpose": "Control test cloak in ma2_bots_core.c.",
@@ -9918,7 +9919,7 @@
     {
       "name": "RECOMP_TEST_CLOAK_CLOSE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6323"
+        "kit/source/game/src/bots/ma2_bots_core.c:6339"
       ],
       "default": "0",
       "purpose": "Control test cloak close in ma2_bots_core.c.",
@@ -9940,8 +9941,8 @@
     {
       "name": "RECOMP_TEST_CRASH",
       "files": [
-        "kit/source/game/src/main.c:1126",
-        "kit/source/game/src/main.c:1127"
+        "kit/source/game/src/main.c:1144",
+        "kit/source/game/src/main.c:1145"
       ],
       "default": "0",
       "purpose": "Control test crash in main.c.",
@@ -9952,7 +9953,7 @@
     {
       "name": "RECOMP_TEST_CRASH2",
       "files": [
-        "kit/source/game/src/main.c:1130"
+        "kit/source/game/src/main.c:1148"
       ],
       "default": "0",
       "purpose": "Control test crash2 in main.c.",
@@ -9974,7 +9975,7 @@
     {
       "name": "RECOMP_TEST_DUMP_NEAR",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:3504"
+        "kit/source/game/src/bots/ma2_bots_core.c:3520"
       ],
       "default": "unknown",
       "purpose": "Control test dump near in ma2_bots_core.c.",
@@ -9985,7 +9986,7 @@
     {
       "name": "RECOMP_TEST_FAKE_BLAST",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:4255"
+        "kit/source/game/src/bots/ma2_bots_core.c:4271"
       ],
       "default": "0.0",
       "purpose": "Control test fake blast in ma2_bots_core.c.",
@@ -9996,7 +9997,7 @@
     {
       "name": "RECOMP_TEST_FERRY_HURT",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5981"
+        "kit/source/game/src/bots/ma2_bots_core.c:5997"
       ],
       "default": "unknown",
       "purpose": "Control test ferry hurt in ma2_bots_core.c.",
@@ -10018,7 +10019,7 @@
     {
       "name": "RECOMP_TEST_HACK_HOLD",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6282"
+        "kit/source/game/src/bots/ma2_bots_core.c:6298"
       ],
       "default": "0",
       "purpose": "Control test hack hold in ma2_bots_core.c.",
@@ -10029,8 +10030,8 @@
     {
       "name": "RECOMP_TEST_HANG",
       "files": [
-        "kit/source/game/src/main.c:1014",
-        "kit/source/game/src/main.c:1299"
+        "kit/source/game/src/main.c:1032",
+        "kit/source/game/src/main.c:1317"
       ],
       "default": "0",
       "purpose": "Control test hang in main.c.",
@@ -10041,7 +10042,7 @@
     {
       "name": "RECOMP_TEST_HANG_ASK_S",
       "files": [
-        "kit/source/game/src/main.c:902"
+        "kit/source/game/src/main.c:920"
       ],
       "default": "0",
       "purpose": "The freeze question comes 90 s after the [HANG] report; RECOMP_TEST_HANG_ASK_S shortens it (tests only).",
@@ -10052,7 +10053,7 @@
     {
       "name": "RECOMP_TEST_HBA_WALK",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5994"
+        "kit/source/game/src/bots/ma2_bots_core.c:6010"
       ],
       "default": "0",
       "purpose": "RECOMP_TEST_HBA_WALK=1 (diag, with HUMAN_FERRY): once in a BattleArmor he just walks forward on W (no lift)",
@@ -10063,7 +10064,7 @@
     {
       "name": "RECOMP_TEST_HCLIMB_DUMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5949"
+        "kit/source/game/src/bots/ma2_bots_core.c:5965"
       ],
       "default": "0",
       "purpose": "the craft's state: which field the climb input moves",
@@ -10074,8 +10075,8 @@
     {
       "name": "RECOMP_TEST_HCLIMB_FOOT",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5911",
-        "kit/source/game/src/bots/ma2_bots_core.c:5933"
+        "kit/source/game/src/bots/ma2_bots_core.c:5927",
+        "kit/source/game/src/bots/ma2_bots_core.c:5949"
       ],
       "default": "0",
       "purpose": "Control test hclimb foot in ma2_bots_core.c.",
@@ -10086,7 +10087,7 @@
     {
       "name": "RECOMP_TEST_HCLIMB_SCRIPT",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5941"
+        "kit/source/game/src/bots/ma2_bots_core.c:5957"
       ],
       "default": "unknown",
       "purpose": "Control test hclimb script in ma2_bots_core.c.",
@@ -10097,7 +10098,7 @@
     {
       "name": "RECOMP_TEST_HFERRY_NOPOST",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6026"
+        "kit/source/game/src/bots/ma2_bots_core.c:6042"
       ],
       "default": "0",
       "purpose": "Control test hferry nopost in ma2_bots_core.c.",
@@ -10108,8 +10109,8 @@
     {
       "name": "RECOMP_TEST_HFERRY_REACH",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5977",
-        "kit/source/game/src/bots/ma2_bots_core.c:6030"
+        "kit/source/game/src/bots/ma2_bots_core.c:5993",
+        "kit/source/game/src/bots/ma2_bots_core.c:6046"
       ],
       "default": "0",
       "purpose": "on by the game's own claw: his lift request is done",
@@ -10120,7 +10121,7 @@
     {
       "name": "RECOMP_TEST_HIJACK",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6084"
+        "kit/source/game/src/bots/ma2_bots_core.c:6100"
       ],
       "default": "unknown",
       "purpose": "Control test hijack in ma2_bots_core.c.",
@@ -10131,7 +10132,7 @@
     {
       "name": "RECOMP_TEST_HIJACK_FREES",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6121"
+        "kit/source/game/src/bots/ma2_bots_core.c:6137"
       ],
       "default": "0",
       "purpose": "[HEAP-FREE] for 8 s",
@@ -10142,7 +10143,7 @@
     {
       "name": "RECOMP_TEST_HIJACK_WRONG",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6222"
+        "kit/source/game/src/bots/ma2_bots_core.c:6238"
       ],
       "default": "0",
       "purpose": "Control test hijack wrong in ma2_bots_core.c.",
@@ -10153,7 +10154,7 @@
     {
       "name": "RECOMP_TEST_HOST_SECTOR",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_file.c:155"
+        "kit/source/runtime/src/kernel/kernel_file.c:179"
       ],
       "default": "0",
       "purpose": "Control test host sector in kernel_file.c.",
@@ -10164,7 +10165,7 @@
     {
       "name": "RECOMP_TEST_HUMAN_BOARD",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5801"
+        "kit/source/game/src/bots/ma2_bots_core.c:5817"
       ],
       "default": "unknown",
       "purpose": "Control test human board in ma2_bots_core.c.",
@@ -10175,7 +10176,7 @@
     {
       "name": "RECOMP_TEST_HUMAN_BOARD_KIND",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5815"
+        "kit/source/game/src/bots/ma2_bots_core.c:5831"
       ],
       "default": "MA2_KIND_VTOL",
       "purpose": "Control test human board kind in ma2_bots_core.c.",
@@ -10187,7 +10188,7 @@
       "name": "RECOMP_TEST_HUMAN_FERRY",
       "files": [
         "kit/source/game/src/bots/ma2_bot_brain_obj.c:353",
-        "kit/source/game/src/bots/ma2_bots_core.c:5959"
+        "kit/source/game/src/bots/ma2_bots_core.c:5975"
       ],
       "default": "0",
       "purpose": "test hook (push-y): with the player ferry test running, his team's bots leave their flag to him",
@@ -10198,7 +10199,7 @@
     {
       "name": "RECOMP_TEST_HUMAN_KILLS",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:2578"
+        "kit/source/game/src/bots/ma2_bots_core.c:2594"
       ],
       "default": "0",
       "purpose": "test hook: a runaway leader",
@@ -10209,7 +10210,7 @@
     {
       "name": "RECOMP_TEST_HUMAN_VTOL_CLIMB",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5905"
+        "kit/source/game/src/bots/ma2_bots_core.c:5921"
       ],
       "default": "unknown",
       "purpose": "Control test human vtol climb in ma2_bots_core.c.",
@@ -10376,7 +10377,7 @@
     {
       "name": "RECOMP_TEST_REPORT_BOX_YES",
       "files": [
-        "kit/source/game/src/main.c:660"
+        "kit/source/game/src/main.c:678"
       ],
       "default": "0",
       "purpose": "Control test report box yes in main.c.",
@@ -10387,7 +10388,7 @@
     {
       "name": "RECOMP_TEST_REPORT_UI",
       "files": [
-        "kit/source/game/src/main.c:594"
+        "kit/source/game/src/main.c:612"
       ],
       "default": "0",
       "purpose": "Control test report ui in main.c.",
@@ -10444,7 +10445,7 @@
     {
       "name": "RECOMP_TEST_TELEPORT",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:4387"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:4391"
       ],
       "default": "0",
       "purpose": "Control test teleport in ma2_bot_ctrl.c.",
@@ -10455,7 +10456,7 @@
     {
       "name": "RECOMP_TEST_TURRET_DRIVE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6260"
+        "kit/source/game/src/bots/ma2_bots_core.c:6276"
       ],
       "default": "0",
       "purpose": "the old tank_repair on the gun this bot sits in: it drives it",
@@ -10477,7 +10478,7 @@
     {
       "name": "RECOMP_TEST_VTOL_ABANDON",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5553"
+        "kit/source/game/src/bots/ma2_bots_core.c:5569"
       ],
       "default": "unknown",
       "purpose": "Control test vtol abandon in ma2_bots_core.c.",
@@ -10488,8 +10489,8 @@
     {
       "name": "RECOMP_TEST_VTOL_BUTTONS",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6943",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6952"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6947",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6956"
       ],
       "default": "0",
       "purpose": "Control test vtol buttons in ma2_bot_ctrl.c.",
@@ -10500,8 +10501,8 @@
     {
       "name": "RECOMP_TEST_VTOL_CMDS",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6948",
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6951"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6952",
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6955"
       ],
       "default": "0",
       "purpose": "\"a,b,c\": each held 3 s, 2 s rest",
@@ -10512,7 +10513,7 @@
     {
       "name": "RECOMP_TEST_VTOL_FLYTHRU",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:7097"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:7101"
       ],
       "default": "0",
       "purpose": "Control test vtol flythru in ma2_bot_ctrl.c.",
@@ -10523,7 +10524,7 @@
     {
       "name": "RECOMP_TEST_VTOL_FRAGILE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5801"
+        "kit/source/game/src/bots/ma2_bots_core.c:5817"
       ],
       "default": "unknown",
       "purpose": "Control test vtol fragile in ma2_bots_core.c.",
@@ -10534,7 +10535,7 @@
     {
       "name": "RECOMP_TEST_VTOL_HURT",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6245"
+        "kit/source/game/src/bots/ma2_bots_core.c:6261"
       ],
       "default": "unknown",
       "purpose": "Control test vtol hurt in ma2_bots_core.c.",
@@ -10545,7 +10546,7 @@
     {
       "name": "RECOMP_TEST_VTOL_LOWHP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5553"
+        "kit/source/game/src/bots/ma2_bots_core.c:5569"
       ],
       "default": "unknown",
       "purpose": "Control test vtol lowhp in ma2_bots_core.c.",
@@ -10556,7 +10557,7 @@
     {
       "name": "RECOMP_TEST_VTOL_NOYAW",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_ctrl.c:6965"
+        "kit/source/game/src/bots/ma2_bot_ctrl.c:6969"
       ],
       "default": "0",
       "purpose": "\"a:ly\" = action a held with the stick at ly",
@@ -10655,8 +10656,8 @@
     {
       "name": "RECOMP_TEXTURE_PACK_DIR",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:1422",
-        "kit/source/game/src/pc_storage.c:205",
+        "kit/source/game/src/pc_native_settings.cpp:1429",
+        "kit/source/game/src/pc_storage.c:350",
         "kit/source/runtime/src/kernel/nv2a_texture_pack.cpp:156"
       ],
       "default": "unset",
@@ -10679,8 +10680,8 @@
     {
       "name": "RECOMP_TEXTURE_QUALITY",
       "files": [
-        "kit/source/game/src/main.c:296",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:318",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
       "default": "0",
@@ -10736,8 +10737,8 @@
     {
       "name": "RECOMP_TITLE_KEVENTS",
       "files": [
-        "kit/source/game/src/main.c:223",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:6989"
+        "kit/source/game/src/main.c:245",
+        "kit/source/runtime/src/kernel/kernel_bridge.c:7034"
       ],
       "default": "1",
       "purpose": "Control title kevents in main.c.",
@@ -10805,14 +10806,14 @@
     {
       "name": "RECOMP_UI_LIVE",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:2053",
-        "kit/source/game/src/pc_native_settings.cpp:2172",
-        "kit/source/game/src/pc_native_settings.cpp:2189",
+        "kit/source/game/src/pc_native_settings.cpp:2060",
+        "kit/source/game/src/pc_native_settings.cpp:2179",
         "kit/source/game/src/pc_native_settings.cpp:2196",
-        "kit/source/game/src/pc_native_settings.cpp:361",
-        "kit/source/game/src/pc_native_settings.cpp:575",
+        "kit/source/game/src/pc_native_settings.cpp:2203",
+        "kit/source/game/src/pc_native_settings.cpp:364",
+        "kit/source/game/src/pc_native_settings.cpp:584",
         "kit/source/runtime/src/video/fb_present.c:311",
-        "kit/source/runtime/src/video/fb_present.c:822"
+        "kit/source/runtime/src/video/fb_present.c:823"
       ],
       "default": "0",
       "purpose": "The number goes to the clipboard (not in harness runs: a test must not change the desktop's clipboard).",
@@ -10835,7 +10836,7 @@
       "name": "RECOMP_UI_SCRIPT",
       "files": [
         "kit/source/runtime/src/video/fb_present.c:311",
-        "kit/source/runtime/src/video/fb_present.c:821"
+        "kit/source/runtime/src/video/fb_present.c:822"
       ],
       "default": "0",
       "purpose": "Control ui script in fb_present.c.",
@@ -10891,7 +10892,7 @@
     {
       "name": "RECOMP_USB",
       "files": [
-        "kit/source/game/src/main.c:244",
+        "kit/source/game/src/main.c:266",
         "kit/source/runtime/src/usb/ohci.c:1296"
       ],
       "default": "1",
@@ -10936,7 +10937,7 @@
     {
       "name": "RECOMP_USB_NDP",
       "files": [
-        "kit/source/game/src/main.c:262",
+        "kit/source/game/src/main.c:284",
         "kit/source/runtime/src/usb/ohci.c:1303"
       ],
       "default": "unknown",
@@ -10948,8 +10949,8 @@
     {
       "name": "RECOMP_USB_PADS",
       "files": [
-        "kit/source/game/src/main.c:257",
-        "kit/source/game/src/main.c:264",
+        "kit/source/game/src/main.c:279",
+        "kit/source/game/src/main.c:286",
         "kit/source/runtime/src/usb/ohci.c:1305"
       ],
       "default": "unknown",
@@ -10961,7 +10962,7 @@
     {
       "name": "RECOMP_USB_PORT",
       "files": [
-        "kit/source/game/src/main.c:263",
+        "kit/source/game/src/main.c:285",
         "kit/source/runtime/src/usb/ohci.c:1131"
       ],
       "default": "unknown",
@@ -10995,8 +10996,8 @@
     {
       "name": "RECOMP_VBLANK",
       "files": [
-        "kit/source/game/src/main.c:224",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:2662"
+        "kit/source/game/src/main.c:246",
+        "kit/source/runtime/src/kernel/kernel_bridge.c:2668"
       ],
       "default": "1",
       "purpose": "Control vblank in main.c.",
@@ -11074,8 +11075,8 @@
     {
       "name": "RECOMP_VSYNC",
       "files": [
-        "kit/source/game/src/main.c:289",
-        "kit/source/game/src/pc_native_settings.cpp:2221",
+        "kit/source/game/src/main.c:311",
+        "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:513",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2743"
       ],
@@ -11133,10 +11134,10 @@
     {
       "name": "RECOMP_WINDOW_HEIGHT",
       "files": [
-        "kit/source/game/src/main.c:272",
-        "kit/source/game/src/pc_native_settings.cpp:2220",
+        "kit/source/game/src/main.c:294",
+        "kit/source/game/src/pc_native_settings.cpp:2227",
         "kit/source/game/src/pc_settings.cpp:512",
-        "kit/source/runtime/src/video/fb_present.c:768"
+        "kit/source/runtime/src/video/fb_present.c:769"
       ],
       "default": "960",
       "purpose": "Override [Display] WindowHeight setting from environment.",
@@ -11147,10 +11148,10 @@
     {
       "name": "RECOMP_WINDOW_WIDTH",
       "files": [
-        "kit/source/game/src/main.c:271",
-        "kit/source/game/src/pc_native_settings.cpp:2220",
+        "kit/source/game/src/main.c:293",
+        "kit/source/game/src/pc_native_settings.cpp:2227",
         "kit/source/game/src/pc_settings.cpp:512",
-        "kit/source/runtime/src/video/fb_present.c:767"
+        "kit/source/runtime/src/video/fb_present.c:768"
       ],
       "default": "1280",
       "purpose": "Override [Display] WindowWidth setting from environment.",
@@ -11159,10 +11160,21 @@
       "review": false
     },
     {
+      "name": "RECOMP_WINE_LOG_FILE",
+      "files": [
+        "kit/source/game/src/main.c:144"
+      ],
+      "default": "1",
+      "purpose": "Wine/Proton only: 0 keeps the old rule (no own log file when stderr/stdout is already a file or pipe).",
+      "area": "debug",
+      "kind": "debug",
+      "review": true
+    },
+    {
       "name": "RECOMP_WORKERS",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:628",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:8578"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:633",
+        "kit/source/runtime/src/kernel/kernel_bridge.c:8624"
       ],
       "default": "unknown",
       "purpose": "Control workers in kernel_bridge.c.",
@@ -11184,7 +11196,7 @@
     {
       "name": "RECOMP_XWB_DEFER_MS",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:4025"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4066"
       ],
       "default": "4",
       "purpose": "Control xwb defer ms in kernel_bridge.c.",
@@ -11195,7 +11207,7 @@
     {
       "name": "RECOMP_XWB_PAD",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:3966"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4007"
       ],
       "default": "1",
       "purpose": "Control xwb pad in kernel_bridge.c.",
@@ -11206,7 +11218,7 @@
     {
       "name": "RECOMP_XWB_PADLEN",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:3960"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4001"
       ],
       "default": "0",
       "purpose": "Control xwb padlen in kernel_bridge.c.",
@@ -11217,7 +11229,7 @@
     {
       "name": "RECOMP_XWB_PAD_PACKET",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:3980"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4021"
       ],
       "default": "0",
       "purpose": "Control xwb pad packet in kernel_bridge.c.",
