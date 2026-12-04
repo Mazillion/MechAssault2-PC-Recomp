@@ -22,6 +22,7 @@
 #define GUEST_DPC_VA        0x00100000u
 #define GUEST_THREAD_VA     0x00100100u
 #define GUEST_THREAD_EXIT_VA 0x00100200u
+#define GUEST_IO_APC_VA     0x00100300u
 
 static double now_ms(void)
 {
@@ -164,11 +165,11 @@ static void test_timeout_mapping(void)
     CHECK((uint32_t)xbox_wait_result_to_ntstatus(WAIT_ABANDONED_0 + 2, 4) == ST_ABANDONED + 2,
           "WAIT_ABANDONED_0+2 -> 0x%08X (want 0x82)",
           (uint32_t)xbox_wait_result_to_ntstatus(WAIT_ABANDONED_0 + 2, 4));
-    /* An alertable wait ended by a user APC is STATUS_USER_APC. STATUS_ALERTED
-     * means "alerted, no APC", and XAPI's WaitFor*Ex retries the wait on it,
-     * so the caller never sees WAIT_IO_COMPLETION. */
-    CHECK((uint32_t)xbox_wait_result_to_ntstatus(WAIT_IO_COMPLETION, 1) == ST_USER_APC,
-          "WAIT_IO_COMPLETION -> 0x%08X (want STATUS_USER_APC 0xC0)",
+    /* In this runtime the only host APC is KeAlertThread's no-op alert
+     * (QueueUserAPC), so WAIT_IO_COMPLETION means "alerted" -> STATUS_ALERTED.
+     * Guest APCs are delivered inline, never through a host APC. */
+    CHECK((uint32_t)xbox_wait_result_to_ntstatus(WAIT_IO_COMPLETION, 1) == ST_ALERTED,
+          "WAIT_IO_COMPLETION -> 0x%08X (want STATUS_ALERTED 0x101)",
           (uint32_t)xbox_wait_result_to_ntstatus(WAIT_IO_COMPLETION, 1));
     CHECK((int32_t)xbox_wait_result_to_ntstatus(WAIT_FAILED, 1) < 0, "WAIT_FAILED must be an error");
 }
@@ -329,13 +330,13 @@ static void test_alertable(void)
     volatile LONG apcs = 0;
     uint32_t e = new_event(0, 0);
 
-    {   /* an APC ends an alertable wait with STATUS_USER_APC */
+    {   /* an alert APC ends an alertable wait with STATUS_ALERTED */
         struct thread_arg a = { 2, e, 0, 0 };
         HANDLE th = start_thread(alertable_waiter, &a);
         apc_to(th, &apcs, 80);
         join(th, 5000, "alertable wait");
         CHECK(apcs >= 1, "APC did not run (%ld)", apcs);
-        CHECK(a.result == ST_USER_APC, "alertable wait ended by an APC -> 0x%08X (want 0xC0)", a.result);
+        CHECK(a.result == ST_ALERTED, "alertable wait ended by an APC -> 0x%08X (want 0x101)", a.result);
     }
     {   /* a non-alertable wait does not run the APC and times out */
         struct thread_arg a = { 2, e, 0, 2 };
@@ -352,7 +353,7 @@ static void test_alertable(void)
         HANDLE th = start_thread(alertable_waiter, &a);
         apc_to(th, &apcs, 60);
         join(th, 5000, "alertable delay");
-        CHECK(a.result == ST_USER_APC, "alertable KeDelayExecutionThread + APC -> 0x%08X (want 0xC0)", a.result);
+        CHECK(a.result == ST_ALERTED, "alertable KeDelayExecutionThread + APC -> 0x%08X (want 0x101)", a.result);
         CHECK(a.elapsed < 4000, "alertable delay was not interrupted (%.1f ms)", a.elapsed);
     }
     {   /* KeDelayExecutionThread: more than 2^32 ms must not wrap to a short sleep */
@@ -710,6 +711,32 @@ static void test_threads(void)
     }
 }
 
+/* ---- 7b. file I/O completion APC (NtReadFile/NtWriteFile ApcRoutine) ------ */
+
+static volatile LONG g_apc_calls;
+static volatile uint32_t g_apc_ctx, g_apc_iosb;
+
+/* VOID ApcRoutine(PVOID ctx, PIO_STATUS_BLOCK, ULONG): stdcall, ret 12. */
+static void guest_io_apc(void)
+{
+    g_apc_ctx  = RT_MEM32(g_esp + 4);
+    g_apc_iosb = RT_MEM32(g_esp + 8);
+    InterlockedIncrement(&g_apc_calls);
+    g_esp += 16;
+}
+
+static void test_io_apc(void)
+{
+    uint32_t esp0 = g_esp;
+    LONG before = g_apc_calls;
+    bridge_complete_file_io(0, GUEST_IO_APC_VA, 0xC0DE, 0x4440);
+    CHECK(g_apc_calls == before + 1, "I/O APC did not run");
+    CHECK(g_apc_ctx == 0xC0DE && g_apc_iosb == 0x4440, "I/O APC arguments 0x%08X 0x%08X",
+          g_apc_ctx, g_apc_iosb);
+    CHECK(g_esp == esp0, "I/O APC delivery moved esp by %d", (int)(g_esp - esp0));
+    g_esp = esp0;
+}
+
 /* ---- 8. events the title builds itself (RECOMP_TITLE_KEVENTS=1, MA2's setting) ---- */
 
 static void test_title_kevents(void)
@@ -759,6 +786,7 @@ int main(int argc, char **argv)
     rt_register_guest_fn(GUEST_DPC_VA, guest_dpc);
     rt_register_guest_fn(GUEST_THREAD_VA, guest_thread);
     rt_register_guest_fn(GUEST_THREAD_EXIT_VA, guest_thread_exit);
+    rt_register_guest_fn(GUEST_IO_APC_VA, guest_io_apc);
 
     test_timeout_mapping();
     test_events();
@@ -767,6 +795,7 @@ int main(int argc, char **argv)
     test_dpc_queue();       /* before test_timers: covers "no timer armed yet" */
     test_timers();
     test_threads();
+    test_io_apc();
     test_title_kevents();
     return rt_done("sync_test");
 }
