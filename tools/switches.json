@@ -9651,6 +9651,17 @@
       "review": true
     },
     {
+      "name": "RECOMP_SPLIT_GUEST_LOST_PAUSE",
+      "files": [
+        "kit/source/runtime/src/input/xinput_device.c:1035"
+      ],
+      "default": "1",
+      "purpose": "1.2.4: a split-screen guest's pad lost in play pauses the match with the guest's pause menu; 0 = the match runs on (1.2.3).",
+      "area": "input",
+      "kind": "setting",
+      "review": false
+    },
+    {
       "name": "RECOMP_SPLIT_JOIN_LOBBY",
       "files": [
         "kit/source/game/src/bots/ma2_bots_ui.c:1251"
