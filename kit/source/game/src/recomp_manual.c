@@ -607,7 +607,7 @@ void ma2_gpu_software_method(uint32_t value)
     sub_004152E0();
 }
 
-/* Bink memory kept out of the title heap ([Memory] BinkArena / RECOMP_BINK_ARENA, default 0 = 1.2.3).
+/* Bink memory kept out of the title heap ([Memory] BinkArena / RECOMP_BINK_ARENA, default 1; 0 = 1.2.3).
  *
  * Every Briefing Room build opens the 256x32 banner movie, and BinkOpen takes three blocks through
  * MovieManager_BinkAllocCallback (000B0B80 -> Memory_AllocTracked 0001CD20), one of them 285,488 bytes,
@@ -633,7 +633,7 @@ void sub_000B0BA0(void);
 static int ma2_bink_arena_on(void)
 {
     static int on = -1;
-    if (on < 0) on = xbox_HeapReclaimEnabled() && pc_switch("RECOMP_BINK_ARENA", "Memory", "BinkArena", 0);
+    if (on < 0) on = xbox_HeapReclaimEnabled() && pc_switch("RECOMP_BINK_ARENA", "Memory", "BinkArena", 1);
     return on;
 }
 static void bink_arena_enter(void) { while (InterlockedExchange(&g_bink_arena_lock, 1)) YieldProcessor(); }
