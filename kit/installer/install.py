@@ -1187,6 +1187,22 @@ def os_stop(e, what):
                     'access_denied', code)
     return None
 
+class os_stops:
+    """with os_stops(title, log): an OSError os_stop knows becomes its Stop (logged); any other error goes on unchanged."""
+    def __init__(self, what, log=lambda s: None):
+        self.what, self.log = what, log
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, e, tb):
+        if kind is None or not issubclass(kind, OSError): return False
+        stop = os_stop(e, self.what)
+        if stop is None: return False
+        try: self.log('  (%s: %s)' % (kind.__name__, e))
+        except Exception: pass
+        raise stop from e
+
 def put_back(pairs, log=lambda s: None):
     """Rename each kept <file>.previous back over the new file: the previous version again. Returns the pairs that could NOT
     be put back (they stay recorded, so a later run tries again; their .previous file is never deleted)."""
@@ -1834,7 +1850,13 @@ class Installer:
         self.event('rollback', '%d file(s) put back, %d could not be' % (len(pairs) - len(failed), len(failed)))
         self.state['previous'] = failed               # what could not be put back stays recorded: the next run tries again
         self.state['done'] = [s for s in self.state.get('done', []) if s not in ('assets', 'install')]
-        self.save()
+        try:
+            self.save()
+        except (OSError, Stop) as e:                  # 1.2.4: a full drive: the files are back already; the stop that led here is shown
+            self.log('  (the install progress could not be saved: %s)' % e)
+            if not failed:                            # nothing is left to put back: the saved record must not ask for it again
+                try: (self.work / 'state.json').unlink()
+                except OSError: pass
         if failed:
             self.log('  the previous version was only partly restored: %d file(s) could not be put back (%s). Close MechAssault 2 and the '
                      'Scenario Editor, then run the installer again: it finishes the install or tries the restore again.'
@@ -2229,10 +2251,22 @@ class Installer:
         except OSError as e:
             raise Stop('Cannot create %s (%s). Choose a folder you can write to, e.g. C:\\Games\\MechAssault 2 Expanded.'
                        % (self.dest, e.strerror or e), 'access_denied')
-        self.logfile = open(self.work / 'install.log', 'a', encoding='utf-8')
-        self.state['options'] = self.opts
-        self.state['shader_seed'] = self.shaders
-        self.save()
+        try:
+            self.logfile = open(self.work / 'install.log', 'a', encoding='utf-8')
+            self.state['options'] = self.opts
+            self.state['shader_seed'] = self.shaders
+            self.save()
+        except OSError as e:                       # 1.2.4: a full drive or a blocked file before the first step (os_stop)
+            stop = os_stop(e, 'Starting the install')
+            if stop is None: raise
+            self.log('  (%s: %s)' % (type(e).__name__, e))
+            if self.logfile is not None: self.logfile.close()
+            if not self.resumed and not self.state.get('update'):        # (nothing was made: no trace left, as any early stop)
+                shutil.rmtree(self.work, ignore_errors=True)
+                try:
+                    if created and not any(self.dest.iterdir()): self.dest.rmdir()
+                except OSError: pass
+            raise stop from e
         self.remember_install()
         try:
             self.run_steps()
@@ -2316,7 +2350,9 @@ class Installer:
             for index, (name, title, fn) in enumerate(steps, 1):
                 if self.cancelled: raise Stop('Cancelled.', 'cancelled')
                 if (name in OPTIONAL_STEPS or name in ('shaders', 'finish')) and not self.game_installed() and 'install' in self.state.get('done', []):
-                    self.stage = 'install'; self.finalize_core()          # before any optional step: the new game is final from here on
+                    self.stage = 'install'
+                    with os_stops('Installing the game files', self.log):
+                        self.finalize_core()                              # before any optional step: the new game is final from here on
                 self.stage = name
                 self.state['last_title'], self.state['last_step'] = title, name      # Collect diagnostics names the step that failed
                 skipped = (name in self.state['done'] and name not in ('check', 'finish')) or not self.wanted(name)
@@ -2326,16 +2362,13 @@ class Installer:
                     self.log('[%d/%d] %s: already done' % (index, len(steps), title)); continue
                 self.log('[%d/%d] %s' % (index, len(steps), title))
                 t0 = time.monotonic()
-                try:
+                with os_stops(title, self.log):    # 1.2.4: a full drive or a blocked file says so (os_stop), not "Something went wrong"
                     fn()
-                except OSError as e:               # 1.2.4: a full drive or a blocked file says so (os_stop), not "Something went wrong"
-                    stop = os_stop(e, title)
-                    if stop is None: raise
-                    self.log('  (%s: %s)' % (type(e).__name__, e))
-                    raise stop from e
                 self.state.pop('in_progress', None); self.state.pop('in_progress_at', None)     # (saved with the step's done mark)
                 self.log('    done in %s' % duration(time.monotonic() - t0))
-                if name not in ('check', 'finish'): self.done(name)
+                if name not in ('check', 'finish'):
+                    with os_stops(title, self.log):    # (the step's done mark: state.json on a drive that just filled up)
+                        self.done(name)
                 if name == self.until:
                     self.log('Stopped after "%s" as requested (--until); the work folder is %s.' % (name, self.work)); return
         finally:
@@ -3166,8 +3199,13 @@ class Installer:
         else:
             self.keep_previous(exe)
             tmp = self.dest / 'MechAssault 2.exe.new'
-            self.copy_in(build / 'mechassault2_recomp.exe', tmp)
-            retry_io(lambda: tmp.replace(exe), 'replace MechAssault 2.exe', self.log, owned=exe, path=exe)
+            try:
+                self.copy_in(build / 'mechassault2_recomp.exe', tmp)
+                retry_io(lambda: tmp.replace(exe), 'replace MechAssault 2.exe', self.log, owned=exe, path=exe)
+            except BaseException:                  # 1.2.4: a cut-off copy (full drive, Cancel) is not left behind (about 100 MB)
+                try: tmp.unlink(missing_ok=True)
+                except OSError: pass
+                raise
         ff = self.ffmpeg_dir() / 'bin'
         for n in FFMPEG_DLLS:
             self.place(ff / n, self.dest / n)
