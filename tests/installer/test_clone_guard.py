@@ -4,7 +4,7 @@ Checks the patch set hooks MoeEntitySet_CloneProps (sub_000B7000) before its cop
 builds + runs the C unit test tests/game/clone_guard_test.c (a model of the copy: the Rush Hour list asks the heap for
 -5064384 bytes before, and is skipped after) when the MSVC x64 tools are found (else that test is skipped).
 """
-import json, subprocess, sys, tempfile, unittest
+import json, re, subprocess, sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
 import isolate                                             # noqa: E402  (never the real %LOCALAPPDATA%\MechAssault2; first, before any installer import)
@@ -46,12 +46,36 @@ class CloneGuard(unittest.TestCase):
         self.assertTrue(any(l.startswith('#define MA2_DEAD_THIS(self)') and '0x004643A4u' in l for l in lines), lines)
         guards = [l.strip() for l in lines if l.lstrip().startswith('if (MA2_DEAD_THIS(ecx) && ma2_dead_this_call(ecx, _va, ')]
         self.assertEqual(len(guards), 4, guards)                   # SAFE, SAFE_CC, SAFE_AT, SAFE_AT_CC
-        self.assertEqual(sum('g_esp = (saved_esp);' in g for g in guards), 2)   # callee cleanup: as a call to non-code
-        self.assertEqual(sum('g_esp += 4;' in g for g in guards), 2)            # caller cleanup: only the return address
+        # review 124d CG-1: the helper sets esp as the target's own ret would; the macro's restore is only the fallback
+        # (_purecall): before the pushes at a callee-cleanup site, the return address at a caller-cleanup site
+        self.assertEqual(sum(', (saved_esp))) { eax = 0; break; }' in g for g in guards), 2, guards)
+        self.assertEqual(sum(', g_esp + 4)) { eax = 0; break; }' in g for g in guards), 2, guards)
+        self.assertFalse(any('g_esp = ' in g or 'g_esp += ' in g for g in guards), guards)
+        self.assertIn('int ma2_dead_this_call(uint32_t self, uint32_t va, uint32_t site, uint32_t fallback_esp);', [l.strip() for l in lines])
         src = (SRC / 'recomp_manual.c').read_text(encoding='utf-8')
         self.assertIn('dot_env("RECOMP_DEAD_THIS_GUARD", 1)', src)
-        self.assertIn('int ma2_dead_this_call(uint32_t self, uint32_t va, uint32_t site)', src)
+        self.assertIn('int ma2_dead_this_call(uint32_t self, uint32_t va, uint32_t site, uint32_t fallback_esp)', src)
         self.assertIn('0x000B7000u', src[src.index('k_dead_vt_code'):][:900])   # CloneProps: the Rush Hour target
+
+    def test_dead_this_pops_what_the_target_pops(self):
+        # review 124d CG-1: bytes each target's ret pops after the return address, read from the generated code
+        # ('/* ret N */' in each function; _purecall never returns)
+        want = {0x000B2790: 4, 0x00307F0E: None, 0x000B67A0: 4, 0x000B67D0: 0, 0x000B5A00: 4, 0x000B2870: 0,
+                0x000B6920: 4, 0x000B6C40: 4, 0x000B68A0: 4, 0x002B26D0: 8, 0x000B6ED0: 4, 0x000B6F10: 0,
+                0x00073660: 4, 0x000B27E0: 4, 0x000B61C0: 0, 0x00030440: 0, 0x000B6900: 0, 0x000B27F0: 0,
+                0x000B6F20: 8, 0x000B7000: 8, 0x000B2860: 4, 0x000B2A60: 8, 0x000B2A70: 12, 0x0005F0C0: 4, 0x000B6840: 0}
+        src = (SRC / 'recomp_manual.c').read_text(encoding='utf-8')
+        def table(name):
+            body = src[src.index(name):]
+            body = re.sub(r'/[*].*?[*]/', '', body[body.index('{') + 1:body.index('}')], flags=re.S)
+            return [t.strip() for t in body.split(',') if t.strip()]
+        code = [int(t.rstrip('u'), 16) for t in table('k_dead_vt_code[] =')]
+        pops = [None if t == 'DEAD_POP_NEVER' else int(t) for t in table('k_dead_vt_pop[] =')]
+        self.assertEqual(len(code), 25)
+        self.assertEqual(dict(zip(code, pops)), want)
+        fn = src[src.index('int ma2_dead_this_call('):][:1600]
+        self.assertIn('g_esp = k_dead_vt_pop[i] == DEAD_POP_NEVER ? fallback_esp : g_esp + 4u + k_dead_vt_pop[i];', fn)
+        self.assertLess(fn.index('g_esp = k_dead_vt_pop'), fn.index('return 1;'))
 
     def test_bots_never_call_a_destroyed_entity(self):
         bots = SRC / 'bots'
@@ -64,7 +88,13 @@ class CloneGuard(unittest.TestCase):
             self.assertIn('if (bot_dead_entity(obj, vt, slot, ret_site)) return 0;', body, name)
             self.assertLess(body.index('bot_dead_entity'), body.index('resolve('), name)   # before the call is resolved
         pa = core[core.index('static uint32_t player_actor('):][:400]
-        self.assertIn('!bot_dead_entity(e, MEM32(e), 0, 0)', pa)
+        # review 124d CG-2: the walk skips a destroyed entity without counting refused calls; one line per entity
+        self.assertIn('!bot_dead_linked(e)', pa)
+        self.assertNotIn('bot_dead_entity', pa)
+        linked = core[core.index('static int bot_dead_linked('):][:900]
+        self.assertIn('env_int("RECOMP_DEAD_THIS_GUARD", 1)', linked)
+        self.assertIn('seen[nseen++] = e;', linked)
+        self.assertNotIn('hits', linked)
 
     def test_switch_and_helper(self):
         src = (SRC / 'recomp_manual.c').read_text(encoding='utf-8')

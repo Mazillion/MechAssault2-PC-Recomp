@@ -1646,23 +1646,34 @@ int ma2_clone_guard(uint32_t self, uint32_t src, uint32_t sp)
  * recomp_types.h) refuse a virtual call made through a destroyed entity. MoeEntity_Dtor (sub_000B29C0) leaves vtable
  * 0x004643A4 in it; that vtable has 10 slots and a call past them lands in MoeEntitySet's (0x004643D0): CloneProps (the
  * Rush Hour freeze), a second delete, _purecall (R6025). The macro tests [ecx] == 0x004643A4 (one load of the line the
- * caller just read the vtable from) and only then calls here; a refused call returns 0 and pops what the call would
- * have, as a call to non-code does. Only targets read from that dead vtable are refused, so a plain function pointer
- * called while ecx happens to hold a dead entity is left alone. Logs one [DEAD-THIS] line per refusal (the first 8,
- * then every 256th) with the call site, the target and the entity's class. */
+ * caller just read the vtable from) and only then calls here; a refused call returns 0 in eax and leaves the stack as
+ * the target itself would have: its return address and the bytes its `ret N` pops (k_dead_vt_pop, read from the
+ * generated code), so a site whose argument span holds a saved register gets it back (review 124d CG-1). For _purecall,
+ * which never returns, the macro's own restore is used (`fallback_esp`: the esp before the pushes, or esp + 4 at a
+ * caller-cleanup site). Only targets in that dead vtable's code list are refused (a call that is not one of them goes
+ * on as before). Logs one [DEAD-THIS] line per refusal (the first 8, then every 256th) with the call site, the target
+ * and the entity's class. */
 static const uint32_t k_dead_vt_code[] = {   /* the code dwords at 0x004643A4..0x00464424 (MoeEntity, then MoeEntitySet) */
     0x000B2790u, 0x00307F0Eu, 0x000B67A0u, 0x000B67D0u, 0x000B5A00u, 0x000B2870u, 0x000B6920u, 0x000B6C40u, 0x000B68A0u,
     0x002B26D0u, 0x000B6ED0u, 0x000B6F10u, 0x00073660u, 0x000B27E0u, 0x000B61C0u, 0x00030440u, 0x000B6900u, 0x000B27F0u,
     0x000B6F20u, 0x000B7000u, 0x000B2860u, 0x000B2A60u, 0x000B2A70u, 0x0005F0C0u, 0x000B6840u };
-int ma2_dead_this_call(uint32_t self, uint32_t va, uint32_t site)
+#define DEAD_POP_NEVER 0xFFu                 /* _purecall (00307F0E): never returns */
+static const uint8_t k_dead_vt_pop[] = {     /* bytes each target's ret pops after the return address, same order */
+    4, DEAD_POP_NEVER, 4, 0, 4, 0, 4, 4, 4,
+    8, 4, 0, 4, 4, 0, 0, 0, 0,
+    8, 8, 4, 8, 12, 4, 0 };
+int ma2_dead_this_call(uint32_t self, uint32_t va, uint32_t site, uint32_t fallback_esp)
 {
     static int on = -1;
     static long hits = 0;
     size_t i, n = sizeof k_dead_vt_code / sizeof k_dead_vt_code[0];
+    typedef char pop_table_matches[(sizeof k_dead_vt_pop == sizeof k_dead_vt_code / sizeof k_dead_vt_code[0]) ? 1 : -1];
+    (void)sizeof(pop_table_matches);
     if (on < 0) on = dot_env("RECOMP_DEAD_THIS_GUARD", 1);
     if (!on) return 0;
     for (i = 0; i < n && k_dead_vt_code[i] != va; i++) {}
     if (i == n) return 0;
+    g_esp = k_dead_vt_pop[i] == DEAD_POP_NEVER ? fallback_esp : g_esp + 4u + k_dead_vt_pop[i];
     if (++hits <= 8 || !(hits & 255)) {
         fprintf(stderr, "[DEAD-THIS] refused call #%ld at %08X to %08X on destroyed entity %08X (class %08X)\n",
                 hits, site, va, self, cg_ok(0, self + 0x28u, 4) ? cg_rd(0, self + 0x28u) : 0);

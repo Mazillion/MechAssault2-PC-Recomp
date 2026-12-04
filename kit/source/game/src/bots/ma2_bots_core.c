@@ -162,6 +162,28 @@ static int bot_dead_entity(uint32_t obj, uint32_t vt, uint32_t slot, uint32_t si
     return 1;
 }
 
+/* player_actor's walk over a player's children: a destroyed entity still linked to the player (the game never unlinks
+ * it) is skipped without a call and without counting as a refused call; the walk runs for every bot several times a
+ * tick. One [DEAD-THIS] line per entity (the first 8 entities), as ma2_dead_unit logs. */
+static int bot_dead_linked(uint32_t e)
+{
+    static int on = -1;
+    static uint32_t seen[8];
+    static int nseen;
+    int i;
+    if (MEM32(e) != BOT_DEAD_VT) return 0;
+    if (on < 0) on = env_int("RECOMP_DEAD_THIS_GUARD", 1);
+    if (!on) return 0;
+    for (i = 0; i < nseen && seen[i] != e; i++) {}
+    if (i == nseen && nseen < 8) {
+        seen[nseen++] = e;
+        fprintf(stderr, "[DEAD-THIS] bots: destroyed entity %08X (class %08X) is still linked to a player; skipped\n",
+                e, gva_ok(e + 0x28, 4) ? MEM32(e + 0x28) : 0);
+        fflush(stderr);
+    }
+    return 1;
+}
+
 /* thiscall, no stack arguments, int result in eax. */
 static uint32_t vcall0(uint32_t obj, uint32_t slot, uint32_t ret_site, int *ok)
 {
@@ -2101,7 +2123,7 @@ static uint32_t player_actor(uint32_t p)
     if (!g_cls.corporeal) return 0;
     uint32_t e = MEM32(p + 0xC);
     for (int n = 0; n < 64 && gva_ok(e, 0x30); n++, e = MEM32(e + 8))
-        if (gva_ok(MEM32(e), 0x58) && !bot_dead_entity(e, MEM32(e), 0, 0) && is_kind(e, g_cls.corporeal)) {
+        if (gva_ok(MEM32(e), 0x58) && !bot_dead_linked(e) && is_kind(e, g_cls.corporeal)) {
             /* RECOMP_BOT_KIDS_DIAG=1 (test only): [BOT-KIDS] the player's children (and the first one's)
              * when its actor is a plain MACorporeal (the NeuroHack-victim placeholder, see actor_kind). */
             static int diag = -1, dumps;
