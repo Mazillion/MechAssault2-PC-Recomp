@@ -16,7 +16,7 @@ Options:
 |:--|:--|:--|
 | `--base REF` | `main` on `release/*` branches, else `v2` | the commit range `base..HEAD` for the identity check and `git diff --check`; the base installer for `task` is built from the merge base of `REF` and `HEAD` |
 | `--private DIR` | none | the private tree for the leak scan; without it the leak scan is skipped with a note |
-| `--out DIR` | `%MA2_GATE_OUT%`, else `%SystemDrive%\MA2Gate` | cache, logs, builds and result files. Must be ASCII and outside your user profile |
+| `--out DIR` | `%MA2_GATE_OUT%`, else `%SystemDrive%\MA2Gate` | cache, logs, builds and result files. Must be ASCII and outside your user profile. Several worktrees may share it: each gate run logs and works in its own `<out>/runs/<worktree>-<commit>-<pid>/` (`logs/`, `work/`; `work/` is deleted when the run ends, run folders older than 3 days are pruned), the cache file is merged under a lock and the base build is built once under a lock |
 | `--force` | off | rerun every gate, ignoring the cache |
 | `--low` | off | run the gate commands at below-normal priority |
 
@@ -37,7 +37,7 @@ commands at below-normal priority, for unattended runs; on a busy PC that can st
 | `privacy` | `tools/privacy_scan.py` over every file git would commit | everything |
 | `identity` | every commit in `base..HEAD`: author and committer are the project identity, no co-author or generated-with trailer; and the identity git would use for the next commit here | the commit range |
 | `versions` | `versions()` of `tools/build_release.py` (the version is the same in every place it is written) and the Python version pinned in `tools/deps.lock.json` | the version files |
-| `py-installer` | `tools/run_suites.py`: every `tests/installer/test_*.py` in its own process, as the release tooling runs them (some suites patch installer modules for the whole process) | `kit/`, `installer-exe/`, `report-helper/`, `relay/`, `tools/`, `tests/installer/`, `VERSION` |
+| `py-installer` | `tools/run_suites.py`: every `tests/installer/test_*.py` in its own process, as the release tooling runs them (some suites patch installer modules for the whole process). Four suites at a time (`%MA2_SUITE_JOBS%`), the slowest first, 900 s per suite, 3600 s in all. The step passes only when the closing `N suites, 0 failed` line agrees with the exit code | `kit/`, `installer-exe/`, `report-helper/`, `relay/`, `tools/`, `tests/installer/`, `VERSION` |
 | `py-release` | `unittest` over `tests/release/test_*.py` | `tools/release.py`, the version files, `kit/defaults/Docs/`, `.github/` |
 | `py-gate` | `tests/test_gate.py` (this tool's own tests) | `tests/test_gate.py` (and the tool itself, like every gate) |
 | `game-c` | `tests/game/run_tests.py`: the game-layer and runtime C unit tests (a test of code inside a large file, such as `kernel_bridge.c`, compiles a slice of the named functions copied out of the shipped file) | `tests/game/`, `kit/source/game/src/`, `kit/source/runtime/src/` |
@@ -149,7 +149,7 @@ scenario fails. It is not part of `quick` or `task`: a full run is about 7 launc
 
 Every run writes `<out>/gate-<profile>-<commit>.json` (`-dirty` is added to the commit when there are uncommitted
 changes) and a short `.md` beside it. The JSON has, per gate: the status, the wall time in seconds, the hash of
-its inputs, a note or one-line summary and the last 30 lines of its output. Full logs are in `<out>/logs/`.
+its inputs, a note or one-line summary and the last 30 lines of its output. Full logs are in the run's `<out>/runs/<run>/logs/` (the result JSON names it under `logs`).
 
 | Status | Meaning |
 |:--|:--|

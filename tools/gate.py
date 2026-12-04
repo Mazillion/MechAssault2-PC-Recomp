@@ -250,6 +250,28 @@ def prune_runs(out, keep_s=3 * 86400, now=None):
     return gone
 
 
+def pid_alive(pid):
+    """True while process `pid` runs (Windows: OpenProcess + GetExitCodeProcess; elsewhere os.kill(pid, 0))."""
+    if pid == os.getpid():
+        return True
+    if WIN:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, int(pid))                 # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.GetLastError() == 5                      # access denied: it exists
+        try:
+            code = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
 @contextlib.contextmanager
 def file_lock(path, timeout=7200):
     """An exclusive lock held by creating `path` (O_EXCL); a lock older than timeout (a killed gate) is taken over."""
@@ -261,10 +283,14 @@ def file_lock(path, timeout=7200):
             fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.write(fd, str(os.getpid()).encode()); os.close(fd)
             break
-        except FileExistsError:
+        except (FileExistsError, PermissionError):                  # PermissionError: the file is being deleted (Windows)
             try:
-                if time.time() - path.stat().st_mtime > timeout:
-                    path.unlink()
+                holder = int(path.read_text().strip() or 0)
+            except (OSError, ValueError):
+                holder = 0
+            try:
+                if (holder and not pid_alive(holder)) or time.time() - path.stat().st_mtime > timeout:
+                    path.unlink()                                    # its gate was killed, or it is older than timeout
                     continue
             except OSError:
                 continue
@@ -274,10 +300,14 @@ def file_lock(path, timeout=7200):
     try:
         yield
     finally:
-        try:
-            path.unlink()
-        except OSError:
-            pass
+        for _ in range(250):                                         # a waiter reading the PID can hold it open a moment
+            try:
+                path.unlink()
+                break
+            except FileNotFoundError:
+                break
+            except OSError:
+                time.sleep(0.02)
 
 
 def save_cache(cache_file, cache, names):
@@ -650,6 +680,16 @@ def write_results(out, res):
     return stem
 
 
+def run_profile(a, ctx, state, cache, cache_file, res):
+    """Every gate of the profile in order; the cache file gets each gate's entry as soon as it ends."""
+    for g in gates_for(a.profile):
+        rec = run_gate(g, ctx, state, cache, a.force)
+        res['gates'].append(rec)
+        save_cache(cache_file, cache, [g['name']])
+        print('  %-16s %-8s %7.1f s  %s' % (g['name'], rec['status'], rec['seconds'],
+                                           rec.get('note') or rec.get('summary', '')), flush=True)
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv and argv[0] == 'features':     # 2.0 feature lanes: switches off by default, switch-off regression (tools/features.py)
@@ -707,13 +747,12 @@ def main(argv=None):
     t0 = time.time()
     print('gate %s on %s (base %s = %s), out %s, logs %s' % (a.profile, ctx['short'], base, ctx['base_sha'][:10], out,
                                                              ctx['logs']), flush=True)
+    wt_lock = out / 'locks' / ('worktree-%s.lock' % hashlib.sha256(str(REPO).lower().encode()).hexdigest()[:16])
+    if wt_lock.exists():
+        print('  another gate run is using this worktree (its tests/tmp folders are shared): waiting for it', flush=True)
     try:
-        for g in gates_for(a.profile):
-            rec = run_gate(g, ctx, state, cache, a.force)
-            res['gates'].append(rec)
-            save_cache(cache_file, cache, [g['name']])
-            print('  %-16s %-8s %7.1f s  %s' % (g['name'], rec['status'], rec['seconds'],
-                                               rec.get('note') or rec.get('summary', '')), flush=True)
+        with file_lock(wt_lock, timeout=4 * 3600):
+            run_profile(a, ctx, state, cache, cache_file, res)
     finally:
         shutil.rmtree(ctx['work'], ignore_errors=True)               # this run's test exes and build folders
     if 'kit_changes' in ctx:

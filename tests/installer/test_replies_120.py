@@ -13,7 +13,14 @@ import isolate                                             # noqa: E402  (11-25:
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-PORT = 8811
+def _free_port():
+    """A port nothing listens on now: a fixed 8811 collided when two worktrees ran this suite at once (2026-12-04)."""
+    import socket
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0)); return s.getsockname()[1]
+
+
+PORT = _free_port()
 BASE = 'http://127.0.0.1:%d' % PORT
 KEY = 'local-owner-key'
 NO_WINDOW = 0x08000000

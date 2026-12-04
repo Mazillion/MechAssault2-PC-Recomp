@@ -446,6 +446,16 @@ class Isolation(Base):
             pass
         self.assertFalse(lock.exists())
 
+    def test_lock_of_a_dead_gate_is_taken_over(self):
+        p = subprocess.Popen([sys.executable, '-c', 'pass']); p.wait()
+        lock = self.tmp / 'dead.lock'
+        lock.write_text(str(p.pid))                                  # fresh file, but its process has ended
+        self.assertFalse(gate.pid_alive(p.pid)); self.assertTrue(gate.pid_alive(os.getpid()))
+        t0 = __import__('time').time()
+        with gate.file_lock(lock, timeout=3600):
+            pass
+        self.assertLess(__import__('time').time() - t0, 10)
+
     def test_prune_old_runs(self):
         runs = self.tmp / 'out' / 'runs'
         (runs / 'old').mkdir(parents=True); (runs / 'new').mkdir()
