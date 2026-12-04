@@ -339,6 +339,23 @@ void nv2a_pace_game_step(double elapsed_s)
     pace_acc_add(&s_pace_game, ms);
     ReleaseSRWLockExclusive(&s_pace_lock);
 }
+/* [PACING] headroom (the presenting thread only, like nv2a_pace_present): the work per frame against the
+ * FrameLimit period, how often the limiter had nothing to wait for, and the Present intervals that a
+ * percentile hides (HEALTH's p99 cannot see fewer than 1 late frame in 100). */
+static PaceAcc s_pace_work;
+static double s_pace_work_max, s_pace_iv_max;
+static unsigned s_pace_waits, s_pace_nowait, s_pace_over15, s_pace_over2;
+void nv2a_pace_work(double work_ms)
+{
+    if (!(work_ms >= 0.0 && work_ms < 200.0)) return;   /* loads and pauses are not pacing */
+    pace_acc_add(&s_pace_work, work_ms);
+    if (work_ms > s_pace_work_max) s_pace_work_max = work_ms;
+}
+void nv2a_pace_wait(int waited)
+{
+    s_pace_waits++;
+    if (!waited) s_pace_nowait++;
+}
 void nv2a_pace_present(double offset_ms, double interval_ms, int cap, int vsync, int wait_first, unsigned hz)
 {
     static PaceAcc off, iv;
@@ -346,7 +363,12 @@ void nv2a_pace_present(double offset_ms, double interval_ms, int cap, int vsync,
     static int noted;
     LARGE_INTEGER q; QueryPerformanceCounter(&q);
     if (!freq) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); freq = f.QuadPart; t0 = start = q.QuadPart; }
-    if (cap > 0 && interval_ms > 0.0 && interval_ms < 200.0) { pace_acc_add(&off, offset_ms); pace_acc_add(&iv, interval_ms); }
+    if (cap > 0 && interval_ms > 0.0 && interval_ms < 200.0) {
+        pace_acc_add(&off, offset_ms); pace_acc_add(&iv, interval_ms);
+        if (interval_ms > 1500.0 / cap) s_pace_over15++;
+        if (interval_ms > 2000.0 / cap) s_pace_over2++;
+        if (interval_ms > s_pace_iv_max) s_pace_iv_max = interval_ms;
+    }
     if (!noted && cap > 0 && !vsync && hz && cap >= (int)hz - 1 && cap <= (int)hz + 1) {
         noted = 1;
         fprintf(stderr, "[PACING] note: FrameLimit %d is the screen's refresh rate (%u Hz) with VSync off: each frame "
@@ -363,6 +385,13 @@ void nv2a_pace_present(double offset_ms, double interval_ms, int cap, int vsync,
                 (long long)((q.QuadPart - t0) / freq), cap, hz, vsync, wait_first ? "before" : "after", off.n,
                 pace_acc_mean(&iv), pace_acc_sd(&iv), pace_acc_mean(&off), pace_acc_sd(&off), pace_acc_jump_pct(&off),
                 pace_acc_mean(&g), pace_acc_sd(&g), pace_acc_jump_pct(&g));
+    if (off.n >= 100)   /* headroom: work per frame against the period, and the late frames a percentile hides */
+        fprintf(stderr, "[PACING] headroom period=%.2fms work=%.2f/%.2fms max=%.2fms nowait=%.1f%% "
+                "present_over1.5x=%u over2x=%u max_iv=%.2fms\n",
+                1000.0 / cap, pace_acc_mean(&s_pace_work), pace_acc_sd(&s_pace_work), s_pace_work_max,
+                s_pace_waits ? 100.0 * s_pace_nowait / s_pace_waits : 0.0, s_pace_over15, s_pace_over2, s_pace_iv_max);
+    memset(&s_pace_work, 0, sizeof s_pace_work); s_pace_work_max = s_pace_iv_max = 0;
+    s_pace_waits = s_pace_nowait = s_pace_over15 = s_pace_over2 = 0;
     memset(&off, 0, sizeof off); memset(&iv, 0, sizeof iv);
     start = q.QuadPart;
 }

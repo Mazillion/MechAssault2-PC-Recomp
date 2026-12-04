@@ -117,6 +117,11 @@ void nv2a_pace_trace(char kind, double value, unsigned aux);
  * thread, once per frame (the real-clock step in seconds). */
 void nv2a_pace_present(double offset_ms, double interval_ms, int cap, int vsync, int wait_first, unsigned hz);
 void nv2a_pace_game_step(double elapsed_s);
+/* [PACING] headroom fields. nv2a_pace_work: once per presented frame, work_ms = from the end of the previous
+ * frame (its limiter wait or its Present, whichever came last) to this frame being ready to Present.
+ * nv2a_pace_wait: once per limiter call, waited = 0 when the cadence point had already passed (no headroom). */
+void nv2a_pace_work(double work_ms);
+void nv2a_pace_wait(int waited);
 /* Full allocation dimensions, independent of a draw's temporary clip. */
 int nv2a_gpu_surface_info(uint32_t color_va, uint32_t *width, uint32_t *height,
                           uint32_t *pitch, uint32_t *bpp);

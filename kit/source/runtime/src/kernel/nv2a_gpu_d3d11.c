@@ -2922,6 +2922,7 @@ static void overlay_probe(GpuTarget *target)
     frame[k]=nv2a_overlay_guest_frame();used[k]=1;head++;
 }
 
+static LARGE_INTEGER s_pace_frame_start;   /* [PACING] work: end of the last limiter wait or Present */
 /* The FrameLimit pacer: wait for the next point of an ideal cadence (period = 1/FrameLimit).
  * Keep the ideal cadence instead of accumulating each sleep's overshoot. With VSync, leave a
  * small scheduling margin so the next Present can reach its refresh rather than missing it. */
@@ -2942,6 +2943,7 @@ static void frame_pace(void)
         if(limit!=s.previous_limit || !s.present_deadline.QuadPart || now.QuadPart>s.present_deadline.QuadPart+period*4)
             s.present_deadline=now;
         LONGLONG cadence_target=s.present_deadline.QuadPart-(s.vsync?frequency.QuadPart/1000:0);
+        nv2a_pace_wait(now.QuadPart<cadence_target);
         double wait_start=nv2a_gpu_cpu_begin();
         nv2a_frame_pacer_wait(&s.frame_pacer,frequency.QuadPart,cadence_target,high_res_pacing);
         nv2a_gpu_cpu_end(NV2A_CPU_PACER,wait_start,0);
@@ -2949,6 +2951,7 @@ static void frame_pace(void)
     }
     else s.present_deadline.QuadPart=0;
     s.previous_limit=limit;
+    QueryPerformanceCounter(&s_pace_frame_start);   /* [PACING] work: the next frame starts here (or after Present) */
     nv2a_pace_trace('W',0.0,(unsigned)limit);   /* aux = the cap */
 }
 
@@ -3073,6 +3076,10 @@ int nv2a_gpu_present(uint32_t va,void *window)
     memset(s.bound_views,0,sizeof(s.bound_views));
     memset(s.bound_samplers,0,sizeof(s.bound_samplers));
     invalidate_pipeline();
+    if(s_pace_frame_start.QuadPart) {   /* [PACING] work: this frame is ready to Present */
+        LARGE_INTEGER ready,f;QueryPerformanceCounter(&ready);QueryPerformanceFrequency(&f);
+        nv2a_pace_work((double)(ready.QuadPart-s_pace_frame_start.QuadPart)*1000.0/f.QuadPart);
+    }
     if(present_pacing_first()){frame_pace();paced=1;}
     nv2a_pace_trace('P',0.0,(unsigned)paced);
     {   /* [PACING]: this Present against the cadence point the limiter last waited for */
@@ -3092,6 +3099,7 @@ int nv2a_gpu_present(uint32_t va,void *window)
         !s.vsync && s.present_flags?DXGI_PRESENT_ALLOW_TEARING:0);
     nv2a_gpu_cpu_end(NV2A_CPU_PRESENT,present_start,0);
     nv2a_pace_trace('Q',0.0,(unsigned)hr);
+    QueryPerformanceCounter(&s_pace_frame_start);
     if(hr==S_OK)nv2a_gpu_cpu_count(NV2A_CPU_PRESENT_OK,1);
     if(FAILED(hr))return present_failure("Present",hr,window);
     s.occluded=hr==DXGI_STATUS_OCCLUDED;
