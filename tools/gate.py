@@ -16,6 +16,10 @@ Profiles (docs/gates.md has the details):
 
 --base   default: main on release/* branches, else v2.
 --out    default: %MA2_GATE_OUT%, else %SystemDrive%\\MA2Gate. Holds the cache, the logs and the result files.
+         Each run logs and works in its own <out>/runs/<worktree>-<commit>-<pid> folder (logs/, work/), so gate runs
+         of several worktrees can share one --out: their test exes, builds and logs never collide. The run's work/
+         is deleted when it ends; run folders older than 3 days are pruned. The cache file is merged under a lock,
+         and the base-installer build is built once under a lock.
 --force  rerun every gate, ignoring the cache.
 --low    run the gate commands at below-normal priority (unattended runs; on a busy PC this can stretch a
          gate many times over).
@@ -57,6 +61,8 @@ TAIL_LINES = 30
 #   requires  repository files that must exist, else the gate is skipped as "not present"
 #   probe     argv run before the gate (not when cached); a non-zero exit skips the gate with its last output line
 #   timeout   seconds (default 1800)
+#   verdict   'suites': the step passes only when its exit code is 0 AND its output ends with "N suites, 0 failed"
+#   cmd placeholders: {work} = this run's own work folder (never shared with another gate run)
 # ---------------------------------------------------------------------------------------------------------------
 GATES = [
     {'name': 'privacy', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/privacy_scan.py'], 'inputs': ['**']},
@@ -64,8 +70,9 @@ GATES = [
     {'name': 'versions', 'profiles': ['quick'], 'fn': 'gate_versions',
      'inputs': ['VERSION', 'kit/installer/data/release.json', 'kit/source/game/src/ma2_release.h',
                 'editor/src/app/version.h', 'editor/res/editor.rc', 'tools/build_release.py', 'tools/deps.lock.json']},
-    {'name': 'py-installer', 'profiles': ['quick'],
+    {'name': 'py-installer', 'profiles': ['quick'], 'timeout': 3600,
      'cmd': ['{py}', 'tools/run_suites.py', 'tests/installer'],         # one process per suite, as tools/release.py
+     'verdict': 'suites',                       # pass only when run_suites' own "N suites, 0 failed" line agrees
      'inputs': ['kit/**', 'installer-exe/**', 'report-helper/**', 'relay/**', 'tools/**', 'tests/installer/**', 'VERSION',
                 '!tools/gate.py']},
     {'name': 'py-release', 'profiles': ['quick'],
@@ -77,7 +84,7 @@ GATES = [
      'cmd': ['{py}', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_gate.py'],
      'inputs': ['tests/test_gate.py', 'tools/compare.py', 'tools/game_run.py', 'tools/botrec.py', 'tools/features.py',
                 'tools/features.json', 'tools/switches.json']},
-    {'name': 'game-c', 'profiles': ['quick'], 'cmd': ['{py}', 'tests/game/run_tests.py', '--out', '{out}/work/game-tests'],
+    {'name': 'game-c', 'profiles': ['quick'], 'cmd': ['{py}', 'tests/game/run_tests.py', '--out', '{work}/game-tests'],
      'inputs': ['tests/game/**', 'kit/source/game/src/**', 'kit/source/runtime/src/**']},
     {'name': 'fuzz-regress', 'profiles': ['quick'],     # 1.2.4: replays every loader's regression inputs under ASan
      'cmd': ['{py}', 'tests/fuzz/fuzz.py', 'regress', '--out', '{out}/work/fuzz-regress'], 'timeout': 3600,
@@ -211,6 +218,96 @@ def run_logged(argv, cwd, log, timeout, env=None):
             rc = -1
             f.write('\n[gate] timed out after %d s\n' % timeout)
     return rc, Path(log).read_text(encoding='utf-8', errors='replace')
+
+
+def logs_dir(ctx):
+    """This run's log folder (<out>/runs/<run>/logs); <out>/logs for callers that built ctx by hand."""
+    return Path(ctx.get('logs') or Path(ctx['out']) / 'logs')
+
+
+def work_dir(ctx):
+    """This run's work folder (<out>/runs/<run>/work), deleted when the run ends."""
+    return Path(ctx.get('work') or Path(ctx['out']) / 'work')
+
+
+def run_id(repo, head_sha, pid=None):
+    """<worktree folder>-<commit 10>-<pid>: unique per gate process, readable in the runs/ listing."""
+    name = re.sub(r'[^A-Za-z0-9._-]+', '_', Path(repo).resolve().name)[:40] or 'repo'
+    return '%s-%s-%d' % (name, head_sha[:10], os.getpid() if pid is None else pid)
+
+
+def prune_runs(out, keep_s=3 * 86400, now=None):
+    """Delete run folders of other gate runs older than keep_s (by folder time); returns their names."""
+    now = time.time() if now is None else now
+    gone = []
+    for d in sorted((Path(out) / 'runs').glob('*')):
+        try:
+            if d.is_dir() and now - d.stat().st_mtime > keep_s:
+                shutil.rmtree(d, ignore_errors=True)
+                gone.append(d.name)
+        except OSError:
+            pass
+    return gone
+
+
+@contextlib.contextmanager
+def file_lock(path, timeout=7200):
+    """An exclusive lock held by creating `path` (O_EXCL); a lock older than timeout (a killed gate) is taken over."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    while True:
+        try:
+            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode()); os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - path.stat().st_mtime > timeout:
+                    path.unlink()
+                    continue
+            except OSError:
+                continue
+            if time.time() - t0 > timeout:
+                raise TimeoutError('lock %s held for %d s' % (path, timeout))
+            time.sleep(0.2)
+    try:
+        yield
+    finally:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def save_cache(cache_file, cache, names):
+    """Write this run's entries for `names` into the shared cache file: re-read under the lock and merge, so two
+    gate runs that end together keep each other's entries; written to a temporary file and renamed."""
+    cache_file = Path(cache_file)
+    with file_lock(cache_file.with_suffix('.lock'), timeout=120):
+        try:
+            cur = json.loads(cache_file.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            cur = {}
+        for n in names:
+            if n in cache:
+                cur[n] = cache[n]
+            else:
+                cur.pop(n, None)
+        tmp = cache_file.with_name('%s.%d.tmp' % (cache_file.name, os.getpid()))
+        tmp.write_text(json.dumps(cur, indent=1), encoding='utf-8')
+        os.replace(str(tmp), str(cache_file))
+
+
+def suites_verdict(rc, text):
+    """py-installer: pass only when run_suites exited 0 and its last summary line says 0 failed."""
+    m = re.findall(r'^(\d+) suites, (\d+) failed', text, re.M)
+    if not m:
+        return False, 'no suite summary (exit %d)' % rc
+    n, bad = int(m[-1][0]), int(m[-1][1])
+    if rc != 0 or bad:
+        return False, '%d of %d suites failed (exit %d)' % (bad, n, rc)
+    return True, '%d suites, 0 failed' % n
 
 
 def default_base(repo):
@@ -366,7 +463,14 @@ def base_build(ctx, base_sha, timeout):
     exe, ed = cache / INSTALLER, cache / EDITOR_EXE
     if exe.is_file() and ed.is_file():
         return exe, ed, 'base %s: cached build' % base_sha[:10]
-    src = ctx['out'] / 'work' / ('base-src-' + base_sha[:12])
+    with file_lock(ctx['out'] / 'cache' / ('base-' + base_sha[:12] + '.lock'), timeout=timeout):
+        if exe.is_file() and ed.is_file():                         # another gate run built it while we waited
+            return exe, ed, 'base %s: cached build (built by another gate run)' % base_sha[:10]
+        return base_build_locked(ctx, base_sha, timeout, cache, exe, ed)
+
+
+def base_build_locked(ctx, base_sha, timeout, cache, exe, ed):
+    src = work_dir(ctx) / ('base-src-' + base_sha[:12])
     repo = ctx['repo']
     if src.exists():
         git(repo, 'worktree', 'remove', '--force', str(src))
@@ -378,7 +482,7 @@ def base_build(ctx, base_sha, timeout):
             dep = repo.joinpath(*rel)
             if dep.is_dir():
                 shutil.copytree(dep, src.joinpath(*rel))
-        rc, text = build_release(src, ctx['out'] / 'work' / 'build-base', ctx['out'] / 'logs' / 'build-base.log',
+        rc, text = build_release(src, work_dir(ctx) / 'build-base', logs_dir(ctx) / 'build-base.log',
                                  timeout, skip_editor=False)
         if rc:
             raise RuntimeError('base build of %s failed (%d):\n%s' % (base_sha[:10], rc, tail(text)))
@@ -409,15 +513,19 @@ def gate_build(ctx):
     else:
         lines.append('editor/ changed (%d files): full build' % len(ed_changed))
     t1 = time.time()
-    rc, text = build_release(repo, ctx['out'] / 'work' / 'build-head', ctx['out'] / 'logs' / 'build-head.log',
+    rc, text = build_release(repo, work_dir(ctx) / 'build-head', logs_dir(ctx) / 'build-head.log',
                              ctx['timeout'], skip_editor=skip)
     lines.append('head build %s (%.0f s)' % ('ok' if rc == 0 else 'FAILED rc=%d' % rc, time.time() - t1))
     if rc:
         return False, '\n'.join(lines) + '\n' + tail(text), 'head build failed'
     task = ctx['out'] / 'task'
     task.mkdir(parents=True, exist_ok=True)
-    for old in task.glob('installer-*.exe'):
-        old.unlink()
+    for old in task.glob('installer-*.exe'):                       # other runs' installers: only stale ones
+        try:
+            if time.time() - old.stat().st_mtime > 3 * 86400:
+                old.unlink()
+        except OSError:
+            pass
     head_exe = task / ('installer-%s.exe' % ctx['short'])
     shutil.copy2(dist_installer(repo), head_exe)
     ctx['head_exe'], ctx['base_exe'] = head_exe, base_exe
@@ -428,14 +536,15 @@ def gate_build(ctx):
 def gate_kit_diff(ctx):
     head_exe, base_exe = ctx.get('head_exe'), ctx.get('base_exe')
     if not head_exe:
-        prev = sorted((ctx['out'] / 'task').glob('installer-*.exe'))
+        prev = sorted((ctx['out'] / 'task').glob('installer-%s*.exe' % ctx['short'][:10])) or \
+            sorted((ctx['out'] / 'task').glob('installer-*.exe'), key=lambda f: f.stat().st_mtime)
         base_exe = ctx['out'] / 'cache' / ('base-' + ctx['base_sha'][:12]) / INSTALLER
         if not prev or not base_exe.is_file():
             return False, 'no installer to compare (the build gate did not produce one)', 'no installers'
         head_exe = prev[-1]
     js = ctx['out'] / 'task' / ('kit-diff-%s.json' % ctx['short'])
     rc, text = run_logged([sys.executable, str(ctx['repo'] / 'tools' / 'kit_diff.py'), str(base_exe), str(head_exe),
-                           '--json', str(js)], ctx['repo'], ctx['out'] / 'logs' / 'kit-diff.log', ctx['timeout'])
+                           '--json', str(js)], ctx['repo'], logs_dir(ctx) / 'kit-diff.log', ctx['timeout'])
     if rc not in (0, 1) or not js.is_file():
         return False, text, 'kit_diff failed'
     d = json.loads(js.read_text(encoding='utf-8'))
@@ -480,9 +589,9 @@ def run_gate(g, ctx, state, cache, force):
             ctx['kit_changes'] = prev['changes']
         return rec
     if g.get('probe'):
-        argv = [a.format(py=sys.executable, out=ctx['out'], private=ctx['private'] or '', base=ctx['base'])
-                for a in g['probe']]
-        rc, text = run_logged(argv, ctx['repo'], ctx['out'] / 'logs' / (g['name'] + '-probe.log'), 300)
+        argv = [a.format(py=sys.executable, out=ctx['out'], work=work_dir(ctx), private=ctx['private'] or '',
+                         base=ctx['base']) for a in g['probe']]
+        rc, text = run_logged(argv, ctx['repo'], logs_dir(ctx) / (g['name'] + '-probe.log'), 300)
         if rc:
             rec.update(status='skipped', note=last_line(text) or 'probe exit %d' % rc); return rec
     t0 = time.time()
@@ -495,10 +604,12 @@ def run_gate(g, ctx, state, cache, force):
             artifacts = res[3] if len(res) > 3 else None
             changes = res[4] if len(res) > 4 else None
         else:
-            argv = [a.format(py=sys.executable, out=ctx['out'], private=ctx['private'] or '', base=ctx['base'])
-                    for a in g['cmd']]
-            rc, text = run_logged(argv, ctx['repo'], ctx['out'] / 'logs' / (g['name'] + '.log'), g.get('timeout', 1800))
+            argv = [a.format(py=sys.executable, out=ctx['out'], work=work_dir(ctx), private=ctx['private'] or '',
+                             base=ctx['base']) for a in g['cmd']]
+            rc, text = run_logged(argv, ctx['repo'], logs_dir(ctx) / (g['name'] + '.log'), g.get('timeout', 1800))
             ok, summary, artifacts, changes = rc == 0, ('' if rc == 0 else 'exit %d' % rc), None, None
+            if g.get('verdict') == 'suites':
+                ok, summary = suites_verdict(rc, text)
     except Exception as e:                                           # a gate that crashes is a failed gate
         ok, text, summary, artifacts, changes = False, '%s: %s' % (type(e).__name__, e), 'error', None, None
     rec.update(status='pass' if ok else 'fail', seconds=round(time.time() - t0, 1), tail=tail(text),
@@ -574,9 +685,14 @@ def main(argv=None):
         raise SystemExit('base %r: no merge base with HEAD (%s)' % (base, r.stderr.strip()))
     head_sha = git(REPO, 'rev-parse', 'HEAD', check=True).stdout.strip()
     dirty = bool(git(REPO, 'status', '--porcelain').stdout.strip())
+    run_dir = out / 'runs' / run_id(REPO, head_sha)
+    prune_runs(out)
     ctx = {'repo': REPO, 'out': out, 'base': base, 'base_sha': r.stdout.strip(), 'head_sha': head_sha,
            'short': head_sha[:10] + ('-dirty' if dirty else ''), 'private': Path(a.private) if a.private else None,
-           'code_id': hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
+           'code_id': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+           'logs': run_dir / 'logs', 'work': run_dir / 'work'}
+    ctx['logs'].mkdir(parents=True, exist_ok=True)
+    ctx['work'].mkdir(parents=True, exist_ok=True)
     cache_file = out / 'cache' / 'gate-cache.json'
     cache_file.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -587,15 +703,19 @@ def main(argv=None):
     res = {'profile': a.profile, 'commit': head_sha, 'short': ctx['short'], 'dirty': dirty,
            'branch': git(REPO, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.strip(), 'base': base,
            'base_commit': ctx['base_sha'], 'started': time.strftime('%Y-%m-%d %H:%M:%S'), 'python': sys.version.split()[0],
-           'gates': []}
+           'logs': str(ctx['logs']), 'gates': []}
     t0 = time.time()
-    print('gate %s on %s (base %s = %s), out %s' % (a.profile, ctx['short'], base, ctx['base_sha'][:10], out), flush=True)
-    for g in gates_for(a.profile):
-        rec = run_gate(g, ctx, state, cache, a.force)
-        res['gates'].append(rec)
-        cache_file.write_text(json.dumps(cache, indent=1), encoding='utf-8')
-        print('  %-16s %-8s %7.1f s  %s' % (g['name'], rec['status'], rec['seconds'],
-                                           rec.get('note') or rec.get('summary', '')), flush=True)
+    print('gate %s on %s (base %s = %s), out %s, logs %s' % (a.profile, ctx['short'], base, ctx['base_sha'][:10], out,
+                                                             ctx['logs']), flush=True)
+    try:
+        for g in gates_for(a.profile):
+            rec = run_gate(g, ctx, state, cache, a.force)
+            res['gates'].append(rec)
+            save_cache(cache_file, cache, [g['name']])
+            print('  %-16s %-8s %7.1f s  %s' % (g['name'], rec['status'], rec['seconds'],
+                                               rec.get('note') or rec.get('summary', '')), flush=True)
+    finally:
+        shutil.rmtree(ctx['work'], ignore_errors=True)               # this run's test exes and build folders
     if 'kit_changes' in ctx:
         res['kit_changes'] = ctx['kit_changes']
     res['wall_s'] = round(time.time() - t0, 1)

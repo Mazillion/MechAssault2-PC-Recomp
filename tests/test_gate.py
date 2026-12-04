@@ -368,5 +368,145 @@ class FeaturesTests(unittest.TestCase):
         self.assertEqual(gate.main(['features', '--static']), 0)
 
 
+class Isolation(Base):
+    """Concurrent gate runs sharing one --out (2026-12-04: shared work/ and logs/ gave LNK1104 in game-c, and one run
+    reported another worktree's py-installer log as its own)."""
+
+    def ctx(self, run):
+        out = self.tmp / 'out'
+        d = out / 'runs' / run
+        return {'repo': self.repo.root, 'out': out, 'base': 'base', 'base_sha': self.base, 'head_sha': 'h', 'short': 'h',
+                'private': None, 'code_id': 'c1', 'logs': d / 'logs', 'work': d / 'work'}
+
+    def test_run_id(self):
+        a = gate.run_id(Path('D:/ma2/work/lane one'), 'abcdef0123456789', 11)
+        self.assertEqual(a, 'lane_one-abcdef0123-11')
+        self.assertNotEqual(a, gate.run_id(Path('D:/ma2/work/lane two'), 'abcdef0123456789', 11))
+        self.assertNotEqual(a, gate.run_id(Path('D:/ma2/work/lane one'), 'abcdef0123456789', 12))
+
+    def test_concurrent_runs_keep_their_own_logs_and_work(self):
+        import threading
+        code = ('import pathlib, sys, time; w = pathlib.Path(sys.argv[1]); w.mkdir(parents=True, exist_ok=True); '
+                '(w / "test.exe").write_text(sys.argv[2]); time.sleep(0.5); print("token", sys.argv[2], '
+                '(w / "test.exe").read_text())')
+        recs = {}
+
+        def one(run):
+            g = {'name': 'game-c', 'profiles': ['quick'], 'inputs': ['a/**'],
+                 'cmd': ['{py}', '-c', code, '{work}/game-tests', run]}
+            recs[run] = gate.run_gate(g, self.ctx(run), gate.tree_state(self.repo.root), {}, True)
+
+        ts = [threading.Thread(target=one, args=(r,)) for r in ('runA', 'runB')]
+        for t in ts: t.start()
+        for t in ts: t.join()
+        for run, other in (('runA', 'runB'), ('runB', 'runA')):
+            self.assertEqual(recs[run]['status'], 'pass')
+            self.assertIn('token %s %s' % (run, run), recs[run]['tail'])     # its own exe, not the other run's
+            self.assertNotIn(other, recs[run]['tail'])
+            self.assertTrue((self.tmp / 'out' / 'runs' / run / 'logs' / 'game-c.log').is_file())
+        self.assertFalse((self.tmp / 'out' / 'logs').exists())               # nothing in the shared folder
+
+    def test_cache_merge_keeps_both_runs(self):
+        import threading
+        f = self.tmp / 'out' / 'cache' / 'gate-cache.json'
+        f.parent.mkdir(parents=True)
+
+        def writer(name):
+            for i in range(25):
+                gate.save_cache(f, {name: {'hash': str(i), 'status': 'pass'}}, [name])
+
+        ts = [threading.Thread(target=writer, args=(n,)) for n in ('a', 'b', 'c')]
+        for t in ts: t.start()
+        for t in ts: t.join()
+        import json
+        d = json.loads(f.read_text(encoding='utf-8'))
+        self.assertEqual(sorted(d), ['a', 'b', 'c']); self.assertEqual(d['a']['hash'], '24')
+        gate.save_cache(f, {}, ['b'])                                         # a failed gate drops only its entry
+        self.assertEqual(sorted(json.loads(f.read_text(encoding='utf-8'))), ['a', 'c'])
+
+    def test_file_lock_is_exclusive(self):
+        import threading
+        lock, inside, seen = self.tmp / 'x.lock', [], []
+
+        def worker():
+            for _ in range(10):
+                with gate.file_lock(lock, timeout=30):
+                    inside.append(1); seen.append(len(inside)); inside.pop()
+
+        ts = [threading.Thread(target=worker) for _ in range(4)]
+        for t in ts: t.start()
+        for t in ts: t.join()
+        self.assertEqual(len(seen), 40); self.assertEqual(max(seen), 1); self.assertFalse(lock.exists())
+
+    def test_stale_lock_is_taken_over(self):
+        lock = self.tmp / 'old.lock'
+        lock.write_text('1')
+        os.utime(lock, (1, 1))
+        with gate.file_lock(lock, timeout=60):
+            pass
+        self.assertFalse(lock.exists())
+
+    def test_prune_old_runs(self):
+        runs = self.tmp / 'out' / 'runs'
+        (runs / 'old').mkdir(parents=True); (runs / 'new').mkdir()
+        os.utime(runs / 'old', (1, 1))
+        self.assertEqual(gate.prune_runs(self.tmp / 'out'), ['old'])
+        self.assertTrue((runs / 'new').is_dir())
+
+
+class SuitesVerdict(Base):
+    def test_verdict(self):
+        self.assertEqual(gate.suites_verdict(0, 'x\n39 suites, 0 failed\n'), (True, '39 suites, 0 failed'))
+        self.assertFalse(gate.suites_verdict(0, '39 suites, 1 failed: test_v116\n')[0])   # the count wins over exit 0
+        self.assertFalse(gate.suites_verdict(1, '39 suites, 0 failed\n')[0])
+        self.assertFalse(gate.suites_verdict(0, 'no summary line\n')[0])
+        self.assertFalse(gate.suites_verdict(-1, 'a: ok\n[gate] timed out after 1800 s\n')[0])
+
+    def test_gate_step_follows_the_suites(self):
+        out = self.tmp / 'out'
+        ctx = {'repo': self.repo.root, 'out': out, 'base': 'base', 'base_sha': self.base, 'head_sha': 'h', 'short': 'h',
+               'private': None, 'code_id': 'c1', 'logs': out / 'l', 'work': out / 'w'}
+        g = {'name': 'py-installer', 'profiles': ['quick'], 'inputs': ['a/**'], 'verdict': 'suites',
+             'cmd': ['{py}', '-c', 'print("test_v116: exit 1, FAILED"); print("2 suites, 1 failed: test_v116")']}
+        r = gate.run_gate(g, ctx, gate.tree_state(self.repo.root), {}, True)
+        self.assertEqual(r['status'], 'fail'); self.assertIn('1 of 2 suites failed', r['summary'])
+        entry = [e for e in gate.GATES if e['name'] == 'py-installer'][0]
+        self.assertEqual(entry['verdict'], 'suites'); self.assertGreaterEqual(entry['timeout'], 3600)
+        self.assertIn('{work}', ' '.join([e for e in gate.GATES if e['name'] == 'game-c'][0]['cmd']))
+
+
+class RunSuites(Base):
+    def test_parallel_verdicts_and_timeout(self):
+        import run_suites, io, contextlib, time
+        d = self.tmp / 'suites'
+        d.mkdir()
+        ok = 'import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\nunittest.main()\n'
+        (d / 'test_ok1.py').write_text('import time; time.sleep(1.0)\n' + ok)
+        (d / 'test_ok2.py').write_text('import time; time.sleep(1.0)\n' + ok)
+        (d / 'test_ok3.py').write_text('import time; time.sleep(1.0)\n' + ok)
+        (d / 'test_swallow.py').write_text(                         # fails, but its runner exits 0
+            'import unittest, sys\nclass T(unittest.TestCase):\n    def test_a(self): self.fail("x")\n'
+            'unittest.main(exit=False)\nsys.exit(0)\n')
+        (d / 'test_hang.py').write_text('import time; time.sleep(60)\n')
+        (d / 'test_fake.py').write_text('raise SystemExit(3)\n')   # a helper, never run as a suite
+        buf = io.StringIO()
+        t0 = time.time()
+        with contextlib.redirect_stdout(buf):
+            rc = run_suites.main([str(d), '--jobs', '5', '--suite-timeout', '8'])
+        secs = time.time() - t0
+        text = buf.getvalue()
+        self.assertEqual(rc, 1)
+        self.assertIn('5 suites, 2 failed: test_hang, test_swallow', text.splitlines()[-1])
+        self.assertIn('timed out after 8 s', text)
+        self.assertLess(secs, 40)                                   # the hung suite was ended, the others ran beside it
+        self.assertNotIn('test_fake', text)
+        self.assertEqual(gate.suites_verdict(rc, text)[0], False)
+
+    def test_slow_suites_start_first(self):
+        import run_suites
+        names = [Path('test_a.py'), Path('test_v115.py'), Path('test_b.py'), Path('test_v117.py')]
+        self.assertEqual([p.stem for p in run_suites.order(names)], ['test_v115', 'test_v117', 'test_a', 'test_b'])
+
+
 if __name__ == '__main__':
     unittest.main()
