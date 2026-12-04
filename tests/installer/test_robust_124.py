@@ -82,8 +82,9 @@ class Base(unittest.TestCase):
     def long_dir(self, total):
         """A folder path of exactly `total` characters under self.tmp (made of 50-character pieces)."""
         p = str(self.tmp / 'L')
-        while len(p) < total:
-            p += '\\' + ('p' * 49)[:max(1, min(49, total - len(p) - 1))]
+        while len(p) < total:                                                 # one short: lengthen the last piece
+            left = total - len(p)                                             # (a separator plus a name needs 2)
+            p += 'p' if left == 1 else '\\' + 'p' * min(49, left - 1)
         self.assertEqual(len(p), total)
         return Path(p)
 
