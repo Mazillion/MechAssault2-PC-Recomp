@@ -13,5 +13,6 @@
   "include": ["report-helper"],
   "libs": ["user32.lib", "advapi32.lib"],
   "max_len": 65536,
-  "timeout": 10
+  "timeout": 10,
+  "seed_globs": ["*.bin"]
 }
