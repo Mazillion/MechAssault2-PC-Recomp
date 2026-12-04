@@ -603,6 +603,7 @@ int xbox_FramebufferDumpBmp(const char *path)
     fwrite(hdr, 1, sizeof(hdr), f);
 
     line = (uint8_t *)calloc(1, row);
+    if (!line) { fclose(f); return -1; }
     for (y = 0; y < s_fb_height; y++) {
         const uint32_t *src = s_rgb + (size_t)(s_fb_height - 1 - y) * s_fb_width;
         for (x = 0; x < s_fb_width; x++) {
