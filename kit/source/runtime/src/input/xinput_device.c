@@ -32,6 +32,10 @@
 
 static BOOL  g_controller_connected[XBOX_MAX_CONTROLLERS] = { FALSE };
 static DWORD g_last_packet[XBOX_MAX_CONTROLLERS] = { 0 };
+/* Split screen, release review S3: player 1's last state, handed to a guest port whose pad is gone while the pause menu
+ * that pad's loss opened is up (that menu answers only to the guest's port). */
+static XBOX_INPUT_STATE g_port0_view;
+static SRWLOCK g_port0_view_lock = SRWLOCK_INIT;
 
 /* ---- host pad access, and the active slot --------------------------------
  *
@@ -1034,9 +1038,22 @@ static DWORD xi_get_state_core(DWORD dwPort, XBOX_INPUT_STATE *pState)
             static int on = -1;
             if (on < 0) { const char *e = getenv("RECOMP_SPLIT_GUEST_LOST_PAUSE"); on = !(e && *e == '0'); }
             LONG ok = result == ERROR_SUCCESS;
+            /* Release review S3: that pause menu answers only to the guest's port, so with the pad still away player 1
+             * could neither resume nor quit (the match stayed frozen). While it is up and the guest's pad is still gone,
+             * the guest's port reads player 1's input (keyboard and mouse, or pad), so player 1 can pick Resume Game or
+             * Quit to Main Hub (its Yes box and the results that follow take the same input). It ends when the menus close
+             * (back in play, or a level loads), at the main menu, or when the guest's pad comes back (it then works as before).
+             * Menu presses player 1 still had pending from before (a mouse click on the last menu, never taken) are
+             * dropped when the menu comes up, and the hand-over starts 150 ms later, after player 1's next poll, so such
+             * a press cannot pick Resume Game the moment the menu opens. */
+            static ULONGLONG handed_at[XBOX_MAX_CONTROLLERS];
+            static ULONGLONG seen_menu[XBOX_MAX_CONTROLLERS];   /* when the pause menu was first seen up (0: not yet) */
+            int mirror = 0;
             if (InterlockedExchange(&had[dwPort], ok) && !ok && slot != XI_NO_SLOT && on &&
                 pc_input_context() == PC_INPUT_GAMEPLAY && !pc_display_movie_active()) {
                 tap_until[dwPort] = xi_tick64() + 300;
+                handed_at[dwPort] = xi_tick64();
+                seen_menu[dwPort] = 0;
                 fprintf(stderr, "[PC-INPUT] guest controller lost during play (port %lu): START to pause\n", (unsigned long)dwPort);
             }
             if (!ok && xi_tick64() < tap_until[dwPort]) {
@@ -1044,6 +1061,40 @@ static DWORD xi_get_state_core(DWORD dwPort, XBOX_INPUT_STATE *pState)
                 xi_state.Gamepad.wButtons = XINPUT_GAMEPAD_START;
                 xi_state.dwPacketNumber = g_last_packet[dwPort] + 1;
                 result = ERROR_SUCCESS;
+            } else if (ok || slot == XI_NO_SLOT) {
+                if (handed_at[dwPort] && seen_menu[dwPort])
+                    fprintf(stderr, "[PC-INPUT] guest port %lu: %s; player 1 no longer drives its pause menu\n",
+                            (unsigned long)dwPort, ok ? "the guest's controller is back" : "the guest left");
+                handed_at[dwPort] = 0;
+            } else if (handed_at[dwPort]) {
+                enum PcInputContext context = pc_display_movie_active() ? PC_INPUT_MOVIE : pc_input_context();
+                if (context == PC_INPUT_MENU && !pc_input_hub_menu((unsigned)GetTickCount())) {
+                    if (!seen_menu[dwPort]) {
+                        unsigned dropped = 0;
+                        for (unsigned b = 0; b < 8; b++) dropped += pc_input_menu_button_pending(b, 1) != 0;
+                        fprintf(stderr, "[PC-INPUT] guest port %lu: controller still gone; player 1 drives the guest's pause menu"
+                                " (%u earlier menu press(es) dropped)\n", (unsigned long)dwPort, dropped);
+                        seen_menu[dwPort] = xi_tick64();
+                    }
+                    mirror = xi_tick64() - seen_menu[dwPort] >= 150;
+                } else if (seen_menu[dwPort] || xi_tick64() - handed_at[dwPort] > 5000) {
+                    if (seen_menu[dwPort])
+                        fprintf(stderr, "[PC-INPUT] guest port %lu: %s; player 1 no longer drives the guest's port\n", (unsigned long)dwPort,
+                                context == PC_INPUT_GAMEPLAY ? "no menu up (in play or loading)" : "left the pause menus");
+                    handed_at[dwPort] = 0;
+                }
+            }
+            if (mirror) {
+                static XBOX_GAMEPAD last[XBOX_MAX_CONTROLLERS];
+                static DWORD packet[XBOX_MAX_CONTROLLERS];
+                AcquireSRWLockShared(&g_port0_view_lock);
+                *pState = g_port0_view;
+                ReleaseSRWLockShared(&g_port0_view_lock);
+                if (memcmp(&last[dwPort], &pState->Gamepad, sizeof last[dwPort])) { last[dwPort] = pState->Gamepad; packet[dwPort]++; }
+                pState->dwPacketNumber = 0x40000000u + packet[dwPort];   /* moves only when player 1's state does */
+                g_controller_connected[dwPort] = TRUE;
+                input_trace_observe(dwPort, pState);
+                return ERROR_SUCCESS;
             }
         }
     } else result = xi_get(dwPort, &xi_state);
@@ -1143,7 +1194,13 @@ static DWORD xi_get_state_core(DWORD dwPort, XBOX_INPUT_STATE *pState)
 DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
 {
     DWORD result = xi_get_state_core(dwPort, pState);
-    return dwPort == 0 && pState ? xi_apply_pause_tap(result, pState) : result;
+    if (dwPort == 0 && pState) {
+        result = xi_apply_pause_tap(result, pState);
+        AcquireSRWLockExclusive(&g_port0_view_lock);      /* release review S3: a guest port may read it */
+        if (result == ERROR_SUCCESS) g_port0_view = *pState; else memset(&g_port0_view, 0, sizeof g_port0_view);
+        ReleaseSRWLockExclusive(&g_port0_view_lock);
+    }
+    return result;
 }
 
 DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration)
