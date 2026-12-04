@@ -128,6 +128,28 @@ class Paths(Base):
         self.assertEqual((cm.exception.kind, cm.exception.code), ('folder', 'toolong'))
         self.assertEqual(str(cm.exception), precheck.TOOLONG_TEXT % (230, 200))
 
+    def make_install(self, dest):
+        for rel in ('MechAssault 2.exe', 'game_files/ma2.xbe', 'pc_assets/common.mgf'):
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True); (dest / rel).write_bytes(b'x')
+
+    def test_an_install_already_in_a_too_long_folder_still_updates(self):
+        # The refusal is for new installs: a pre-1.2.4 install in a longer folder (it may run: 200 is measured, 225 is not)
+        # keeps its Update / Repair / Resume, in the window (the folder check before Install) and in the engine.
+        dest = self.long_dir(precheck.GAME_PATH_MAX + 10)
+        self.make_install(dest)
+        with mock.patch.object(precheck, 'long_paths_enabled', lambda: True):
+            self.assertNotIn('toolong', self.errors(precheck.check_folder(str(dest))))
+            (dest / 'MechAssault 2.exe').unlink()                                   # an update stopped halfway: its state says so
+            (dest / '_work').mkdir(); (dest / '_work' / 'state.json').write_text(json.dumps({'update': True, 'done': []}))
+            self.assertNotIn('toolong', self.errors(precheck.check_folder(str(dest))))
+            (dest / '_work' / 'state.json').write_text(json.dumps({'done': []}))    # a new install stopped halfway: refused
+            self.assertIn('toolong', self.errors(precheck.check_folder(str(dest))))
+            disc = self.tmp / 'disc.xiso'; disc.write_bytes(b'x')
+            i = self.inst(dest, disc); i.state = {'update': True, 'done': []}
+            with mock.patch.object(install, 'find_visual_studio', side_effect=install.Stop('past the folder check', 'compiler')):
+                with self.assertRaises(install.Stop) as cm: i.check()
+            self.assertEqual(str(cm.exception), 'past the folder check')
+
     def seed_folder(self, dest):
         """The folder the shader step hands to shader_seed.make_seed for this install folder (make_seed itself stubbed)."""
         seen = []

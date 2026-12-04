@@ -405,6 +405,17 @@ def path_limit():
     """The longest install folder path (characters) that works on this PC (see GAME_PATH_MAX)."""
     return GAME_PATH_MAX if long_paths_enabled() else SHORT_PATH_MAX
 
+def holds_game(dest):
+    """Does `dest` already hold the game: a finished install, or an unfinished update of one? The too-long refusal is for new
+    installs only: an install made before 1.2.4 in a longer folder keeps getting its updates and repairs."""
+    try:
+        if not Path(dest).is_dir(): return False
+        if is_install(dest): return True
+        state = read_state(dest)
+        return isinstance(state, dict) and bool(state.get('update'))
+    except OSError:
+        return False
+
 READONLY_TEXT = 'Can\'t write to this folder (Access denied). Choose a folder you can write to, e.g. C:\\Games\\MechAssault 2 Expanded.'
 
 def check_folder(text, need_bytes=0, enhanced=False, kit=None):
@@ -450,7 +461,7 @@ def check_folder(text, need_bytes=0, enhanced=False, kit=None):
     if any(_under(raw, b) for b in od) or re.search(r'(?i)[\\/]OneDrive(\s-\s[^\\/]*)?([\\/]|$)', raw):
         add('warn', 'onedrive', 'This folder syncs to OneDrive; 4 GB of game files would upload. Choose a folder outside OneDrive, e.g. C:\\Games\\MechAssault 2 Expanded.')
     limit = path_limit()
-    if len(os.path.normpath(raw)) > limit:
+    if len(os.path.normpath(raw)) > limit and not holds_game(p):     # (an install already there is updated or repaired as before)
         add('error', 'toolong', TOOLONG_TEXT % (len(os.path.normpath(raw)), limit))       # (the first error: Setup shows it)
     if (len(raw) > 150 and not long_paths_enabled()) or (enhanced and len(raw) > 80):
         add('warn', 'long', 'Long folder paths can break the compiler%s. Choose a shorter path.' % (' and the AI tools' if enhanced else ''))

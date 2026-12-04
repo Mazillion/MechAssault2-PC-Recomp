@@ -2271,7 +2271,8 @@ class Installer:
             raise Stop('The installer needs 64-bit Python 3.10 or newer.', 'compiler')   # only when run outside the exe
         if self.need_disc() and (not self.xiso or not self.xiso.exists()):
             raise Stop('Choose your MechAssault 2 disc image (.xiso/.iso), or the folder copied from the disc.', 'disc')
-        if not self.game_installed():               # 1.2.4: a folder path too long for the game's files (precheck.path_limit)
+        if not self.game_installed() and not self.state.get('update'):   # 1.2.4: a folder path too long for the game's files
+                                                    # (precheck.path_limit); an update of an install already there goes on as before
             n, limit = len(os.path.normpath(str(self.dest))), precheck.path_limit()
             if n > limit: raise Stop(precheck.TOOLONG_TEXT % (n, limit), 'folder', 'toolong')
         if not self.game_installed():
