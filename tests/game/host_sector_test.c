@@ -19,6 +19,7 @@ void xbox_log(int level, const char *subsystem, const char *fmt, ...) { (void)le
 const char *xbox_log_path(const char *path, char *out, size_t size) { (void)out; (void)size; return path; }
 const char *xbox_log_pathw(const wchar_t *path, char *out, size_t size) { (void)path; if (size) out[0] = 0; return out; }
 void xbox_log_redact(char *text, size_t size) { (void)text; (void)size; }
+const WCHAR *xbox_save_root(void) { return NULL; }   /* no save root: the atomic-save shadows stay off */
 
 static int checks, failures;
 static void check(int ok, const char *what) { checks++; if (!ok) { failures++; printf("FAIL %s\n", what); } }
