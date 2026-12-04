@@ -451,7 +451,7 @@ def check_folder(text, need_bytes=0, enhanced=False, kit=None):
         add('warn', 'onedrive', 'This folder syncs to OneDrive; 4 GB of game files would upload. Choose a folder outside OneDrive, e.g. C:\\Games\\MechAssault 2 Expanded.')
     limit = path_limit()
     if len(os.path.normpath(raw)) > limit:
-        add('error', 'toolong', TOOLONG_TEXT % (len(os.path.normpath(raw)), limit)); return r
+        add('error', 'toolong', TOOLONG_TEXT % (len(os.path.normpath(raw)), limit))       # (the first error: Setup shows it)
     if (len(raw) > 150 and not long_paths_enabled()) or (enhanced and len(raw) > 80):
         add('warn', 'long', 'Long folder paths can break the compiler%s. Choose a shorter path.' % (' and the AI tools' if enhanced else ''))
     if not plain_path(os.path.normpath(raw)):
