@@ -1260,6 +1260,15 @@ static void dsp_note_event(int64_t now)
        now-g_dsp_events_at[g_dsp_events_n%DSP_LATCH_EVENTS]<=DSP_LATCH_WINDOW_US)
         dsp_latch("promotions");
 }
+/* 1.2.4 [HEALTH] load fields (apu_health_load.h): the GP counters, and the switch
+ * [Audio] HealthLoad / RECOMP_HEALTH_LOAD (default 1; 0 = the line as 1.2.3 wrote it). APU thread. */
+int apu_dsp_health_load(long long *gp_frames,long long *gp_native)
+{
+    static int on=-1;
+    if(on<0)on=pc_switch("RECOMP_HEALTH_LOAD","Audio","HealthLoad",1)!=0;
+    *gp_frames=g_dsp_gp_frames;*gp_native=g_dsp_gp_native;
+    return on;
+}
 /* [HEALTH] plan fields (APU thread). */
 void apu_dsp_health(char *out,size_t size)
 {

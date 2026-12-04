@@ -28,6 +28,7 @@
 #include "../platform/pc_frontend.h"
 #include "../platform/pc_cpu_topo.h"   /* pc_thread_role_enter */
 #include "../platform/pc_power_state.h"   /* 1.1.8 power state on [HEALTH] */
+#include "apu_health_load.h"              /* 1.2.4 audio load on [HEALTH] */
 #include "../kernel/xbox_memory_layout.h"   /* XBOX_WORKER_STACK_TOP */
 #if defined(_WIN32)
 #include <avrt.h>
@@ -679,6 +680,7 @@ void mcpx_apu_monitor_frame(MCPXAPUState *d)
  * deadline 64 ms in the past instead of to now, so the APU makes 12 blocks (3 XAudio2 buffers) at
  * once and the output queue is back at its normal depth instead of starting from empty. */
 volatile LONG g_apu_resyncs;
+static unsigned long long s_apu_frames_made;   /* 1.2.4 [HEALTH] aud=: every audio frame the APU thread made */
 static int s_apu_after_idle;          /* APU thread: set when the frame thread leaves an idle/hold wait */
 extern int apu_selfguard_on(void);    /* apu_dsp_runtime.c */
 #define APU_RESYNC_CUSHION_US 64000
@@ -763,6 +765,7 @@ static void se_frame(MCPXAPUState *d)
     mcpx_apu_monitor_frame(d);
 
     d->ep_frame_div++;
+    s_apu_frames_made++;
 
     mcpx_debug_end_frame();
 }
@@ -824,6 +827,9 @@ static void apu_stats_tick(void)
  * Hook for crash/freeze/report tools: apu_health_request asks for a line now (printed by
  * the APU thread within a frame); apu_health_last_line copies the newest line without blocking
  * (safe from a crash filter or a monitor thread; returns 0 if none or the line is being written). */
+extern int apu_dsp_health_load(long long *gp_frames, long long *gp_native);   /* apu_dsp_runtime.c; 0 = switch off */
+extern long long g_apu_vp_ticks_health;                             /* apu_vp.c */
+extern unsigned g_apu_vp_voices_health_max;
 extern void apu_dsp_health(char *out, size_t size);                 /* apu_dsp_runtime.c */
 extern void nv2a_frame_hist_take(volatile LONG *out, int n, LONG64 *flips);   /* nv2a_pb_exec.c */
 extern LONG xbox_nvs_unhandled_repeats(void);                       /* kernel_xbox.c */
@@ -857,11 +863,14 @@ static void apu_health_tick(void)
     static LONG prev_b[HEALTH_BUCKETS];
     static LONG64 prev_flips;
     static int said_underrun, said_resync;
+    static char load_s[48];             /* 1.2.4: " aud= vp= vmax= nat=" for the same interval, or empty */
+    static apu_health_load_counts load_prev;
+    static LARGE_INTEGER load_freq, load_last;
     static volatile LONG now_b[HEALTH_BUCKETS];
     ULONGLONG now = GetTickCount64();
     unsigned under = 0, bp = 0, dropped = 0, stalls = 0, reopens = 0;
     const char *why = NULL;
-    if (!t0) { t0 = last = now; return; }
+    if (!t0) { t0 = last = now; QueryPerformanceFrequency(&load_freq); QueryPerformanceCounter(&load_last); return; }
     xa2_health_counters(&under, &bp, &dropped, &stalls, &reopens);
     LONG resyncs = InterlockedCompareExchange(&g_apu_resyncs, 0, 0);
     if (InterlockedExchange(&s_health_req, 0)) why = "request";
@@ -883,6 +892,20 @@ static void apu_health_tick(void)
         p99_s = health_pct(d, total, 0.99);
         prev_flips = flips;
         last = now;
+        {   /* 1.2.4 audio load over the same interval (the baseline is the first tick: all counters near zero) */
+            apu_health_load_counts c; LARGE_INTEGER q;
+            int on = apu_dsp_health_load(&c.gp_frames, &c.gp_native);
+            QueryPerformanceCounter(&q);
+            c.frames = s_apu_frames_made; c.vp_ticks = g_apu_vp_ticks_health;
+            load_s[0] = 0;
+            if (on && load_last.QuadPart && load_freq.QuadPart > 0) {
+                load_s[0] = ' ';
+                if (!apu_health_load_text(&load_prev, &c, (double)(q.QuadPart - load_last.QuadPart) * 1e6 / (double)load_freq.QuadPart,
+                                          load_freq.QuadPart, g_apu_vp_voices_health_max, load_s + 1, (int)sizeof load_s - 1))
+                    load_s[0] = 0;
+            }
+            load_prev = c; load_last = q; g_apu_vp_voices_health_max = 0;
+        }
     }
     MEMORYSTATUSEX ms; ms.dwLength = sizeof ms;
     unsigned long long free_mb = GlobalMemoryStatusEx(&ms) ? ms.ullAvailPhys >> 20 : 0;
@@ -893,9 +916,9 @@ static void apu_health_tick(void)
     char line[640];
     snprintf(line, sizeof line,
              "[HEALTH] t=%llu why=%s fps=%.1f p50=%.1f p99=%.1f underruns=%u resyncs=%ld bp=%u dropped=%u stalls=%u "
-             "reopens=%u %s free_mb=%llu nvs=%ld %s",
+             "reopens=%u %s free_mb=%llu nvs=%ld %s%s",
              (now - t0) / 1000, why, fps_s, p50_s, p99_s, under, resyncs, bp,
-             dropped, stalls, reopens, plan, free_mb, xbox_nvs_unhandled_repeats(), power);
+             dropped, stalls, reopens, plan, free_mb, xbox_nvs_unhandled_repeats(), power, load_s);
     AcquireSRWLockExclusive(&s_health_lock);
     memcpy(s_health_last, line, sizeof line);
     ReleaseSRWLockExclusive(&s_health_lock);
@@ -992,6 +1015,7 @@ static void *mcpx_apu_frame_thread(void *arg)
             }
             mcpx_apu_monitor_frame(d);
             d->ep_frame_div++;
+            s_apu_frames_made++;
         }
 
         /* What xemu's frame thread does after each frame: turn a pending

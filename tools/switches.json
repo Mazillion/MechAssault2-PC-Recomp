@@ -8129,6 +8129,17 @@
       "review": true
     },
     {
+      "name": "RECOMP_HEALTH_LOAD",
+      "files": [
+        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1268"
+      ],
+      "default": "1",
+      "purpose": "Override [Audio] HealthLoad: audio load fields (aud= vp= vmax= nat=) at the end of the [HEALTH] line.",
+      "area": "audio",
+      "kind": "setting",
+      "review": false
+    },
+    {
       "name": "RECOMP_HEAP_CHECK",
       "files": [
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:3494"
