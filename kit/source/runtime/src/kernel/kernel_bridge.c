@@ -467,12 +467,15 @@ static void bridge_write_handle(uint32_t handle_va, HANDLE h);
 static void bridge_run_thread_inline(recomp_func_t fn, uint32_t ctx1,
                                      uint32_t ctx2)
 {
+    /* The stdcall start routine pops its return address and both arguments
+     * itself (ret 8), so restore esp rather than adding 12 a second time. */
+    uint32_t saved_esp = g_esp;
     g_esp -= 4; BRIDGE_MEM32(g_esp) = ctx2;
     g_esp -= 4; BRIDGE_MEM32(g_esp) = ctx1;
     g_esp -= 4; BRIDGE_MEM32(g_esp) = 0;
     g_seh_ebp = g_esp;
     fn();
-    g_esp += 12;
+    g_esp = saved_esp;
 }
 
 void guest_cpu_join(void);
@@ -596,12 +599,14 @@ static void bridge_PsCreateSystemThreadEx(void)
         if (!fn) fn = recomp_lookup_manual(start_routine);
         if (fn) {
             if (is_first_call) {
-                /* Main game thread: run directly, inheriting register state */
+                /* Main game thread: run directly, inheriting register state.
+                 * The routine pops its own return address and arguments. */
+                uint32_t saved_esp = g_esp;
                 g_esp -= 4; BRIDGE_MEM32(g_esp) = start_context2;
                 g_esp -= 4; BRIDGE_MEM32(g_esp) = start_context1;
                 g_esp -= 4; BRIDGE_MEM32(g_esp) = 0;
                 fn();
-                g_esp += 12;
+                g_esp = saved_esp;
                 fprintf(stderr, "  [KERNEL] PsCreateSystemThreadEx: main thread returned (g_eax=0x%08X)\n", g_eax);
                 fflush(stderr);
             } else {
@@ -3713,13 +3718,16 @@ static void deliver_one_apc(uint32_t apc_routine, uint32_t apc_context,
     if (!fn) fn = recomp_lookup_manual(apc_routine);
     if (!fn) fn = recomp_lookup_kernel(apc_routine);
     if (fn) {
-        /* VOID ApcRoutine(PVOID ApcContext, PIO_STATUS_BLOCK, ULONG) */
+        /* VOID ApcRoutine(PVOID ApcContext, PIO_STATUS_BLOCK, ULONG).
+         * stdcall: the routine (game code or a kernel thunk) pops the return
+         * address and all three arguments, so restore esp, don't add to it. */
+        uint32_t saved_esp = g_esp;
         g_esp -= 4; BRIDGE_MEM32(g_esp) = 0;
         g_esp -= 4; BRIDGE_MEM32(g_esp) = iostatus;
         g_esp -= 4; BRIDGE_MEM32(g_esp) = apc_context;
         g_esp -= 4; BRIDGE_MEM32(g_esp) = 0;   /* dummy return address */
         fn();
-        g_esp += 12;
+        g_esp = saved_esp;
     } else {
         uint32_t ord = 0;
         if (apc_routine >= KERNEL_VA_BASE && apc_routine < KERNEL_VA_END) {
@@ -8579,11 +8587,12 @@ static void bridge_PsCreateSystemThread(void)
             fn = recomp_lookup_manual(start_routine);
         if (fn) {
             if (is_first_call) {
+                uint32_t saved_esp = g_esp;   /* the routine pops its own args */
                 g_esp -= 4; BRIDGE_MEM32(g_esp) = start_context2;
                 g_esp -= 4; BRIDGE_MEM32(g_esp) = start_context1;
                 g_esp -= 4; BRIDGE_MEM32(g_esp) = 0;
                 fn();
-                g_esp += 12;
+                g_esp = saved_esp;
             } else {
                 const char *inline_workers = getenv("RECOMP_WORKERS");
                 uint32_t stack_top;
