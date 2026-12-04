@@ -1,7 +1,10 @@
-"""1.2.4: RECOMP_ASYNC_IO=0 turns asynchronous I/O off (up to 1.2.3 any value, 0 included, turned it on).
+"""1.2.4: RECOMP_ASYNC_IO=0 (or off / false / no) no longer passes for a switch that works. Up to 1.2.3 any value, 0 included,
+silently kept asynchronous I/O on; with it really off the game hangs in the intro movie, so the value is still not obeyed,
+but the bridge now says so once ([ASYNC-IO] ... is ignored).
 
-Checks the bridge reads the switch's value through env_switch.h, that main.c still defaults it to 1, and builds + runs
-the C unit test tests/game/env_switch_test.c when the MSVC x64 tools are found (else that test is skipped).
+Checks the bridge keeps "on when set" (main.c still defaults it to 1), reads the value through env_switch.h only for the
+line, and builds + runs the C unit test tests/game/env_switch_test.c when the MSVC x64 tools are found (else that test is
+skipped).
 """
 import subprocess, sys, tempfile, unittest
 from pathlib import Path
@@ -16,13 +19,19 @@ from test_update_notice import vcvars, NO_WINDOW                         # noqa:
 
 
 class AsyncIoSwitch(unittest.TestCase):
-    def test_bridge_reads_the_value(self):
+    def body(self):
         src = (RT / 'kernel_bridge.c').read_text(encoding='utf-8')
-        body = src[src.index('static int bridge_async_io_enabled(void)'):][:600]
-        self.assertIn('env_switch_on(getenv("RECOMP_ASYNC_IO"))', body)
-        self.assertNotIn('getenv("RECOMP_ASYNC_IO") ?', src)
+        i = src.index('static int bridge_async_io_enabled(void)')
+        return src, src[i:src.index('\n}\n', i)]
+
+    def test_on_when_set_and_off_value_reported(self):
+        src, body = self.body()
         self.assertIn('#include "env_switch.h"', src)
-        self.assertIn('[ASYNC-IO] off', body)
+        self.assertIn('const char *v = getenv("RECOMP_ASYNC_IO");', body)
+        self.assertIn('on = v != NULL;', body)                              # the value never turns it off
+        self.assertIn('if (v && !env_switch_on(v))', body)
+        self.assertIn('[ASYNC-IO] RECOMP_ASYNC_IO=%s is ignored', body)
+        self.assertNotIn('on = env_switch_on(', body)
 
     def test_default_stays_on(self):
         main = (REPO / 'kit' / 'source' / 'game' / 'src' / 'main.c').read_text(encoding='utf-8')

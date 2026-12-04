@@ -1,7 +1,8 @@
 /* env_switch.h: reading an on/off RECOMP_* switch from its value, not from whether it is set.
  *
  * Several runtime switches were read as "on when the variable exists" (getenv(...) != NULL), so
- * RECOMP_ASYNC_IO=0 turned asynchronous I/O ON (found 1.2.2, report TB6ZJS investigation). This
+ * RECOMP_ASYNC_IO=0 kept asynchronous I/O ON without a word (found 1.2.2, report TB6ZJS investigation; the
+ * game hangs with it off, so kernel_bridge.c still keeps it on and uses this only to say the value is ignored). This
  * reads the value: unset, or "0" (any number of zeros), "off", "false", "no" (any case, surrounding spaces ignored) is off;
  * anything else, including an empty value, is on. Pure, no Windows calls (tests/game/env_switch_test.c). */
 #ifndef ENV_SWITCH_H

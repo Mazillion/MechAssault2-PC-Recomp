@@ -1,4 +1,4 @@
-/* Unit test for kit/source/runtime/src/kernel/env_switch.h (RECOMP_ASYNC_IO=0 turned asynchronous I/O on up to 1.2.3).
+/* Unit test for kit/source/runtime/src/kernel/env_switch.h (reads an on/off RECOMP_* value; RECOMP_ASYNC_IO=0 is reported).
  * Build: cl /nologo /W3 /WX tests\game\env_switch_test.c */
 #include <stdio.h>
 #include "../../kit/source/runtime/src/kernel/env_switch.h"

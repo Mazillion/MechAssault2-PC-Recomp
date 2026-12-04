@@ -3932,19 +3932,22 @@ static int bridge_handle_is_async(uint32_t token)
     return 0;
 }
 
-/* Off unless RECOMP_ASYNC_IO is on, so the two behaviours stay comparable
- * rather than one being swapped in blind. main.c sets it to 1 when it is not
- * set. Up to 1.2.3 any value turned it on, RECOMP_ASYNC_IO=0 included; the
- * value is read now (env_switch.h), and the off case says so once. */
+/* On when RECOMP_ASYNC_IO is set (main.c sets it to 1 when it is not), off
+ * only in hosts that never set it. The value is not obeyed: the game needs
+ * the pending answers (1.2.4: with them off it hangs in the intro movie,
+ * MAIntro.bik, no frame for 30 s), so RECOMP_ASYNC_IO=0 / off / false / no
+ * keeps them on and says so once (env_switch.h reads the value). Up to 1.2.3
+ * the same value turned them on without a word. */
 #include "env_switch.h"
 static int bridge_async_io_enabled(void)
 {
     static int on = -1;
     if (on < 0) {
-        on = env_switch_on(getenv("RECOMP_ASYNC_IO"));
-        if (!on)
-            fprintf(stderr, "[ASYNC-IO] off (RECOMP_ASYNC_IO): reads and writes on asynchronous handles "
-                            "return their final status at once\n");
+        const char *v = getenv("RECOMP_ASYNC_IO");
+        on = v != NULL;
+        if (v && !env_switch_on(v))
+            fprintf(stderr, "[ASYNC-IO] RECOMP_ASYNC_IO=%s is ignored: asynchronous reads and writes stay on "
+                            "(the game hangs without them)\n", v);
     }
     return on;
 }
