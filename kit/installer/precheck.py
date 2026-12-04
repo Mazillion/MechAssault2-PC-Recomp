@@ -864,7 +864,7 @@ def _nvidia_smi(gpus):
     try:
         import subprocess
         smi = shutil.which('nvidia-smi') or r'C:\Windows\System32\nvidia-smi.exe'
-        r = subprocess.run([smi, '--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], capture_output=True, text=True,
+        r = subprocess.run([smi, '--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], capture_output=True, text=True, errors='replace',
                            timeout=20, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         if r.returncode == 0:
             for line in r.stdout.strip().splitlines():
@@ -1111,7 +1111,7 @@ def security_facts():
         import subprocess
         r = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
                             'Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct | ForEach-Object { $_.displayName }'],
-                           capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                           capture_output=True, text=True, errors='replace', timeout=10, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         out['antivirus'] = [l.strip() for l in r.stdout.splitlines() if l.strip()][:5]
     except Exception:
         pass

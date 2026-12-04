@@ -526,10 +526,13 @@ def compiler_state(choose=None):
     name = ''
     try:
         vsw = Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')) / 'Microsoft Visual Studio/Installer/vswhere.exe'
-        name = subprocess.run([str(vsw), '-path', str(vs), '-property', 'displayName'], capture_output=True, text=True,
-                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout.strip()
-    except OSError:
-        pass
+        # 1.2.4: UTF-8 bytes (-utf8), never the console code page: a localized name could not be decoded on another code page and
+        # the Systems check stopped with a UnicodeDecodeError
+        name = subprocess.run([str(vsw), '-path', str(vs), '-property', 'displayName', '-utf8'], capture_output=True, timeout=60,
+                              stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+        name = name.decode('utf-8', errors='replace').strip()
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        name = ''
     return {'state': 'ready', 'vs': str(vs), 'name': name or Path(str(vs)).name, 'detail': '', 'code': None}
 
 def open_vs_installer(vs=None, add=None):
@@ -575,7 +578,7 @@ def _enhancer_python():
         try:
             r = subprocess.run(['py', '-' + v, '-c', 'import sys,struct;print(sys.executable);print(struct.calcsize("P"))'],
                                capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, creationflags=NO_CONSOLE)
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, ValueError, subprocess.TimeoutExpired):     # (1.2.4 ValueError: a path this code page cannot decode)
             break
         lines = r.stdout.split()
         if r.returncode == 0 and len(lines) == 2 and lines[1] == '8': return lines[0]
@@ -587,9 +590,9 @@ def nvidia_gpu():
     smi = shutil.which('nvidia-smi') or r'C:\Windows\System32\nvidia-smi.exe'
     try:
         r = subprocess.run([smi, '--query-gpu=name,memory.total', '--format=csv,noheader'], capture_output=True, text=True, timeout=30,
-                           stdin=subprocess.DEVNULL, creationflags=NO_CONSOLE)
+                           errors='replace', stdin=subprocess.DEVNULL, creationflags=NO_CONSOLE)
         return r.stdout.strip().splitlines()[0] if r.returncode == 0 and r.stdout.strip() else None
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, subprocess.TimeoutExpired):     # (1.2.4 ValueError: output this code page cannot decode)
         return None
 
 def texture_engine(nvidia, gpus, allow_cpu=False, force=''):
@@ -757,7 +760,9 @@ def vs_installer_exe():
 def vs_installer_busy():
     """Is a Visual Studio Installer process still at work (it may hand the change to setup.exe and return early)?"""
     try:
-        out = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True, timeout=30,
+        # (1.2.4 errors='replace': tasklist writes the OEM code page, Python reads the ANSI one; a process name with a letter the
+        # ANSI page lacks made this answer "not busy" while the Visual Studio Installer was still at work)
+        out = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True, errors='replace', timeout=30,
                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout.lower()
     except Exception:
         return False
