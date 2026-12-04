@@ -5,7 +5,7 @@
       "files": [
         "kit/source/game/src/main.c:1217",
         "kit/source/game/src/main.c:332",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2903"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2906"
       ],
       "default": "1",
       "purpose": "Override [Audio] Enabled setting from environment.",
@@ -16,7 +16,7 @@
     {
       "name": "RECOMP_AFFINITY",
       "files": [
-        "kit/source/runtime/src/platform/pc_cpu_topo.c:32"
+        "kit/source/runtime/src/platform/pc_cpu_topo.c:33"
       ],
       "default": "unknown",
       "purpose": "Control affinity in pc_cpu_topo.c.",
@@ -27,8 +27,8 @@
     {
       "name": "RECOMP_ALLOC_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:1117",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3889"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:1118",
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3892"
       ],
       "default": "0",
       "purpose": "Control alloc trace in kernel_bridge.c.",
@@ -410,7 +410,7 @@
       "name": "RECOMP_ASYNC_IO",
       "files": [
         "kit/source/game/src/main.c:265",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:3977"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:3979"
       ],
       "default": "1",
       "purpose": "Control async io in main.c.",
@@ -7125,7 +7125,7 @@
     {
       "name": "RECOMP_CMDLINE",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:243"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:244"
       ],
       "default": "unknown",
       "purpose": "Control cmdline in kernel_bridge.c.",
@@ -7335,9 +7335,9 @@
     {
       "name": "RECOMP_DISPLAY_TRACE",
       "files": [
-        "kit/source/runtime/src/platform/pc_frontend.c:78",
-        "kit/source/runtime/src/platform/pc_frontend.c:84",
-        "kit/source/runtime/src/platform/pc_frontend.c:89",
+        "kit/source/runtime/src/platform/pc_frontend.c:79",
+        "kit/source/runtime/src/platform/pc_frontend.c:85",
+        "kit/source/runtime/src/platform/pc_frontend.c:90",
         "kit/source/runtime/src/video/fb_present.c:214"
       ],
       "default": "0",
@@ -7418,7 +7418,7 @@
     {
       "name": "RECOMP_DSP_ACK",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:478"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:479"
       ],
       "default": "unknown",
       "purpose": "Control dsp ack in xbox_memory_layout.c.",
@@ -7700,7 +7700,7 @@
     {
       "name": "RECOMP_FMV_HOST",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:3647"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:3649"
       ],
       "default": "0",
       "purpose": "Control fmv host in kernel_bridge.c.",
@@ -7746,7 +7746,7 @@
     {
       "name": "RECOMP_FORCE_RETURN",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2147"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2150"
       ],
       "default": "0",
       "purpose": "Control force return in xbox_memory_layout.c.",
@@ -7936,7 +7936,7 @@
       "name": "RECOMP_GPU_GET_WAKE",
       "files": [
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:36",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:264"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:265"
       ],
       "default": "1",
       "purpose": "Control gpu get wake in nv2a_pb_scan.c.",
@@ -8039,7 +8039,7 @@
     {
       "name": "RECOMP_GUEST_LOCK",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:10189"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:10191"
       ],
       "default": "unknown",
       "purpose": "Control guest lock in kernel_bridge.c.",
@@ -8061,7 +8061,7 @@
     {
       "name": "RECOMP_HEAP_CHECK",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3491"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3494"
       ],
       "default": "0",
       "purpose": "Control heap check in xbox_memory_layout.c.",
@@ -8073,7 +8073,7 @@
       "name": "RECOMP_HEAP_RECLAIM",
       "files": [
         "kit/source/game/src/main.c:248",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3440"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3443"
       ],
       "default": "1",
       "purpose": "Control heap reclaim in main.c.",
@@ -8106,8 +8106,8 @@
     {
       "name": "RECOMP_HEAP_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:1201",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3398"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:1202",
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3401"
       ],
       "default": "0",
       "purpose": "Control heap trace in kernel_bridge.c.",
@@ -8224,7 +8224,7 @@
     {
       "name": "RECOMP_IO_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:4146"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4148"
       ],
       "default": "0",
       "purpose": "Control io trace in kernel_bridge.c.",
@@ -8235,7 +8235,7 @@
     {
       "name": "RECOMP_IO_TRACE_RA",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:4168"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4170"
       ],
       "default": "0",
       "purpose": "guest return addresses on the stack: who asked for this read",
@@ -8268,7 +8268,7 @@
     {
       "name": "RECOMP_KERNEL_LOG_BUDGET",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:394"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:395"
       ],
       "default": "200",
       "purpose": "Control kernel log budget in kernel_bridge.c.",
@@ -8279,7 +8279,7 @@
     {
       "name": "RECOMP_KERNEL_SUMMARY",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:10286"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:10288"
       ],
       "default": "0",
       "purpose": "Control kernel summary in kernel_bridge.c.",
@@ -8290,7 +8290,7 @@
     {
       "name": "RECOMP_KERNEL_WATCH",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:10152"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:10154"
       ],
       "default": "unknown",
       "purpose": "Control kernel watch in kernel_bridge.c.",
@@ -8301,7 +8301,7 @@
     {
       "name": "RECOMP_KERNEL_WATCH_ALL",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:10345"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:10347"
       ],
       "default": "0",
       "purpose": "Control kernel watch all in kernel_bridge.c.",
@@ -8374,7 +8374,7 @@
       "name": "RECOMP_LANG_TRACE",
       "files": [
         "kit/source/game/src/pc_prompts.cpp:222",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:1658"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:1659"
       ],
       "default": "0",
       "purpose": "Control lang trace in pc_prompts.cpp.",
@@ -8648,7 +8648,7 @@
     {
       "name": "RECOMP_NV2A_ACTIVE_US",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:947"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:948"
       ],
       "default": "20",
       "purpose": "Override [Render] ExecActiveUs pipeline switch.",
@@ -8659,7 +8659,7 @@
     {
       "name": "RECOMP_NV2A_SPIN",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1032"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1033"
       ],
       "default": "unknown",
       "purpose": "Control nv2a spin in xbox_memory_layout.c.",
@@ -8670,7 +8670,7 @@
     {
       "name": "RECOMP_NV2A_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2827"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2830"
       ],
       "default": "0",
       "purpose": "Control nv2a trace in xbox_memory_layout.c.",
@@ -8681,7 +8681,7 @@
     {
       "name": "RECOMP_NV2A_WAKE",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:941"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:942"
       ],
       "default": "2",
       "purpose": "Override [Render] ExecWake pipeline switch.",
@@ -8692,7 +8692,7 @@
     {
       "name": "RECOMP_NV2A_WINDOW_US",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:950"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:951"
       ],
       "default": "100",
       "purpose": "Override [Render] ExecWindowUs pipeline switch.",
@@ -8871,7 +8871,7 @@
         "kit/source/game/src/main.c:243",
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:246",
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:283",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1121"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1124"
       ],
       "default": "1",
       "purpose": "Control pb exec in main.c.",
@@ -8895,7 +8895,7 @@
     {
       "name": "RECOMP_PB_REPORT_MS",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1208"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1211"
       ],
       "default": "unknown",
       "purpose": "Control pb report ms in xbox_memory_layout.c.",
@@ -8909,7 +8909,7 @@
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:157",
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:248",
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:284",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2828"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2831"
       ],
       "default": "0",
       "purpose": "Control pb scan in nv2a_pb_scan.c.",
@@ -8993,7 +8993,7 @@
       "name": "RECOMP_PEEK",
       "files": [
         "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4521",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1776"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1779"
       ],
       "default": "unknown",
       "purpose": "Control peek in nv2a_pb_exec.c.",
@@ -9018,10 +9018,10 @@
         "kit/source/runtime/src/apu/apu_core.c:1091",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:992",
         "kit/source/runtime/src/apu/apu_vp.c:333",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:10286",
+        "kit/source/runtime/src/kernel/kernel_bridge.c:10288",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:38",
         "kit/source/runtime/src/kernel/nv2a_pb_exec.c:376",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1086"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1089"
       ],
       "default": "0",
       "purpose": "Control perf in apu_core.c.",
@@ -9033,7 +9033,7 @@
       "name": "RECOMP_PERF_CPU",
       "files": [
         "kit/source/game/src/recomp_manual.c:394",
-        "kit/source/runtime/src/platform/pc_cpu_topo.c:605"
+        "kit/source/runtime/src/platform/pc_cpu_topo.c:606"
       ],
       "default": "0",
       "purpose": "Control perf cpu in recomp_manual.c.",
@@ -9055,7 +9055,7 @@
     {
       "name": "RECOMP_POKE",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:515"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:516"
       ],
       "default": "unknown",
       "purpose": "Control poke in xbox_memory_layout.c.",
@@ -9308,7 +9308,7 @@
         "kit/source/game/src/pc_update_check.h:326",
         "kit/source/game/src/recomp_manual.c:1264",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:160",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2105"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2108"
       ],
       "default": "unset",
       "purpose": "no box in harness runs (hidden window, nobody to click it)",
@@ -9319,7 +9319,7 @@
     {
       "name": "RECOMP_SAVE_LATENCY",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:737"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:738"
       ],
       "default": "unknown",
       "purpose": "Control save latency in kernel_bridge.c.",
@@ -9709,7 +9709,7 @@
     {
       "name": "RECOMP_STACK_RECLAIM",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3555"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3558"
       ],
       "default": "unknown",
       "purpose": "Control stack reclaim in xbox_memory_layout.c.",
@@ -9731,7 +9731,7 @@
     {
       "name": "RECOMP_STALL_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:4962"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4964"
       ],
       "default": "0",
       "purpose": "Control stall trace in kernel_bridge.c.",
@@ -10221,7 +10221,7 @@
     {
       "name": "RECOMP_TEST_LAYOUT_FAIL",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3194"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:3197"
       ],
       "default": "unknown",
       "purpose": "Control test layout fail in xbox_memory_layout.c.",
@@ -10232,7 +10232,7 @@
     {
       "name": "RECOMP_TEST_LAYOUT_LEGACY",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2120"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2123"
       ],
       "default": "0",
       "purpose": "Control test layout legacy in xbox_memory_layout.c.",
@@ -10243,7 +10243,7 @@
     {
       "name": "RECOMP_TEST_LAYOUT_OCCUPY",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2091"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2094"
       ],
       "default": "unknown",
       "purpose": "Control test layout occupy in xbox_memory_layout.c.",
@@ -10254,7 +10254,7 @@
     {
       "name": "RECOMP_TEST_LAYOUT_OCCUPY_DLL",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2104"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2107"
       ],
       "default": "unknown",
       "purpose": "Control test layout occupy dll in xbox_memory_layout.c.",
@@ -10738,7 +10738,7 @@
       "name": "RECOMP_TITLE_KEVENTS",
       "files": [
         "kit/source/game/src/main.c:245",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:7034"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:7036"
       ],
       "default": "1",
       "purpose": "Control title kevents in main.c.",
@@ -10795,7 +10795,7 @@
     {
       "name": "RECOMP_TRAP_NULL",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2358"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:2361"
       ],
       "default": "0",
       "purpose": "Control trap null in xbox_memory_layout.c.",
@@ -10926,7 +10926,7 @@
     {
       "name": "RECOMP_USB_HIGH_RES_POLLING",
       "files": [
-        "kit/source/runtime/src/usb/ohci_tick_timer.h:40"
+        "kit/source/runtime/src/usb/ohci_tick_timer.h:41"
       ],
       "default": "unknown",
       "purpose": "Control usb high res polling in ohci_tick_timer.h.",
@@ -10997,7 +10997,7 @@
       "name": "RECOMP_VBLANK",
       "files": [
         "kit/source/game/src/main.c:246",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:2668"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:2669"
       ],
       "default": "1",
       "purpose": "Control vblank in main.c.",
@@ -11100,7 +11100,7 @@
     {
       "name": "RECOMP_WATCH",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1695"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1698"
       ],
       "default": "unknown",
       "purpose": "Control watch in xbox_memory_layout.c.",
@@ -11112,7 +11112,7 @@
       "name": "RECOMP_WATCHDOG_SECS",
       "files": [
         "kit/source/game/src/recomp_manual.c:1264",
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1899"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1902"
       ],
       "default": "unknown",
       "purpose": "Control watchdog secs in recomp_manual.c.",
@@ -11123,7 +11123,7 @@
     {
       "name": "RECOMP_WATCH_RAW",
       "files": [
-        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1591"
+        "kit/source/runtime/src/kernel/xbox_memory_layout.c:1594"
       ],
       "default": "0",
       "purpose": "Control watch raw in xbox_memory_layout.c.",
@@ -11171,10 +11171,21 @@
       "review": true
     },
     {
+      "name": "RECOMP_WINE_NAP",
+      "files": [
+        "kit/source/runtime/src/platform/pc_wine.h:44"
+      ],
+      "default": "0",
+      "purpose": "Wine/Proton only, opt-in: 1 sleeps in-process (NtDelayExecution) instead of waiting on high-resolution waitable timers (frame pacer, GPU idle nap, kernel tick, OHCI tick, cinematic cap). Off until a Steam Deck A/B.",
+      "area": "timing",
+      "kind": "tuning",
+      "review": true
+    },
+    {
       "name": "RECOMP_WORKERS",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:633",
-        "kit/source/runtime/src/kernel/kernel_bridge.c:8624"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:634",
+        "kit/source/runtime/src/kernel/kernel_bridge.c:8626"
       ],
       "default": "unknown",
       "purpose": "Control workers in kernel_bridge.c.",
@@ -11196,7 +11207,7 @@
     {
       "name": "RECOMP_XWB_DEFER_MS",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:4066"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4068"
       ],
       "default": "4",
       "purpose": "Control xwb defer ms in kernel_bridge.c.",
@@ -11207,7 +11218,7 @@
     {
       "name": "RECOMP_XWB_PAD",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:4007"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4009"
       ],
       "default": "1",
       "purpose": "Control xwb pad in kernel_bridge.c.",
@@ -11218,7 +11229,7 @@
     {
       "name": "RECOMP_XWB_PADLEN",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:4001"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4003"
       ],
       "default": "0",
       "purpose": "Control xwb padlen in kernel_bridge.c.",
@@ -11229,7 +11240,7 @@
     {
       "name": "RECOMP_XWB_PAD_PACKET",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_bridge.c:4021"
+        "kit/source/runtime/src/kernel/kernel_bridge.c:4023"
       ],
       "default": "0",
       "purpose": "Control xwb pad packet in kernel_bridge.c.",

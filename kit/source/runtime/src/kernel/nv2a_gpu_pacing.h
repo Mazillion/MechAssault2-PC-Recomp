@@ -1,6 +1,7 @@
 #ifndef NV2A_GPU_PACING_H
 #define NV2A_GPU_PACING_H
 #include <windows.h>
+#include "../platform/pc_wine.h"   /* Wine/Proton: in-process naps */
 
 /* One reusable timer per presentation thread. Unsupported Windows versions
  * retain the previous Sleep/yield path; no system-wide timer policy changes. */
@@ -26,7 +27,10 @@ static void nv2a_frame_pacer_wait(Nv2aFramePacer *pacer,LONGLONG frequency,
     }
     while(now.QuadPart<target) {
         double ms=(double)(target-now.QuadPart)*1000.0/frequency;
-        if(pacer->timer && ms>0.5) {
+        if(high_resolution && ms>0.5 && pc_wine_nap((LONGLONG)((ms-0.25)*10000.0))) {
+            /* Wine/Proton: an in-process sleep (pc_wine.h); a timer wait there rounds up to whole ms */
+        }
+        else if(pacer->timer && ms>0.5) {
             LARGE_INTEGER due;
             /* Leave a short final yielding margin, then check the same QPC
              * deadline again. A relative due time uses units of 100 ns. */

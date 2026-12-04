@@ -30,6 +30,7 @@
 #include "guest_vmem.h"
 #include "xbox_memory_layout.h"
 #include "recomp_icall_feedback.h"
+#include "../platform/pc_wine.h"       /* Wine/Proton: in-process naps */
 #include "../platform/pc_cpu_topo.h"   /* T1-0: thread roles for [PERF-CPU] */
 #include <stdio.h>
 /* stdlib.h is load-bearing, not tidiness. Without it C89 implicit declaration
@@ -3039,6 +3040,7 @@ static long long kernel_timer_deadline_ms(long long due_100ns, long long now)
 
 static void kernel_timer_wait(HANDLE *timer)
 {
+    if (pc_wine_nap(10000)) return;   /* Wine/Proton: one millisecond in-process (pc_wine.h); a timer there waits longer */
     if (*timer) {
         LARGE_INTEGER due;
         due.QuadPart = -10000;  /* one millisecond, relative, one-shot */

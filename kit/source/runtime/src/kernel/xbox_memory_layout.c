@@ -21,6 +21,7 @@
 #include <psapi.h>              /* K32GetMappedFileNameW: naming what is in the way */
 #endif
 #include "nv2a_gpu_memory.h"
+#include "../platform/pc_wine.h"     /* Wine/Proton: in-process naps */
 #include "../platform/pc_cpu_topo.h"
 #include "../platform/pc_switch.h"   /* T2-2: [Render] ExecWake */
 #include <intrin.h>   /* _mm_pause */
@@ -1067,7 +1068,9 @@ static void nv2a_idle_wait(int active, volatile uint32_t *regs)
         int64_t pt = nv2a_prof_ticks();
         /* 250 us, relative; T2-2: the shorter tail inside the traffic window, poll modes only */
         due.QuadPart = window && s_exec_wake ? -10LL * s_exec_window_us : -2500;
-        if (SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE)) {
+        if (pc_wine_nap(-due.QuadPart)) {
+            s_wake.timers++;   /* Wine/Proton: the same nap in-process (pc_wine.h); a timer there waits >= 1 ms */
+        } else if (SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE)) {
             WaitForSingleObject(timer, 5);
             s_wake.timers++;
         } else {

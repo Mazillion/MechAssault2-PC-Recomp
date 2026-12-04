@@ -4,6 +4,7 @@
 #include <math.h>
 #if defined(_WIN32)
 #include <windows.h>
+#include "pc_wine.h"   /* Wine/Proton: in-process naps */
 #if defined(_MSC_VER)
 #include <intrin.h>
 #endif
@@ -169,7 +170,8 @@ static void pc_cinematic_pace(void) {
     LONGLONG remaining=next.QuadPart-now.QuadPart,spin=frequency.QuadPart/2000;
     if(remaining>spin) {
         LARGE_INTEGER due;due.QuadPart=-(LONGLONG)((double)(remaining-spin)*10000000.0/frequency.QuadPart);
-        if(timer && SetWaitableTimer(timer,&due,0,NULL,NULL,FALSE))WaitForSingleObject(timer,INFINITE);
+        if(pc_wine_nap(-due.QuadPart)){}   /* Wine/Proton: in-process sleep (pc_wine.h) */
+        else if(timer && SetWaitableTimer(timer,&due,0,NULL,NULL,FALSE))WaitForSingleObject(timer,INFINITE);
         else Sleep((DWORD)((remaining-spin)*1000/frequency.QuadPart));
     }
     do{YieldProcessor();QueryPerformanceCounter(&now);}while(now.QuadPart<next.QuadPart);
