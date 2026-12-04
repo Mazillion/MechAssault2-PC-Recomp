@@ -43,6 +43,7 @@ commands at below-normal priority, for unattended runs; on a busy PC that can st
 | `game-c` | `tests/game/run_tests.py`: the game-layer C unit tests | `tests/game/`, `kit/source/game/src/`, `kit/source/runtime/src/` |
 | `switch-registry` | `tools/switch_registry.py check`, when the file exists | everything but `docs/` |
 | `leak-scan` | `tools/leak_scan.py --private DIR`, when the file exists and `--private` is given | everything, plus the private tree's commit and status |
+| `features` | `tools/features.py --static`: every switch a 2.0 feature lane lists in `tools/features.json` is off by default in `tools/switches.json` (see [features](#features)) | `tools/features.py`, `tools/features.json`, `tools/switches.json` |
 | `diff-check` | `git diff --check` over `base...HEAD` and over uncommitted changes (whitespace errors) | everything, plus the commit range |
 
 ### linux (parked)
@@ -77,6 +78,24 @@ Not implemented in this tool yet; the 1.x release pipeline (`docs/releasing.md`)
 what it will run (fresh install, update from the previous release, fault injection, low memory, window flows, the
 full game matrix and soak, the binary privacy scan, the kept install) and exits with code 2.
 
+### features
+
+The merge check for the 2.0 feature lanes (Conquest, shadows, bots, editor). Each lane lists its `RECOMP_*` switches
+in `tools/features.json` when it is merged. Build the merged branch once (a dev install, [building.md](building.md)
+section 2), then:
+
+```
+py -3.13 tools/gate.py features --static                              # the registry check alone (also part of quick)
+py -3.13 tools/gate.py features --shipped <1.2.3 install> --merged <merged install> --bot-map <file.ma2map> --locks <slot folder>
+py -3.13 tools/gate.py features ... --on shadows                      # informational: B with that lane's switches on
+```
+
+`static`: every lane switch is in the registry with an off default (`0`, `unset`, empty); `unknown` is a warning, any
+other default fails, a switch not in the registry yet is reported (lane not merged). The game check is `compare` with A =
+the shipped install and B = the merged install, both with no switches (`tools/game_run.py` drops every `RECOMP_*` of the
+calling environment), scenarios `bots2` (Team Destruction 2 against 2, the `.botrec` statistics against A's band) and
+`menus`, `--runs 3`. B must not `FAIL`. Options `--scenarios`, `--runs`, `--seconds`, `--out`, `--low` pass through.
+
 ### compare
 
 A whole-game A/B comparison: does configuration B play like configuration A, or better? Every feature switch 2.0
@@ -91,7 +110,7 @@ py -3.13 tools/gate.py compare --a <game dir> [--a-env RECOMP_X=0 ...] --a-label
 
 | Option | Default | Meaning |
 |:--|:--|:--|
-| `--scenarios` | `menus,campaign,bots,bots4` | `menus`: the title screen, then the main menu with the cursor moving; `campaign`: a campaign mission copy (`--mission-map`), `--quick-test`, the player walking and turning; `bots`: Team Destruction 4 against 4 with the human (`--bot-map`), `--quick-test`; `bots4`: `bots` with the game held to 4 logical CPUs (`RECOMP_AFFINITY=55`), the weak 4-core PC |
+| `--scenarios` | `menus,campaign,bots,bots4` | `menus`: the title screen, then the main menu with the cursor moving; `campaign`: a campaign mission copy (`--mission-map`), `--quick-test`, the player walking and turning; `bots`: Team Destruction 4 against 4 with the human (`--bot-map`), `--quick-test`; `bots2`: Team Destruction 2 against 2 (not in the default list; the feature lanes' check); `bots4`: `bots` with the game held to 4 logical CPUs (`RECOMP_AFFINITY=55`), the weak 4-core PC |
 | `--runs N` | 3 | launches per side and scenario, alternated A B A B ...; one warm-up launch of A first (shader and navigation caches; not counted; `--no-warmup` skips it) |
 | `--seconds S` | 150 | measured seconds per launch, from `--settle` (10) seconds after the start marker |
 | `--frame-limit` | 144 | the frame limit both sides run at |

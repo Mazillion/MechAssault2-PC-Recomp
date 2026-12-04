@@ -9,6 +9,8 @@ Profiles (docs/gates.md has the details):
           against the installer built from the merge base of --base (built once per commit, then cached).
   linux   parked: the Linux compile check alone (skipped without WSL); not part of quick.
   rc      not implemented here yet: prints what it will run and exits with code 2.
+  features 2.0 feature lanes (tools/features.py): their switches are off by default (also in quick), and with
+          them off the merged build plays like the shipped release (`gate.py features --help`).
   compare whole-game A/B comparison of two game configurations (tools/compare.py; `gate.py compare --help`).
 
 --base   default: main on release/* branches, else v2.
@@ -64,13 +66,17 @@ GATES = [
                 'kit/defaults/Docs/**', '.github/**']},
     {'name': 'py-gate', 'profiles': ['quick'],
      'cmd': ['{py}', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_gate.py'],
-     'inputs': ['tests/test_gate.py', 'tools/compare.py', 'tools/game_run.py', 'tools/botrec.py']},
+     'inputs': ['tests/test_gate.py', 'tools/compare.py', 'tools/game_run.py', 'tools/botrec.py', 'tools/features.py',
+                'tools/features.json', 'tools/switches.json']},
     {'name': 'game-c', 'profiles': ['quick'], 'cmd': ['{py}', 'tests/game/run_tests.py', '--out', '{out}/work/game-tests'],
      'inputs': ['tests/game/**', 'kit/source/game/src/**', 'kit/source/runtime/src/**']},
     {'name': 'switch-registry', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/switch_registry.py', 'check'],
      'requires': ['tools/switch_registry.py'], 'inputs': ['**', '!docs/**']},
     {'name': 'leak-scan', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/leak_scan.py', '--private', '{private}'],
      'requires': ['tools/leak_scan.py'], 'inputs': ['**']},
+    {'name': 'features', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/features.py', '--static'],
+     'requires': ['tools/features.py', 'tools/features.json'],
+     'inputs': ['tools/features.py', 'tools/features.json', 'tools/switches.json']},
     {'name': 'diff-check', 'profiles': ['quick'], 'fn': 'gate_diff_check', 'inputs': ['**']},
     {'name': 'linux', 'profiles': ['linux'], 'cmd': ['{py}', 'tools/linux_check.py'],
      'probe': ['{py}', 'tools/linux_check.py', '--probe'], 'requires': ['tools/linux_check.py'],
@@ -470,6 +476,10 @@ def write_results(out, res):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] == 'features':     # 2.0 feature lanes: switches off by default, switch-off regression (tools/features.py)
+        sys.path.insert(0, str(REPO / 'tools'))
+        import features
+        return features.main(argv[1:])
     if argv and argv[0] == 'compare':      # whole-game A/B comparison of two configurations (tools/compare.py)
         sys.path.insert(0, str(REPO / 'tools'))
         import compare

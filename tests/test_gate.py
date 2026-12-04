@@ -268,5 +268,45 @@ class CompareTests(unittest.TestCase):
         self.assertEqual([self.g.vk(k) for k in ('w', 'Enter', 'down', 'F5', '113')], [87, 13, 40, 116, 113])
 
 
+class FeaturesTests(unittest.TestCase):
+    """tools/features.py: lane switches default off; the switch-off regression is compare.py with no switches in B."""
+    @classmethod
+    def setUpClass(cls):
+        import features
+        cls.f = features
+
+    def reg(self, **defaults):
+        return {'switches': [{'name': k, 'default': v} for k, v in defaults.items()]}
+
+    def test_static(self):
+        feats = {'lanes': [{'name': 'x', 'switches': ['RECOMP_A', 'RECOMP_B', 'RECOMP_C']}]}
+        ok, lines = self.f.static_check(feats, self.reg(RECOMP_A='0', RECOMP_B='unset'))
+        self.assertTrue(ok); self.assertIn('not in the registry', lines[2])
+        ok, lines = self.f.static_check(feats, self.reg(RECOMP_A='0', RECOMP_B='unknown', RECOMP_C='1'))
+        self.assertFalse(ok); self.assertIn('WARNING', lines[1]); self.assertIn('FAIL', lines[2])
+
+    def test_repo_lanes_pass(self):
+        import json
+        tools = Path(__file__).resolve().parents[1] / 'tools'
+        ok, _ = self.f.static_check(self.f.load(), json.loads((tools / 'switches.json').read_text(encoding='utf-8')))
+        self.assertTrue(ok)
+
+    def test_compare_argv(self):
+        feats = {'lanes': [{'name': 'shadows', 'switches': ['RECOMP_S'], 'on_env': {'RECOMP_S': '1'}}]}
+        ns = lambda **k: type('A', (), dict(dict(shipped='A', merged='B', scenarios='bots2,menus', runs=2, bot_map='m',
+                                                  on=None, locks=None, out=None, seconds=None, low=False), **k))
+        argv = self.f.compare_argv(ns(), feats)
+        self.assertIn('features-off', argv); self.assertNotIn('--b-env', argv)
+        argv = self.f.compare_argv(ns(on='shadows', low=True), feats)
+        self.assertEqual(argv[argv.index('--b-env') + 1], 'RECOMP_S=1'); self.assertIn('--low', argv)
+        with self.assertRaises(SystemExit):
+            self.f.compare_argv(ns(on='nope'), feats)
+        import compare
+        self.assertIn('2v2', compare.SCENARIOS['bots2']['args'])
+
+    def test_gate_entry(self):
+        self.assertEqual(gate.main(['features', '--static']), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

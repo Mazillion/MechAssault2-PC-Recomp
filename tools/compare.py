@@ -17,6 +17,7 @@ Scenarios (each needs what is in brackets):
   menus     the title screen, then the main menu with the cursor moving left and right (UI sounds, menu music)
   campaign  a campaign mission copy, --quick-test, the player walking and turning [--mission-map]
   bots      a bot match, Team Destruction, 4 against 4 with the human, --quick-test [--bot-map]
+  bots2     a bot match, Team Destruction, 2 against 2, --quick-test [--bot-map] (the feature lanes' switch-off check)
   bots4     bots, with the game held to 4 logical CPUs (RECOMP_AFFINITY=55): the weak 4-core PC [--bot-map]
 
 Measures per launch (RECOMP_PERF and RECOMP_AUDIO_STATS are switched on in both A and B):
@@ -58,6 +59,8 @@ SCENARIOS = {
     'campaign': {'args': ['--quick-test'], 'map': 'mission', 'marker': START, 'drive': 'walk'},
     'bots': {'args': ['--quick-test', '--mode', 'TeamDestruction', '--bots', '3v4', '--skill', '3'], 'map': 'bot',
              'marker': START, 'drive': None, 'botrec': True},
+    'bots2': {'args': ['--quick-test', '--mode', 'TeamDestruction', '--bots', '2v2', '--skill', '3'], 'map': 'bot',
+              'marker': START, 'drive': None, 'botrec': True},
     'bots4': {'args': ['--quick-test', '--mode', 'TeamDestruction', '--bots', '3v4', '--skill', '3'], 'map': 'bot',
               'marker': START, 'drive': None, 'botrec': True, 'env': {'RECOMP_AFFINITY': '55'}},
 }
