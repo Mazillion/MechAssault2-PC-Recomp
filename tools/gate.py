@@ -78,6 +78,14 @@ GATES = [
                 'tools/features.json', 'tools/switches.json']},
     {'name': 'game-c', 'profiles': ['quick'], 'cmd': ['{py}', 'tests/game/run_tests.py', '--out', '{out}/work/game-tests'],
      'inputs': ['tests/game/**', 'kit/source/game/src/**', 'kit/source/runtime/src/**']},
+    {'name': 'fuzz-regress', 'profiles': ['quick'],     # 1.2.4: replays every loader's regression inputs under ASan
+     'cmd': ['{py}', 'tests/fuzz/fuzz.py', 'regress', '--out', '{out}/work/fuzz-regress'], 'timeout': 3600,
+     'requires': ['tests/fuzz/fuzz.py'],
+     'inputs': ['tests/fuzz/**', 'kit/source/**', 'kit/installer/**', 'editor/src/**', 'editor/models/**', 'installer-exe/**',
+                'report-helper/**']},
+    {'name': 'runtime-c', 'profiles': ['quick'],        # 1.2.4: unit tests of the hand-written runtime (tests/runtime)
+     'cmd': ['{py}', 'tests/runtime/run_tests.py', '--out', '{out}/work/runtime-tests'],
+     'requires': ['tests/runtime/run_tests.py'], 'inputs': ['tests/runtime/**', 'kit/source/runtime/**']},
     {'name': 'switch-registry', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/switch_registry.py', 'check'],
      'requires': ['tools/switch_registry.py'], 'inputs': ['**', '!docs/**']},
     {'name': 'leak-scan', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/leak_scan.py', '--private', '{private}'],
@@ -89,6 +97,9 @@ GATES = [
     {'name': 'linux', 'profiles': ['linux'], 'cmd': ['{py}', 'tools/linux_check.py'],
      'probe': ['{py}', 'tools/linux_check.py', '--probe'], 'requires': ['tools/linux_check.py'],
      'inputs': ['kit/source/**', 'tools/linux_check.py', 'tools/linux_baseline.json', 'tools/linux/**']},
+    {'name': 'runtime-stress', 'profiles': ['task'],    # 1.2.4: the runtime tests three times over, with the stress harness
+     'cmd': ['{py}', 'tests/runtime/run_tests.py', '--out', '{out}/work/runtime-tests', '--stress', '--repeat', '3'],
+     'requires': ['tests/runtime/run_tests.py'], 'inputs': ['tests/runtime/**', 'kit/source/runtime/**']},
     {'name': 'build', 'profiles': ['task'], 'fn': 'gate_build', 'timeout': 7200,
      'inputs': ['kit/**', 'editor/**', 'installer-exe/**', 'report-helper/**', 'VERSION', 'tools/build_release.py',
                 'tools/fetch_deps.py', 'tools/deps.lock.json', 'tools/privacy_scan.py']},
