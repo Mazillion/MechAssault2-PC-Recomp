@@ -4004,6 +4004,12 @@ static uint32_t heap_alloc_locked(uint32_t size, uint32_t alignment)
 
     if (alignment < 4) alignment = 4;
 
+    /* Larger than the whole heap can never fit. Without this, the reclaim
+     * path's 16-byte round-up wrapped a size of 0xFFFFFFF1 or more to 0 and
+     * handed back a live block. */
+    if (size > XBOX_HEAP_TOP - XBOX_HEAP_BASE)
+        return 0;
+
     /* Enforce minimum allocation size.
      * The Xbox D3D8 code sometimes computes resource sizes from GPU
      * capabilities that return 0 (since we don't have real NV2A hardware),
