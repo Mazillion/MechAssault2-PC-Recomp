@@ -1254,6 +1254,10 @@ static void stuck_memory_load(Ma2Nav *nav, const char *map)
     if (f) {
         Ma2Vec3 a, b; float e;
         while (fscanf(f, "%f %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z, &e) == 7) {
+            /* a damaged line (nan, inf, far off or a long segment) would walk the graph millions of steps */
+            float dx = b.x - a.x, dz = b.z - a.z;
+            if (!(fabsf(a.x) < 1e5f && fabsf(a.y) < 1e5f && fabsf(a.z) < 1e5f && fabsf(b.x) < 1e5f && fabsf(b.y) < 1e5f &&
+                  fabsf(b.z) < 1e5f && e > 0.f && e < 1e6f && dx * dx + dz * dz < 1000.f * 1000.f)) continue;
             ma2_nav_penalize(nav, a, b, e * 0.5f);      /* remembered, slightly softer than fresh */
             applied++; g_stuck_lines++;
         }
