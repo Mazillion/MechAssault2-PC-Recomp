@@ -394,6 +394,17 @@ def user_folder(path):
         if _under(str(path), str(home / name)): return name
     return ''
 
+# 1.2.4: the longest install folder that works. The game keeps its file paths in MAX_PATH (260-character) buffers and opens files
+# up to 47 characters past the folder (\game_files\Movie\60\Japanese\ConquestIntro.bik); without Windows' long paths the
+# installer's own files reach 100 characters past it (\_work\src\game\vendor\ffmpeg-...\ambient_viewing_environment.h).
+GAME_PATH_MAX = 200
+SHORT_PATH_MAX = 155
+TOOLONG_TEXT = 'This folder path is too long (%d characters; at most %d). Choose a shorter one, e.g. C:\\Games\\MechAssault 2 Expanded.'
+
+def path_limit():
+    """The longest install folder path (characters) that works on this PC (see GAME_PATH_MAX)."""
+    return GAME_PATH_MAX if long_paths_enabled() else SHORT_PATH_MAX
+
 READONLY_TEXT = 'Can\'t write to this folder (Access denied). Choose a folder you can write to, e.g. C:\\Games\\MechAssault 2 Expanded.'
 
 def check_folder(text, need_bytes=0, enhanced=False, kit=None):
@@ -438,6 +449,9 @@ def check_folder(text, need_bytes=0, enhanced=False, kit=None):
     od = [os.environ.get(v) for v in ('OneDrive', 'OneDriveConsumer', 'OneDriveCommercial')]
     if any(_under(raw, b) for b in od) or re.search(r'(?i)[\\/]OneDrive(\s-\s[^\\/]*)?([\\/]|$)', raw):
         add('warn', 'onedrive', 'This folder syncs to OneDrive; 4 GB of game files would upload. Choose a folder outside OneDrive, e.g. C:\\Games\\MechAssault 2 Expanded.')
+    limit = path_limit()
+    if len(os.path.normpath(raw)) > limit:
+        add('error', 'toolong', TOOLONG_TEXT % (len(os.path.normpath(raw)), limit)); return r
     if (len(raw) > 150 and not long_paths_enabled()) or (enhanced and len(raw) > 80):
         add('warn', 'long', 'Long folder paths can break the compiler%s. Choose a shorter path.' % (' and the AI tools' if enhanced else ''))
     if not plain_path(os.path.normpath(raw)):
