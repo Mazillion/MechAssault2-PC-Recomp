@@ -410,16 +410,18 @@ typedef struct Writer { WEntry *e; int n, cap; } Writer;
 static void w_add(Writer *w, const char *path, const uint8_t *data, uint32_t size)
 {
     while (*path == '/' || *path == '\\') path++;
+    char norm[192];                         /* "a\b" and "a/b" name the same file */
+    snprintf(norm, sizeof(norm), "%s", path);
+    for (char *p = norm; *p; p++) if (*p == '\\') *p = '/';
     for (int i = 0; i < w->n; i++)          /* later adds replace earlier ones */
-        if (!_stricmp(w->e[i].path, path)) { w->e[i].data = data; w->e[i].size = size; return; }
+        if (!_stricmp(w->e[i].path, norm)) { w->e[i].data = data; w->e[i].size = size; return; }
     if (w->n == w->cap) {
         w->cap = w->cap ? w->cap * 2 : 256;
         w->e = (WEntry *)realloc(w->e, (size_t)w->cap * sizeof(WEntry));
         if (!w->e) abort();
     }
     WEntry *e = &w->e[w->n++];
-    snprintf(e->path, sizeof(e->path), "%s", path);
-    for (char *p = e->path; *p; p++) if (*p == '\\') *p = '/';
+    memcpy(e->path, norm, sizeof(e->path));
     e->data = data; e->size = size;
 }
 
