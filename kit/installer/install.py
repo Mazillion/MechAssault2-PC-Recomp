@@ -347,7 +347,7 @@ def write_lowmem_cmake(path, units):
         lines.append('  get_property(_o SOURCE "%s" PROPERTY COMPILE_OPTIONS)' % rel)
         lines.append('  set_property(SOURCE "%s" PROPERTY COMPILE_OPTIONS %s ${_o})' % (rel, ' '.join(flags)))
     lines += ['endfunction()', 'cmake_language(DEFER CALL _ma2_lowmem_apply)', '']
-    Path(path).write_text('\n'.join(lines), encoding='utf-8')
+    write_whole(path, '\n'.join(lines))
 
 def classify(tail, title=''):
     """The failure kind for a failed tool, from the end of its output: numeric codes first, then English words."""
@@ -363,6 +363,27 @@ def classify(tail, title=''):
     if 'CMake + Ninja' in title or re.search(r'(?i)ninja: build stopped|FAILED:', text): return 'build_failed'
     if re.search(r'(?i)xiso|XisoError', title + text): return 'disc'
     return 'unexpected'
+def write_whole(path, data, encoding='utf-8'):
+    """Writes `path` so that a crash, a power cut or a full disk leaves the old file or the whole new one, never a short
+    one: a temporary file in the same folder, flushed to the disk (fsync), then os.replace (one rename). Text is written
+    exactly as Path.write_text writes it (text mode, the same line endings); bytes as they are. On any error the temporary
+    file is removed and the error is raised (callers keep their own handling of OSError)."""
+    path = Path(path)
+    tmp = path.with_name('%s.%d.tmp' % (path.name, os.getpid()))
+    try:
+        with (open(tmp, 'wb') if isinstance(data, bytes) else open(tmp, 'w', encoding=encoding)) as f:
+            f.write(data); f.flush(); os.fsync(f.fileno())
+        for attempt in range(10):
+            try:
+                os.replace(tmp, path); return
+            except PermissionError:                   # a scanner holding the old file for a moment
+                if attempt == 9: raise
+                time.sleep(0.05)
+    except BaseException:
+        try: tmp.unlink()
+        except OSError: pass
+        raise
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -532,7 +553,7 @@ def repair_venv_home(cfg, python_dir):
         key, _, value = line.partition('=')
         if key.strip().lower() == 'home' and value.strip() and not Path(value.strip()).exists():
             lines[n] = 'home = %s' % python_dir; changed = True
-    if changed: cfg.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    if changed: write_whole(cfg, '\n'.join(lines) + '\n')
     return changed
 
 def console_python(exe):
@@ -896,7 +917,7 @@ def mark_build_tools_installed():
         d = precheck.local_dir(); d.mkdir(parents=True, exist_ok=True)
         j = precheck.read_json(d / 'installer.json'); j = j if isinstance(j, dict) else {}
         j['build_tools_installed_by_us'] = True
-        (d / 'installer.json').write_text(json.dumps(j, indent=1), encoding='utf-8')
+        write_whole(d / 'installer.json', json.dumps(j, indent=1))
     except OSError:
         pass
 
@@ -962,7 +983,7 @@ def uninstall(dest, delete_user_data=False, log=print):
         if len(failed) == n: removed.append(str(cache))
     if not delete_user_data and j.get('dest') and os.path.normcase(str(j['dest'])) == os.path.normcase(str(dest)):
         j.pop('dest', None)                                              # forget this folder; keep the rest (the Build Tools note)
-        try: (local / 'installer.json').write_text(json.dumps(j, indent=1), encoding='utf-8')
+        try: write_whole(local / 'installer.json', json.dumps(j, indent=1))
         except OSError: pass
     if plan['user_data'] is not None:
         log('  removing your settings and saves in %s' % local)
@@ -1359,9 +1380,7 @@ def read_cache(work):
 
 def write_cache(work, data):
     work = Path(work); work.mkdir(parents=True, exist_ok=True)
-    tmp = work / (CACHE_FILE + '.tmp')
-    tmp.write_text(json.dumps(dict(data, schema=CACHE_SCHEMA, time=time.strftime('%Y-%m-%dT%H:%M:%S')), indent=1), encoding='utf-8')
-    tmp.replace(work / CACHE_FILE)
+    write_whole(work / CACHE_FILE, json.dumps(dict(data, schema=CACHE_SCHEMA, time=time.strftime('%Y-%m-%dT%H:%M:%S')), indent=1))
 
 def kept_build_folder(dest):
     """The plain-path build folder an install in `dest` uses or used (cache.json / the state files), when it is one of ours."""
@@ -1460,8 +1479,7 @@ def write_manifest(dest, kit_id=None):
     dest = Path(dest)
     files = {rel: [(dest / rel).stat().st_size, sha256(dest / rel)] for rel in manifest_files(dest)}
     data = {'schema': MANIFEST_SCHEMA, 'kit_id': kit_id or KIT_ID, 'version': PUBLIC_VERSION, 'files': files}
-    tmp = dest / (MANIFEST + '.tmp')
-    tmp.write_text(json.dumps(data, indent=1), encoding='utf-8'); tmp.replace(dest / MANIFEST)
+    write_whole(dest / MANIFEST, json.dumps(data, indent=1))
     return data
 
 def read_manifest(dest):
@@ -1552,9 +1570,9 @@ def rollback(dest, log=print):
                    'then try again.' % (getattr(e, 'strerror', None) or e), 'access_denied')
     stamp = info.get('stamp')
     if isinstance(stamp, dict) and stamp:
-        (dest / precheck.STAMP).write_text(json.dumps(stamp, indent=1), encoding='utf-8')
+        write_whole(dest / precheck.STAMP, json.dumps(stamp, indent=1))
     man = info.get('manifest')
-    if isinstance(man, dict) and man: (dest / MANIFEST).write_text(json.dumps(man, indent=1), encoding='utf-8')
+    if isinstance(man, dict) and man: write_whole(dest / MANIFEST, json.dumps(man, indent=1))
     else:
         try: (dest / MANIFEST).unlink()
         except OSError: pass
@@ -1625,10 +1643,9 @@ class Installer:
 
     def save(self):
         self.work.mkdir(parents=True, exist_ok=True)
-        tmp, text = self.work / 'state.json.tmp', json.dumps(self.state, indent=1)
-        def write():                               # 1.2.4: antivirus scanning state.json a moment is waited for (retry_io)
-            tmp.write_text(text, encoding='utf-8'); tmp.replace(self.work / 'state.json')
-        retry_io(write, 'save the install progress', getattr(self, 'log', lambda s: None))
+        text = json.dumps(self.state, indent=1)   # 1.2.4: antivirus scanning state.json a moment is waited for (retry_io)
+        retry_io(lambda: write_whole(self.work / 'state.json', text), 'save the install progress',
+                 getattr(self, 'log', lambda s: None))
 
     def done(self, name):
         self.state.setdefault('done', [])
@@ -1807,7 +1824,7 @@ class Installer:
             text = ini.read_text(encoding='utf-8')
             new = re.sub(r'(?m)^TextureQuality=.*$', 'TextureQuality=%d' % q, text)
             new = re.sub(r'(?m)^FMVQuality=.*$', 'FMVQuality=%d' % v, new)
-            if new != text: ini.write_text(new, encoding='utf-8')
+            if new != text: write_whole(ini, new)
         if self.state.get('update') or self.switch_textures:
             self.update_live_settings(q, v)
         self.write_stamp(ini)
@@ -1853,7 +1870,7 @@ class Installer:
                 'files': rels, 'stamp': self.old_stamp, 'manifest': None}
         man = getattr(self, 'old_manifest', None)
         if isinstance(man, dict) and man.get('kit_id') == self.old_stamp.get('kit_id'): info['manifest'] = man
-        (prev / PREVIOUS_JSON).write_text(json.dumps(info, indent=1), encoding='utf-8')
+        write_whole(prev / PREVIOUS_JSON, json.dumps(info, indent=1))
         shutil.rmtree(old, ignore_errors=True)
         self.state['previous'] = []; self.save()
         self.log('  the replaced files of %s are kept in %s until this version has started fine (--rollback puts them back)'
@@ -2212,7 +2229,7 @@ class Installer:
                 j.update(**extra)
             else:
                 j.update(dest=str(self.dest), kit_id=KIT_ID, version=VERSION, public_version=PUBLIC_VERSION, time=time.strftime('%Y-%m-%dT%H:%M:%S'), **extra)
-            (d / 'installer.json').write_text(json.dumps(j, indent=1), encoding='utf-8')
+            write_whole(d / 'installer.json', json.dumps(j, indent=1))
         except OSError:
             pass
 
@@ -3515,7 +3532,7 @@ class Installer:
         ff = self.ffmpeg_dir() / 'bin'
         config = json.loads((fmv / 'config.json').read_text(encoding='utf-8'))
         config.update(source=str(movie / '60' / 'English' / 'SPIntro.bik'), ffmpeg=str(ff / 'ffmpeg.exe'), ffprobe=str(ff / 'ffprobe.exe'))
-        (fmv / 'config.json').write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
+        write_whole(fmv / 'config.json', json.dumps(config, indent=2) + '\n')
         env = dict(os.environ); env['PYTHONIOENCODING'] = 'utf-8'
         if engine == 'pytorch' and not self.state.get('fmv_setup'):
             self.run_cmd([py, '-B', fmv / 'setup_fmv.py'], cwd=fmv, env=env, title='FMV setup (RealBasicVSR model)', hint=ENHANCER_HINT)
@@ -3609,7 +3626,7 @@ class Installer:
             bak = live.with_name('pc_settings.ini.bak-%s' % time.strftime('%Y%m%d'))
             if bak.exists(): bak = live.with_name('pc_settings.ini.bak-%s' % time.strftime('%Y%m%d-%H%M%S'))
             shutil.copy2(live, bak)
-            live.write_text(new, encoding='utf-8')
+            write_whole(live, new)                  # the player's settings: never left half written
             if added:
                 self.log('  added %d new setting(s) to %s: %s (backup: %s)' % (len(added), live, ', '.join(added), bak.name))
                 self.notes.append('%d new setting(s) were added to your settings file (backup: %s).' % (len(added), bak.name))
@@ -3654,7 +3671,7 @@ class Installer:
         except Exception as e:
             self.log('  (the low-memory note was not recorded: %s)' % e)
         try:
-            (self.dest / precheck.STAMP).write_text(json.dumps(stamp, indent=1), encoding='utf-8')
+            write_whole(self.dest / precheck.STAMP, json.dumps(stamp, indent=1))
         except OSError as e:
             self.log('  (could not write %s: %s)' % (precheck.STAMP, e))
 
