@@ -28,6 +28,7 @@
 #include "kernel/kernel.h"
 #include "pc_settings.h"
 #include "platform/pc_frontend.h"
+#include "platform/pc_switch.h"
 
 /* getenv() once per diagnostic switch: the hooks below run on every input read
  * and audio callback. The values never change after startup. */
@@ -606,6 +607,106 @@ void ma2_gpu_software_method(uint32_t value)
     sub_004152E0();
 }
 
+/* Bink memory kept out of the title heap ([Memory] BinkArena / RECOMP_BINK_ARENA, default 0 = 1.2.3).
+ *
+ * Every Briefing Room build opens the 256x32 banner movie, and BinkOpen takes three blocks through
+ * MovieManager_BinkAllocCallback (000B0B80 -> Memory_AllocTracked 0001CD20), one of them 285,488 bytes,
+ * and gives them back through 000B0BA0 (Memory_Free) when the form closes. Those land in the title's
+ * own process heap. Between rounds the Briefing Room's small long-lived data scatters over the free
+ * space they leave, so after a few rounds no 285 KB gap is left and the heap reserves a new segment.
+ * The segment takes the hole the 2 MB movie stream buffer just left, the next stream buffer moves on,
+ * and the largest free range shrinks about 2 MB every 5 rounds until a stream buffer no longer fits
+ * (a permanent freeze after 80-100 rounds).
+ *
+ * On: those blocks come from the runtime heap instead, and a freed one is kept (up to 1 MB in all, least
+ * recently freed dropped first) and handed back for the next request of the same size, so the banner
+ * reuses the same memory every round and the title heap no longer sees it. A block is zeroed when
+ * handed out. A request the table cannot take falls back to the original callback, and a free of a
+ * block not in the table goes to the original. */
+#define BINK_ARENA_SLOTS 32
+#define BINK_ARENA_KEEP (1024u * 1024u)
+static struct { uint32_t va, size, busy, stamp; } g_bink_arena[BINK_ARENA_SLOTS];
+static volatile LONG g_bink_arena_lock;
+static uint32_t g_bink_arena_kept, g_bink_arena_clock;
+void sub_000B0B80(void);
+void sub_000B0BA0(void);
+static int ma2_bink_arena_on(void)
+{
+    static int on = -1;
+    if (on < 0) on = xbox_HeapReclaimEnabled() && pc_switch("RECOMP_BINK_ARENA", "Memory", "BinkArena", 0);
+    return on;
+}
+static void bink_arena_enter(void) { while (InterlockedExchange(&g_bink_arena_lock, 1)) YieldProcessor(); }
+static void bink_arena_leave(void) { InterlockedExchange(&g_bink_arena_lock, 0); }
+/* Under the lock: the least recently freed kept block, taken out of the table (0 if none). */
+static uint32_t bink_arena_evict_locked(void)
+{
+    int oldest = -1;
+    for (int i = 0; i < BINK_ARENA_SLOTS; i++)
+        if (g_bink_arena[i].va && !g_bink_arena[i].busy &&
+            (oldest < 0 || g_bink_arena[i].stamp - g_bink_arena[oldest].stamp > 0x80000000u))
+            oldest = i;
+    if (oldest < 0) return 0;
+    uint32_t va = g_bink_arena[oldest].va;
+    g_bink_arena_kept -= g_bink_arena[oldest].size;
+    g_bink_arena[oldest].va = 0; g_bink_arena[oldest].size = 0;
+    return va;
+}
+static void ma2_bink_arena_alloc(void)          /* void *__stdcall (uint32_t size) */
+{
+    uint32_t size = GUEST32(g_esp + 4), va = 0, drop = 0, fresh = 0;
+    int slot = -1;
+    bink_arena_enter();
+    for (int i = 0; i < BINK_ARENA_SLOTS && !va; i++)
+        if (g_bink_arena[i].va && !g_bink_arena[i].busy && g_bink_arena[i].size == size) {
+            g_bink_arena[i].busy = 1; va = g_bink_arena[i].va; g_bink_arena_kept -= size;
+        }
+    bink_arena_leave();
+    if (!va && size && size < 0x01000000u)
+        fresh = xbox_HeapAlloc((size + 31u) & ~31u, 32);
+    if (fresh) {
+        bink_arena_enter();
+        for (int i = 0; i < BINK_ARENA_SLOTS && slot < 0; i++)
+            if (!g_bink_arena[i].va) slot = i;
+        if (slot < 0 && (drop = bink_arena_evict_locked()) != 0)
+            for (int i = 0; i < BINK_ARENA_SLOTS && slot < 0; i++)
+                if (!g_bink_arena[i].va) slot = i;
+        if (slot >= 0) {
+            g_bink_arena[slot].va = fresh; g_bink_arena[slot].size = size; g_bink_arena[slot].busy = 1;
+            va = fresh;
+        }
+        bink_arena_leave();
+        if (drop) xbox_HeapFree(drop);
+        if (!va) xbox_HeapFree(fresh);           /* every slot is in use: the original path */
+    }
+    if (!va) { sub_000B0B80(); return; }
+    memset((uint8_t *)(g_xbox_mem_offset + va), 0, size);
+    g_eax = va;
+    g_esp += 8;   /* ret 4 */
+}
+static void ma2_bink_arena_free(void)           /* void __stdcall (void *ptr) */
+{
+    uint32_t va = GUEST32(g_esp + 4), drop[BINK_ARENA_SLOTS];
+    int found = 0, ndrop = 0;
+    if (va) {
+        bink_arena_enter();
+        for (int i = 0; i < BINK_ARENA_SLOTS && !found; i++)
+            if (g_bink_arena[i].va == va && g_bink_arena[i].busy) {
+                found = 1; g_bink_arena[i].busy = 0; g_bink_arena[i].stamp = ++g_bink_arena_clock;
+                g_bink_arena_kept += g_bink_arena[i].size;
+            }
+        while (found && g_bink_arena_kept > BINK_ARENA_KEEP && ndrop < BINK_ARENA_SLOTS) {
+            uint32_t old = bink_arena_evict_locked();
+            if (!old) break;
+            drop[ndrop++] = old;
+        }
+        bink_arena_leave();
+    }
+    if (!found) { sub_000B0BA0(); return; }
+    for (int i = 0; i < ndrop; i++) xbox_HeapFree(drop[i]);
+    g_esp += 8;   /* ret 4 */
+}
+
 /* ── Manual function overrides ─────────────────────────────── */
 
 /*
@@ -663,6 +764,8 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
     if(xbox_va==0x0014E259u)return ma2_scn_gamecond_execute;   /* MAActionGameCondition Execute */
     if(xbox_va==0x000C80DBu)return ma2_scn_player_update;      /* player entity update (death -> lose) */
     if(xbox_va==0x000D75C7u)return ma2_scn_corporeal_build;    /* MACorporeal slot-113 model build (resized water, cut walls) */
+    if((xbox_va==0x000B0B80u||xbox_va==0x000B0BA0u)&&ma2_bink_arena_on())   /* Bink alloc/free callbacks */
+        return xbox_va==0x000B0B80u?ma2_bink_arena_alloc:ma2_bink_arena_free;
     recomp_func_t recovered = recomp_lookup_bringup(xbox_va);
     if (recovered)
         return recovered;
