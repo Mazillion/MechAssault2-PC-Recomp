@@ -2197,6 +2197,7 @@ static int harvest_picker(uint32_t object)
 
 #define PAUSE_VT        0x004827B0u
 #define QUIT_CONFIRM_VT 0x0048BFE8u   /* pause -> Quit (p_quit.ggf) */
+#define LOBBY_QUIT_VT   0x0048C938u   /* Briefing Room -> Esc (Multi_quit_RR_host.ggf): leave the lobby? */
 #define RESULTS_VT      0x00482638u   /* end-of-match results, also after pause -> Quit */
 /* Focus `w` on `menu` and press select, as a mouse click does (any item kind). */
 static void harvest_click(uint32_t menu, uint32_t w)
@@ -2295,7 +2296,9 @@ static int harvest_frame(uint32_t object, uint32_t vtable)
         else { post_key(VK_ESCAPE); fprintf(stderr, "[SEED-HARVEST] leaving: the pause menu has no Quit item: Esc\n"); }
         break;
     }
-    case QUIT_CONFIRM_VT: {   /* Yes: each item in turn until the box goes (a wrong one puts the pause menu back) */
+    case QUIT_CONFIRM_VT:     /* Yes: each item in turn until the box goes (a wrong one puts the pause menu back) */
+    case LOBBY_QUIT_VT: {     /* after a match that ended by itself: Esc in the Briefing Room asks this; Esc here only put the
+                               * Briefing Room back, ~80 times, until the title heap ran out (soak-124 soak-td) */
         static int attempt;
         int budget = 400; uint32_t items[8];
         int n = harvest_items(MEM32(form + 0x38), 0, items, 0, 8, &budget);
