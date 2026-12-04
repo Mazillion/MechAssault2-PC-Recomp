@@ -392,6 +392,30 @@ static void part_d(void)
     check(ma2_pc_ini_whole(w) == 1, "D UTF-8 BOM before the first section: whole");
     put_text(ini, "\xFF\xFE[\0D\0]\0", 8);
     check(ma2_pc_ini_whole(w) == 1, "D UTF-16 file: whole");
+    {   /* fuzz2: Windows' profile functions take a file for Unicode by its contents (IsTextUnicode) and write their keys in
+         * UTF-16 with no BOM. Such a file has NUL bytes but is whole: never removed or replaced (it was, on the next start) */
+        static const wchar_t u16[] = L"[Display]\r\nWindowWidth=1600\r\nVSync=1\r\n\r\n[Input]\r\nInvertY=1\r\n";
+        char copy[MAX_PATH];
+        snprintf(copy, sizeof copy, "%s\d-u16.ini", dir);
+        DeleteFileA(bak); DeleteFileA(aside);
+        put_text(ini, (const char *)u16, (long)(sizeof u16 - sizeof(wchar_t)));
+        WritePrivateProfileStringA("Display", "WindowHeight", "900", ini);   /* Windows writes this key in UTF-16 */
+        check(file_bytes(ini, got, sizeof got) > 2 && got[1] == 0 && GetPrivateProfileIntA("Display", "WindowHeight", 0, ini) == 900,
+              "D UTF-16 no BOM: Windows writes the key as UTF-16 (setup)");
+        CopyFileA(ini, copy, FALSE);
+        check(ma2_pc_ini_whole(w) == 1, "D UTF-16 no BOM: whole");
+        check(!ma2_pc_ini_repair(ini) && same_file(ini, copy) && GetFileAttributesA(aside) == INVALID_FILE_ATTRIBUTES,
+              "D UTF-16 no BOM: left as it is, not kept aside");
+        ma2_pc_ini_put(ini, "Display", "VSync", "0");                       /* a settings save through the transaction */
+        check(ma2_pc_ini_whole(w) == 1 && GetPrivateProfileIntA("Display", "VSync", 1, ini) == 0 &&
+              GetPrivateProfileIntA("Display", "WindowWidth", 0, ini) == 1600, "D UTF-16 no BOM: a settings save keeps it whole");
+        {   wchar_t wb[MAX_PATH]; MultiByteToWideChar(CP_ACP, 0, bak, -1, wb, MAX_PATH);
+            check(ma2_pc_ini_whole(wb) == 1, "D UTF-16 no BOM: its .ma2bak is whole too"); }
+        put_text(ini, zeros, 200);                                           /* even length, all NUL: still damaged */
+        check(ma2_pc_ini_whole(w) == 0 && ma2_pc_ini_repair(ini) && GetPrivateProfileIntA("Display", "WindowWidth", 0, ini) == 1600,
+              "D UTF-16 no BOM: a zero-filled file is still damaged and restored from the UTF-16 copy");
+        DeleteFileA(copy); DeleteFileA(aside);
+    }
 
     /* zero-filled (power cut after an unflushed in-place write) with a good copy */
     ma2_pc_ini_put(ini, "Display", "WindowWidth", "1");          /* creates a good .ma2bak */
