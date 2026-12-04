@@ -109,6 +109,30 @@ class Paths(Base):
             self.assertEqual(msg, 'This folder path is too long (225 characters; at most 200). Choose a shorter one, e.g. '
                                   'C:\\Games\\MechAssault 2 Expanded.')
 
+    def test_limit_counts_utf16_units(self):
+        # Windows' path limit is in UTF-16 units: a Japanese character counts 1, an emoji (past U+FFFF) 2. 1.2.4 before this
+        # counted Python characters, so a folder of emoji passed at up to twice the length Windows allows.
+        self.assertEqual(precheck.path_units('C:\\Games'), 8)
+        self.assertEqual(precheck.path_units('\u30b2\u30fc\u30e0'), 3)
+        self.assertEqual(precheck.path_units('\U0001F3AE'), 2)
+        with mock.patch.object(precheck, 'long_paths_enabled', lambda: True):
+            base = str(self.tmp / 'U')
+            pad = precheck.GAME_PATH_MAX - precheck.path_units(base) - 1          # room left under the limit, in units
+            jp = Path(base + '\\' + '\u65e5' * pad)                            # exactly the limit in Japanese: fine
+            self.assertEqual(precheck.path_units(str(jp)), precheck.GAME_PATH_MAX)
+            self.assertNotIn('toolong', self.errors(precheck.check_folder(str(jp))))
+            emoji = Path(base + '\\' + '\U0001F3AE' * (pad // 2 + 1))          # fewer characters than the limit, more units
+            self.assertLessEqual(len(str(emoji)), precheck.GAME_PATH_MAX)
+            r = precheck.check_folder(str(emoji))
+            self.assertIn('toolong', self.errors(r))
+            n = precheck.path_units(str(emoji))
+            self.assertGreater(n, precheck.GAME_PATH_MAX)
+            self.assertEqual(next(f.text for f in r.findings if f.code == 'toolong'), precheck.TOOLONG_TEXT % (n, precheck.GAME_PATH_MAX))
+            disc = self.tmp / 'disc.xiso'; disc.write_bytes(b'x')
+            with mock.patch.object(install, 'find_visual_studio', side_effect=AssertionError('not reached')):
+                with self.assertRaises(install.Stop) as cm: self.inst(emoji, disc).check()   # the engine counts the same way
+            self.assertEqual((cm.exception.kind, cm.exception.code), ('folder', 'toolong'))
+
     def test_without_long_paths_the_limit_is_lower(self):
         with mock.patch.object(precheck, 'long_paths_enabled', lambda: False):
             self.assertEqual(precheck.path_limit(), precheck.SHORT_PATH_MAX)
