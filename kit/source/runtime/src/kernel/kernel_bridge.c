@@ -4889,11 +4889,14 @@ static void bridge_IoCreateDevice(void)
  * BOOLEAN KeCancelTimer(PKTIMER Timer) -- returns whether it was set. */
 static void bridge_KeCancelTimer(void)
 {
-/* Both halves: the shadow object this runtime keeps, and the firing
-     * table above, or a cancelled timer keeps calling its DPC. */
+/* The firing table above is the only timer state for a guest KTIMER:
+     * kernel_set_timer never arms the host XBOX_KTIMER path. Calling
+     * xbox_KeCancelTimer on the guest object read guest bytes as a host
+     * struct (Inserted, win32_timer), so it could report an unarmed timer as
+     * armed, pass a garbage handle to DeleteTimerQueueTimer and zero the
+     * guest header. */
     uint32_t timer_va = STACK_ARG(0);
-    int armed = xbox_kernel_cancel_timer(timer_va);
-    g_eax = (uint32_t)xbox_KeCancelTimer(XBOX_TO_NATIVE(timer_va)) || armed;
+    g_eax = (uint32_t)xbox_kernel_cancel_timer(timer_va);
 }
 
 /* ── KeDisconnectInterrupt (ordinal 100, 1 arg) */
