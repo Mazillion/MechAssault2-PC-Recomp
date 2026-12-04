@@ -912,7 +912,7 @@ static int shadow_of_live_process(const WCHAR *name, size_t stem)
     int alive = 0;
     for (size_t i = 0; i < stem; i++) if (name[i] == L'.') dot = name + i;
     if (!dot || (size_t)(name + stem - dot) >= 32) return 0;
-    wmemcpy(part, dot + 1, name + stem - dot - 1);
+    memcpy(part, dot + 1, (size_t)(name + stem - dot - 1) * sizeof(WCHAR));   /* memcpy: the runtime tests do not link wmemcpy */
     part[name + stem - dot - 1] = 0;
     pid = wcstoul(part, &end, 10);
     if (!pid || !end || *end != L'-' || pid == GetCurrentProcessId()) return 0;

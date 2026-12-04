@@ -79,7 +79,7 @@ static void atomic_file_sweep(const wchar_t *path)
             if (alive) continue;                         /* another running program's write */
         } else if (GetLastError() == ERROR_ACCESS_DENIED) continue;   /* exists, not ours to judge */
         if (folder + wcslen(e.cFileName) + 1 >= MAX_PATH + 48) continue;
-        wmemcpy(found, path, folder);
+        memcpy(found, path, folder * sizeof(wchar_t));
         wcscpy_s(found + folder, MAX_PATH + 48 - folder, e.cFileName);
         DeleteFileW(found);
     } while (FindNextFileW(h, &e));
