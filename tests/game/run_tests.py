@@ -19,6 +19,7 @@ TESTS = {
                    'xinput.lib user32.lib gdi32.lib shell32.lib ole32.lib', '/O1'),
     'prune_dumps_test': ([], 'user32.lib', ''),
     'xinput_slot_test': ([RT / 'platform' / 'pc_frontend.c', SDLP], 'xinput.lib user32.lib gdi32.lib', '/O1'),
+    'translate_path_test': ([], 'user32.lib shell32.lib ole32.lib', '/O1'),   # static-fix: long paths fail instead of ending the process
 }
 
 
