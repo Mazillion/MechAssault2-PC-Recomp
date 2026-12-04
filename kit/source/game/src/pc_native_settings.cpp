@@ -504,6 +504,7 @@ static bool texture_installed[3]={true,false,false},videos_installed;
  * with no helper beside the game neither entry is shown (1.1.5 menus). */
 extern "C" int ma2_report_helper_path(wchar_t *out,DWORD size);
 extern "C" int ma2_report_log_path(wchar_t *out,DWORD size);
+extern "C" int ma2_log_flush(DWORD max_ms);
 extern "C" void apu_health_request(void);
 static int report_available=-1;   // the helper exists (checked once)
 static bool report_helper_ok(){if(report_available<0){wchar_t p[MAX_PATH];report_available=ma2_report_helper_path(p,MAX_PATH)?1:0;
@@ -528,6 +529,7 @@ static std::string report_to_utf8(const std::wstring &w){if(w.empty())return "";
     std::string u(n,'\0');WideCharToMultiByte(CP_UTF8,0,w.c_str(),(int)w.size(),&u[0],n,nullptr,nullptr);return u;}
 static DWORD report_run(const std::wstring &args,DWORD timeout_ms,DWORD *exit_code){
     wchar_t helper[MAX_PATH];if(!ma2_report_helper_path(helper,MAX_PATH))return 0;
+    ma2_log_flush(5000);   // 1.2.4: the helper sends the log: every line so far in the file first (bounded)
     std::wstring cmd=L"\""+std::wstring(helper)+L"\" "+args;
     STARTUPINFOW si={};si.cb=sizeof si;si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_HIDE;PROCESS_INFORMATION pi={};
     std::vector<wchar_t> line(cmd.begin(),cmd.end());line.push_back(0);

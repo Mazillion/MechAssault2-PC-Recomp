@@ -3464,6 +3464,7 @@ static void editor_start(uint32_t object)
 /* Start this game again on `file` (the editor's Test, or a changed scenario: --browse) and end
  * this copy: a scenario the game has loaded cannot be swapped in place. */
 void ma2_single_instance_release(void);   /* main.c */
+int ma2_log_flush(unsigned long max_ms);   /* pc_log_async.c (in main.c) */
 static void restart_game(const wchar_t *file, int browse)
 {
     wchar_t self[MAX_PATH], dir[MAX_PATH];
@@ -3488,6 +3489,7 @@ static void restart_game(const wchar_t *file, int browse)
     logf_("editor: restarting the game (%ls)", browse ? L"Custom Scenarios" : L"play");
     /* nothing of a custom session is written on the way out (the profile is the player's own) */
     ma2_pc_sticky_keys(0); /* W-02: TerminateProcess runs no restore path */
+    ma2_log_flush(2000);   /* 1.2.4: nor the log thread's exit write */
     TerminateProcess(GetCurrentProcess(), 0);
 }
 

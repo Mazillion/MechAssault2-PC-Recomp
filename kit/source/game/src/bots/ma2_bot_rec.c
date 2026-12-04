@@ -175,12 +175,13 @@ static void rec_prune(const char *dir, int keep)
     qsort(names, (size_t)n, 48, rec_name_cmp);
     for (int i = 0; i < n - keep; i++) { snprintf(p, sizeof p, "%s\\%s", dir, names[i]); DeleteFileA(p); }
 }
+HANDLE ma2_log_file_handle(void);   /* pc_log_async.c (in main.c) */
 static void rec_make_path(char *out, size_t n)
 {
     const char *e = getenv("RECOMP_BOT_REC_PATH");
     out[0] = 0;
     if (e && *e) { snprintf(out, n, "%s", e); return; }
-    HANDLE h = (HANDLE)_get_osfhandle(_fileno(stderr));
+    HANDLE h = ma2_log_file_handle();   /* 1.2.4: stderr itself is the log thread's pipe */
     char p[MAX_PATH * 2];
     if (h != INVALID_HANDLE_VALUE && h && GetFileType(h) == FILE_TYPE_DISK && GetFinalPathNameByHandleA(h, p, sizeof p, 0) > 0) {
         const char *s = strncmp(p, "\\\\?\\", 4) ? p : p + 4;

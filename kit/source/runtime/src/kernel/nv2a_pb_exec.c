@@ -3847,6 +3847,9 @@ static int s_exec_inited;   /* the 3D state defaults below were applied (first m
 /* T2-0 R0 executor counters (RECOMP_PERF), defined in xbox_memory_layout.c. Words per method class:
  * 0 idx16 1 idx32 2 draw_arrays 3 inline_array 4 imm_vertex(0x1500-0x17FF,0x1880-0x1AFF) 5 tex
  * 6 constants/program (bulk + non-bulk) 7 semaphore/sw 8 other 3D state 9 non-3D subchannel. */
+/* 1.2.4 (stall-124): GetTickCount()|1 while this thread is inside the host present (it writes the harness
+ * screenshot there), 0 outside; main.c's [HANG] report prints it. */
+volatile long g_nv2a_present_since;
 extern int g_nv2a_prof;
 extern uint64_t g_nv2a_prof_words[10];
 extern int64_t nv2a_prof_ticks(void);
@@ -4304,7 +4307,9 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
                 extern void *xbox_FramebufferWindowHandle(void);
                 extern void xbox_FramebufferWindowHardware(int);
                 int64_t prof_t=nv2a_prof_ticks();
+                InterlockedExchange(&g_nv2a_present_since,(long)(GetTickCount()|1u));   /* 1.2.4: for the [HANG] report */
                 int native=nv2a_gpu_present(dma_resolve(done),xbox_FramebufferWindowHandle());
+                InterlockedExchange(&g_nv2a_present_since,0);
                 nv2a_prof_acc(4 /* present */,prof_t);
                 xbox_FramebufferWindowHardware(native);
                 xbox_FramebufferWindowSet(dma_resolve(done), pitch);

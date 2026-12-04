@@ -62,6 +62,9 @@ void xbox_log_redact(char *text, size_t size);
 #include "platform/pc_switch.h"
 #include "platform/pc_wine.h"   /* Wine/Proton facts (own log file, naps) */
 #include "platform/pc_cpu_topo.c"
+/* 1.2.4: the log is written by its own thread (a stalled disk no longer stops the game); no build edge of its
+ * own either: it compiles here. */
+#include "pc_log_async.c"
 /* 1.1.8: the EcoQoS opt-out with its Windows 10 fallback (see the call in main). */
 #include "pc_power_throttle.h"
 static int pc_power_set_throttling(unsigned long mask,void *ctx,unsigned long *err)
@@ -183,6 +186,13 @@ static void configure_logging(void)
     }
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
+    /* 1.2.4 (stall-124): from here stderr goes through the log thread (pc_log_async.c). A line only when it is
+     * off for a reason other than a console. */
+    if (!ma2_log_async_start()) {
+        const char *note = ma2_log_start_note();
+        if (note[0] && strcmp(note, "no stderr") && strncmp(note, "stderr is a console", 19))
+            fprintf(stderr, "[LOG] direct writes, no log thread (%s)\n", note);
+    }
 }
 
 /* pc_switch.h reads pipeline switches from this file after the environment (pipeline M0). It is
@@ -629,7 +639,7 @@ int ma2_report_helper_path(wchar_t *out, DWORD size)
 /* This run's log (the file stderr writes to): the helper sends it. */
 int ma2_report_log_path(wchar_t *out, DWORD size)
 {
-    HANDLE h = (HANDLE)_get_osfhandle(_fileno(stderr));
+    HANDLE h = ma2_log_file_handle();   /* 1.2.4: stderr itself is the log thread's pipe */
     out[0] = 0;
     if (h == INVALID_HANDLE_VALUE || !h || GetFileType(h) != FILE_TYPE_DISK) return 0;
     if (!GetFinalPathNameByHandleW(h, out, size, 0)) { out[0] = 0; return 0; }
@@ -656,6 +666,7 @@ static int report_helper_start(const wchar_t *args, HANDLE *process)
                ini[0] ? L" --ini \"" : L"", ini[0] ? ini : L"", ini[0] ? L"\"" : L"");
     cmd[sizeof cmd / sizeof *cmd - 1] = 0;
     if (report_ui_test()) SetEnvironmentVariableW(L"RECOMP_REPORT_HIDDEN", L"1");
+    ma2_log_flush(5000);   /* 1.2.4: the helper sends the log: every line so far in the file first (bounded) */
     memset(&si, 0, sizeof si); si.cb = sizeof si;
     memset(&pi, 0, sizeof pi);
     if (!CreateProcessW(helper, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
@@ -859,6 +870,7 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *info)
     fprintf(stderr, "[CRASH] code=0x%08lX dump=%s ok=%d\n",
             info && info->ExceptionRecord ? info->ExceptionRecord->ExceptionCode : 0, path, written);
     fflush(stderr);
+    ma2_log_flush(5000);   /* 1.2.4: the [CRASH] line in the file, as when it was written directly (bounded) */
     if (report_ui_wanted()) {
         /* 1.1.6: the report helper (Send report); the 1.1.5 box only if it cannot start. The health line
          * first, so the sent log ends with the audio and frame-time counters of this moment. */
@@ -931,10 +943,29 @@ static void hang_say(const char *fmt, ...)
     if (n > (int)sizeof(line) - 1) n = (int)sizeof(line) - 1;
     if (n > 0 && h != INVALID_HANDLE_VALUE) WriteFile(h, line, (DWORD)n, &wrote, NULL);
 }
+/* 1.2.4 (stall-124): the dump is written on its own thread and the report waits for it at most 5 s, so a stalled
+ * disk cannot hold the monitor (its "resumed after" time and the freeze question) as it did on 12-04. */
+static volatile LONG g_hang_dump_busy;
+static void hang_dump_write(void)
+{
+    char path[PC_PATH_BYTES + 40];
+    if (write_dump("hang", NULL, path, sizeof(path))) { hang_say("[HANG] dump=%s\n", path); snprintf(g_hang_dump, sizeof g_hang_dump, "%s", path); }
+    else hang_say("[HANG] dump could not be written (%s)\n", path[0] ? path : "no folder");
+}
+static DWORD WINAPI hang_dump_thread(LPVOID unused)
+{
+    (void)unused;
+    hang_dump_write();
+    InterlockedExchange(&g_hang_dump_busy, 0);
+    return 0;
+}
+/* Defined in nv2a_pb_exec.c (tick the GPU thread entered the host present, 0 when outside) and pc_capture.inl
+ * (how long the harness screenshot writer has been busy, 0 when idle). */
+extern volatile long g_nv2a_present_since;
+unsigned long ma2_capture_busy_ms(void);
 static void hang_report(void)
 {
     static char buf[16384];
-    char path[PC_PATH_BYTES + 40];
     uint32_t r[7];
     int i, n;
     for (i = 0; i < 7; i++) r[i] = g_hang_regs[i] ? *g_hang_regs[i] : 0;
@@ -950,6 +981,10 @@ static void hang_report(void)
             if (v > g_xbox_code_lo && v < g_xbox_code_hi) { n += snprintf(buf + n, sizeof(buf) - n, " [+%X]%08X", i * 4, v); shown++; }
         }
         hang_say("%s\n", buf);
+        /* sub_0040F510's 4 pushes, then the return into D3DRenderer_Present and the fence it waits for */
+        if (sp[4] == 0x00042836u)
+            hang_say("[HANG] game thread: in the GPU fence wait (0040F510 from D3DRenderer_Present) for fence %08X, the GPU at %08X: "
+                     "it waits for the GPU thread\n", sp[5], r[1]);
     }
     n = xbox_cs_waiters_dump(buf, (int)sizeof(buf));
     if (n > 0) {
@@ -958,8 +993,23 @@ static void hang_report(void)
         hang_say("[HANG] critical-section waiters:\n");
         if (h != INVALID_HANDLE_VALUE) WriteFile(h, buf, (DWORD)n, &wrote, NULL);
     }
-    if (write_dump("hang", NULL, path, sizeof(path))) { hang_say("[HANG] dump=%s\n", path); snprintf(g_hang_dump, sizeof g_hang_dump, "%s", path); }
-    else hang_say("[HANG] dump could not be written (%s)\n", path[0] ? path : "no folder");
+    {   /* 1.2.4: the threads that write files, so a stalled disk names itself */
+        long since = g_nv2a_present_since;
+        unsigned long shot = ma2_capture_busy_ms();
+        if (since) hang_say("[HANG] GPU thread: inside the host present for %lu ms\n", (unsigned long)(GetTickCount() - (DWORD)since));
+        else hang_say("[HANG] GPU thread: not in the host present\n");
+        if (shot) hang_say("[HANG] screenshot writer: one shot being written for %lu ms\n", shot);
+        n = ma2_log_hang_lines(buf, (int)sizeof(buf));
+        if (n > 0) hang_say("%s", buf);
+    }
+    if (InterlockedExchange(&g_hang_dump_busy, 1)) { hang_say("[HANG] the last report's dump is still being written: no new one\n"); return; }
+    {
+        HANDLE t = CreateThread(NULL, 0, hang_dump_thread, NULL, 0, NULL);
+        if (!t) { hang_dump_write(); InterlockedExchange(&g_hang_dump_busy, 0); return; }   /* as up to 1.2.3 */
+        if (WaitForSingleObject(t, 5000) != WAIT_OBJECT_0)
+            hang_say("[HANG] the dump is not written after 5 s (the disk is slow): its line follows when it is\n");
+        CloseHandle(t);
+    }
 }
 static DWORD WINAPI hang_monitor(LPVOID unused)
 {

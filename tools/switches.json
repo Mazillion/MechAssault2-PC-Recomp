@@ -3,8 +3,8 @@
     {
       "name": "RECOMP_AC97_READY",
       "files": [
-        "kit/source/game/src/main.c:1217",
-        "kit/source/game/src/main.c:332",
+        "kit/source/game/src/main.c:1267",
+        "kit/source/game/src/main.c:342",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:2906"
       ],
       "default": "1",
@@ -40,7 +40,7 @@
       "name": "RECOMP_ALLOW_MULTI",
       "files": [
         "kit/source/game/src/ma2_startup_policy.h:23",
-        "kit/source/game/src/main.c:613"
+        "kit/source/game/src/main.c:623"
       ],
       "default": "0",
       "purpose": "Control allow multi in ma2_startup_policy.h.",
@@ -106,7 +106,7 @@
     {
       "name": "RECOMP_APU_DSP_PARAMS",
       "files": [
-        "kit/source/game/src/main.c:1113",
+        "kit/source/game/src/main.c:1163",
         "kit/source/runtime/src/apu/native/dsp_native.c:56"
       ],
       "default": "0",
@@ -409,7 +409,7 @@
     {
       "name": "RECOMP_ASYNC_IO",
       "files": [
-        "kit/source/game/src/main.c:265",
+        "kit/source/game/src/main.c:275",
         "kit/source/runtime/src/kernel/kernel_bridge.c:3979"
       ],
       "default": "1",
@@ -528,8 +528,8 @@
     {
       "name": "RECOMP_AUDIO_VOLUME",
       "files": [
-        "kit/source/game/src/main.c:333",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:343",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:513",
         "kit/source/runtime/src/apu/apu_core.c:510"
       ],
@@ -4909,7 +4909,7 @@
     {
       "name": "RECOMP_BOT_REC",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_rec.c:204"
+        "kit/source/game/src/bots/ma2_bot_rec.c:205"
       ],
       "default": "1",
       "purpose": "Toggle bot module 'rec' ([Bots] BotRecorder).",
@@ -4920,7 +4920,7 @@
     {
       "name": "RECOMP_BOT_REC_HZ",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_rec.c:212"
+        "kit/source/game/src/bots/ma2_bot_rec.c:213"
       ],
       "default": "30.0",
       "purpose": "Control bot rec hz in ma2_bot_rec.c.",
@@ -4931,7 +4931,7 @@
     {
       "name": "RECOMP_BOT_REC_MAX_MB",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_rec.c:212"
+        "kit/source/game/src/bots/ma2_bot_rec.c:213"
       ],
       "default": "30.0",
       "purpose": "Control bot rec max mb in ma2_bot_rec.c.",
@@ -4942,7 +4942,7 @@
     {
       "name": "RECOMP_BOT_REC_PATH",
       "files": [
-        "kit/source/game/src/bots/ma2_bot_rec.c:180"
+        "kit/source/game/src/bots/ma2_bot_rec.c:181"
       ],
       "default": "unset",
       "purpose": "Control bot rec path in ma2_bot_rec.c.",
@@ -7000,8 +7000,8 @@
     {
       "name": "RECOMP_BUTTON_PROMPTS",
       "files": [
-        "kit/source/game/src/main.c:326",
-        "kit/source/game/src/pc_native_settings.cpp:2228"
+        "kit/source/game/src/main.c:336",
+        "kit/source/game/src/pc_native_settings.cpp:2230"
       ],
       "default": "0",
       "purpose": "Override [Input] ButtonPrompts setting from environment.",
@@ -7024,7 +7024,7 @@
     {
       "name": "RECOMP_CACHE_NAMESPACE",
       "files": [
-        "kit/source/game/src/main.c:1118",
+        "kit/source/game/src/main.c:1168",
         "kit/source/game/src/pc_storage.c:651",
         "kit/source/runtime/src/kernel/kernel_path.c:489"
       ],
@@ -7159,7 +7159,7 @@
     {
       "name": "RECOMP_CONSOLE",
       "files": [
-        "kit/source/game/src/main.c:151"
+        "kit/source/game/src/main.c:154"
       ],
       "default": "unknown",
       "purpose": "Control console in main.c.",
@@ -7181,7 +7181,7 @@
     {
       "name": "RECOMP_CRASH_DIR",
       "files": [
-        "kit/source/game/src/main.c:593"
+        "kit/source/game/src/main.c:603"
       ],
       "default": "unset",
       "purpose": "Control crash dir in main.c.",
@@ -7417,8 +7417,8 @@
     {
       "name": "RECOMP_DRAW_DISTANCE",
       "files": [
-        "kit/source/game/src/main.c:317",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:327",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
       "default": "50",
@@ -7531,7 +7531,7 @@
     {
       "name": "RECOMP_EXIT_ON_CLOSE",
       "files": [
-        "kit/source/game/src/main.c:291",
+        "kit/source/game/src/main.c:301",
         "kit/source/runtime/src/video/fb_present.c:375"
       ],
       "default": "0",
@@ -7554,7 +7554,7 @@
     {
       "name": "RECOMP_FASTCODE",
       "files": [
-        "kit/source/game/src/main.c:1287"
+        "kit/source/game/src/main.c:1337"
       ],
       "default": "1",
       "purpose": "Override [Cpu] FastCode pipeline switch.",
@@ -7577,7 +7577,7 @@
     {
       "name": "RECOMP_FB_DUMP_FLIPS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4327"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4332"
       ],
       "default": "unknown",
       "purpose": "Control fb dump flips in nv2a_pb_exec.c.",
@@ -7588,7 +7588,7 @@
     {
       "name": "RECOMP_FB_DUMP_INTERVAL",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4332"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4337"
       ],
       "default": "unknown",
       "purpose": "Control fb dump interval in nv2a_pb_exec.c.",
@@ -7623,7 +7623,7 @@
     {
       "name": "RECOMP_FB_WINDOW",
       "files": [
-        "kit/source/game/src/main.c:247",
+        "kit/source/game/src/main.c:257",
         "kit/source/runtime/src/video/fb_present.c:991"
       ],
       "default": "1",
@@ -7657,7 +7657,7 @@
     {
       "name": "RECOMP_FIND_NAN",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4619"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4624"
       ],
       "default": "0",
       "purpose": "Control find nan in nv2a_pb_exec.c.",
@@ -7668,7 +7668,7 @@
     {
       "name": "RECOMP_FIND_QUAD",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4625"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4630"
       ],
       "default": "0",
       "purpose": "Control find quad in nv2a_pb_exec.c.",
@@ -7757,8 +7757,8 @@
     {
       "name": "RECOMP_FMV_QUALITY",
       "files": [
-        "kit/source/game/src/main.c:319",
-        "kit/source/game/src/pc_native_settings.cpp:2228"
+        "kit/source/game/src/main.c:329",
+        "kit/source/game/src/pc_native_settings.cpp:2230"
       ],
       "default": "0",
       "purpose": "Override [Display] FMVQuality setting from environment.",
@@ -7803,8 +7803,8 @@
     {
       "name": "RECOMP_FRAME_LIMIT",
       "files": [
-        "kit/source/game/src/main.c:312",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:322",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:513"
       ],
       "default": "144",
@@ -7838,7 +7838,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_METHODS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4042"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4045"
       ],
       "default": "0",
       "purpose": "Control frame trace methods in nv2a_pb_exec.c.",
@@ -7904,9 +7904,9 @@
     {
       "name": "RECOMP_FULLSCREEN",
       "files": [
-        "kit/source/game/src/main.c:304",
-        "kit/source/game/src/main.c:308",
-        "kit/source/game/src/pc_native_settings.cpp:2227",
+        "kit/source/game/src/main.c:314",
+        "kit/source/game/src/main.c:318",
+        "kit/source/game/src/pc_native_settings.cpp:2229",
         "kit/source/runtime/src/video/fb_present.c:803"
       ],
       "default": "0",
@@ -7918,10 +7918,10 @@
     {
       "name": "RECOMP_GAME_OVERLAY",
       "files": [
-        "kit/source/game/src/main.c:1110",
-        "kit/source/game/src/main.c:1111",
-        "kit/source/game/src/main.c:1115",
-        "kit/source/game/src/main.c:1120",
+        "kit/source/game/src/main.c:1160",
+        "kit/source/game/src/main.c:1161",
+        "kit/source/game/src/main.c:1165",
+        "kit/source/game/src/main.c:1170",
         "kit/source/runtime/src/kernel/kernel_path.c:535",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:66",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:707"
@@ -7935,7 +7935,7 @@
     {
       "name": "RECOMP_GPU",
       "files": [
-        "kit/source/game/src/main.c:244",
+        "kit/source/game/src/main.c:254",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:750"
       ],
       "default": "d3d11",
@@ -8037,7 +8037,7 @@
     {
       "name": "RECOMP_GPU_RECOVERY_TEST",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:2050",
+        "kit/source/game/src/pc_native_settings.cpp:2052",
         "kit/source/game/src/pc_settings.cpp:152",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2826",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2859",
@@ -8096,7 +8096,7 @@
     {
       "name": "RECOMP_HANG_MONITOR",
       "files": [
-        "kit/source/game/src/main.c:1020"
+        "kit/source/game/src/main.c:1070"
       ],
       "default": "1",
       "purpose": "Control hang monitor in main.c.",
@@ -8118,7 +8118,7 @@
     {
       "name": "RECOMP_HEAP_RECLAIM",
       "files": [
-        "kit/source/game/src/main.c:248",
+        "kit/source/game/src/main.c:258",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:3443"
       ],
       "default": "1",
@@ -8130,7 +8130,7 @@
     {
       "name": "RECOMP_HEAP_SEGMENTS",
       "files": [
-        "kit/source/game/src/main.c:258"
+        "kit/source/game/src/main.c:268"
       ],
       "default": "unknown",
       "purpose": "Control heap segments in main.c.",
@@ -8141,7 +8141,7 @@
     {
       "name": "RECOMP_HEAP_SEGMENT_MARGIN_MB",
       "files": [
-        "kit/source/game/src/main.c:259"
+        "kit/source/game/src/main.c:269"
       ],
       "default": "1",
       "purpose": "test override, 0..48",
@@ -8233,7 +8233,7 @@
     {
       "name": "RECOMP_INPUT_LATCH",
       "files": [
-        "kit/source/game/src/main.c:289",
+        "kit/source/game/src/main.c:299",
         "kit/source/runtime/src/video/fb_present.c:297"
       ],
       "default": "0",
@@ -8245,8 +8245,8 @@
     {
       "name": "RECOMP_INVERT_FLIGHT",
       "files": [
-        "kit/source/game/src/main.c:325",
-        "kit/source/game/src/pc_native_settings.cpp:2228"
+        "kit/source/game/src/main.c:335",
+        "kit/source/game/src/pc_native_settings.cpp:2230"
       ],
       "default": "0",
       "purpose": "Override [Input] InvertFlight setting from environment.",
@@ -8257,8 +8257,8 @@
     {
       "name": "RECOMP_INVERT_Y",
       "files": [
-        "kit/source/game/src/main.c:324",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:334",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
       "default": "0",
@@ -8303,7 +8303,7 @@
     {
       "name": "RECOMP_KEEP_STICKY_HOTKEY",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:2028"
+        "kit/source/game/src/pc_native_settings.cpp:2030"
       ],
       "default": "0",
       "purpose": "Control keep sticky hotkey in pc_native_settings.cpp.",
@@ -8358,8 +8358,8 @@
     {
       "name": "RECOMP_KEYBOARD",
       "files": [
-        "kit/source/game/src/main.c:321",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:331",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514",
         "kit/source/runtime/src/input/xinput_device.c:692",
         "kit/source/runtime/src/usb/usb_gamepad.c:642"
@@ -8373,7 +8373,7 @@
     {
       "name": "RECOMP_KEYBOARD_LAYOUT",
       "files": [
-        "kit/source/game/src/main.c:327",
+        "kit/source/game/src/main.c:337",
         "kit/source/runtime/src/input/xinput_device.c:850",
         "kit/source/runtime/src/input/xinput_device.c:936"
       ],
@@ -8431,7 +8431,7 @@
     {
       "name": "RECOMP_LAUNCHER_LINK_TEST",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:956"
+        "kit/source/game/src/pc_native_settings.cpp:958"
       ],
       "default": "unknown",
       "purpose": "Control launcher link test in pc_native_settings.cpp.",
@@ -8517,6 +8517,17 @@
       "review": true
     },
     {
+      "name": "RECOMP_LOG_SYNC",
+      "files": [
+        "kit/source/game/src/pc_log_async.c:256"
+      ],
+      "default": "0",
+      "purpose": "1 = write the log directly from each thread (1.2.3 behaviour) instead of through the log thread (pc_log_async.c).",
+      "area": "debug",
+      "kind": "debug",
+      "review": false
+    },
+    {
       "name": "RECOMP_LT_PAINT_FILE",
       "files": [
         "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2865"
@@ -8530,7 +8541,7 @@
     {
       "name": "RECOMP_MENU_DUMP",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:1792"
+        "kit/source/game/src/pc_native_settings.cpp:1794"
       ],
       "default": "unset",
       "purpose": "Control menu dump in pc_native_settings.cpp.",
@@ -8548,14 +8559,14 @@
         "kit/source/game/src/bots/ma2_bots_ui.c:624",
         "kit/source/game/src/bots/ma2_bots_ui.c:643",
         "kit/source/game/src/pc_gui_bridge.c:122",
-        "kit/source/game/src/pc_native_settings.cpp:1546",
-        "kit/source/game/src/pc_native_settings.cpp:1641",
-        "kit/source/game/src/pc_native_settings.cpp:1714",
-        "kit/source/game/src/pc_native_settings.cpp:1738",
-        "kit/source/game/src/pc_native_settings.cpp:1750",
-        "kit/source/game/src/pc_native_settings.cpp:1764",
-        "kit/source/game/src/pc_native_settings.cpp:1767",
-        "kit/source/game/src/pc_native_settings.cpp:2080",
+        "kit/source/game/src/pc_native_settings.cpp:1548",
+        "kit/source/game/src/pc_native_settings.cpp:1643",
+        "kit/source/game/src/pc_native_settings.cpp:1716",
+        "kit/source/game/src/pc_native_settings.cpp:1740",
+        "kit/source/game/src/pc_native_settings.cpp:1752",
+        "kit/source/game/src/pc_native_settings.cpp:1766",
+        "kit/source/game/src/pc_native_settings.cpp:1769",
+        "kit/source/game/src/pc_native_settings.cpp:2082",
         "kit/source/game/src/pc_native_settings.cpp:352",
         "kit/source/game/src/pc_native_settings.cpp:393",
         "kit/source/game/src/pc_settings.cpp:70",
@@ -8584,8 +8595,8 @@
     {
       "name": "RECOMP_MOUSE_AIM",
       "files": [
-        "kit/source/game/src/main.c:322",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:332",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514",
         "kit/source/runtime/src/video/fb_present.c:171"
       ],
@@ -8598,7 +8609,7 @@
     {
       "name": "RECOMP_MOUSE_GUEST_POLL",
       "files": [
-        "kit/source/game/src/main.c:290",
+        "kit/source/game/src/main.c:300",
         "kit/source/runtime/src/input/xinput_device.c:792"
       ],
       "default": "1",
@@ -8610,8 +8621,8 @@
     {
       "name": "RECOMP_MOUSE_SENSITIVITY",
       "files": [
-        "kit/source/game/src/main.c:323",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:333",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514",
         "kit/source/runtime/src/input/xinput_device.c:774"
       ],
@@ -8657,10 +8668,10 @@
     {
       "name": "RECOMP_NO_BARREL_ARROWS",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:1667",
-        "kit/source/game/src/pc_native_settings.cpp:1727",
-        "kit/source/game/src/pc_native_settings.cpp:1745",
-        "kit/source/game/src/pc_native_settings.cpp:1762",
+        "kit/source/game/src/pc_native_settings.cpp:1669",
+        "kit/source/game/src/pc_native_settings.cpp:1729",
+        "kit/source/game/src/pc_native_settings.cpp:1747",
+        "kit/source/game/src/pc_native_settings.cpp:1764",
         "kit/source/game/src/pc_native_settings.cpp:384"
       ],
       "default": "0",
@@ -8892,7 +8903,7 @@
     {
       "name": "RECOMP_PB_BULK_VERIFY",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3924"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3927"
       ],
       "default": "0",
       "purpose": "Control pb bulk verify in nv2a_pb_exec.c.",
@@ -8914,7 +8925,7 @@
     {
       "name": "RECOMP_PB_EXEC",
       "files": [
-        "kit/source/game/src/main.c:243",
+        "kit/source/game/src/main.c:253",
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:246",
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:283",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:1124"
@@ -8929,8 +8940,8 @@
       "name": "RECOMP_PB_EXEC_VERBOSE",
       "files": [
         "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3280",
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3925",
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4018"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3928",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4021"
       ],
       "default": "0",
       "purpose": "Control pb exec verbose in nv2a_pb_exec.c.",
@@ -8966,7 +8977,7 @@
     {
       "name": "RECOMP_PB_UNHANDLED_ALL",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4726"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4731"
       ],
       "default": "0",
       "purpose": "Control pb unhandled all in nv2a_pb_exec.c.",
@@ -9001,7 +9012,7 @@
     {
       "name": "RECOMP_PC_UI_DUMP",
       "files": [
-        "kit/source/game/src/pc_capture.inl:7",
+        "kit/source/game/src/pc_capture.inl:41",
         "kit/source/game/src/pc_settings.cpp:282"
       ],
       "default": "unset",
@@ -9013,7 +9024,7 @@
     {
       "name": "RECOMP_PC_UI_DUMP_ALWAYS",
       "files": [
-        "kit/source/game/src/pc_capture.inl:9",
+        "kit/source/game/src/pc_capture.inl:43",
         "kit/source/game/src/pc_settings.cpp:284",
         "kit/source/game/src/pc_settings.cpp:335"
       ],
@@ -9026,7 +9037,7 @@
     {
       "name": "RECOMP_PC_UI_DUMP_INTERVAL_MS",
       "files": [
-        "kit/source/game/src/pc_capture.inl:8",
+        "kit/source/game/src/pc_capture.inl:42",
         "kit/source/game/src/pc_settings.cpp:283"
       ],
       "default": "0",
@@ -9038,7 +9049,7 @@
     {
       "name": "RECOMP_PEEK",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4550",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4555",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:1779"
       ],
       "default": "unknown",
@@ -9050,7 +9061,7 @@
     {
       "name": "RECOMP_PEEK_CHAIN",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4581"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4586"
       ],
       "default": "unknown",
       "purpose": "Control peek chain in nv2a_pb_exec.c.",
@@ -9123,8 +9134,8 @@
     {
       "name": "RECOMP_PRESERVE_ASPECT",
       "files": [
-        "kit/source/game/src/main.c:309",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:319",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:513",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2744",
         "kit/source/runtime/src/video/fb_present.c:829"
@@ -9138,7 +9149,7 @@
     {
       "name": "RECOMP_PRIMITIVE_DIAG",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4196"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4199"
       ],
       "default": "0",
       "purpose": "Control primitive diag in nv2a_pb_exec.c.",
@@ -9228,8 +9239,8 @@
     {
       "name": "RECOMP_RENDER_SCALE",
       "files": [
-        "kit/source/game/src/main.c:315",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:325",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
       "default": "0",
@@ -9252,7 +9263,7 @@
     {
       "name": "RECOMP_REPORT_DATA_DIR",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:838"
+        "kit/source/game/src/pc_native_settings.cpp:840"
       ],
       "default": "unset",
       "purpose": "Control report data dir in pc_native_settings.cpp.",
@@ -9263,7 +9274,7 @@
     {
       "name": "RECOMP_REPORT_HELPER",
       "files": [
-        "kit/source/game/src/main.c:618"
+        "kit/source/game/src/main.c:628"
       ],
       "default": "unknown",
       "purpose": "Control report helper in main.c.",
@@ -9274,7 +9285,7 @@
     {
       "name": "RECOMP_REPORT_RELAY",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:846",
+        "kit/source/game/src/pc_native_settings.cpp:848",
         "kit/source/game/src/pc_update_check.h:316"
       ],
       "default": "unset",
@@ -9344,12 +9355,12 @@
       "name": "RECOMP_SAVE_DIR",
       "files": [
         "kit/source/game/src/ma2_startup_policy.h:23",
-        "kit/source/game/src/main.c:1160",
-        "kit/source/game/src/main.c:1180",
-        "kit/source/game/src/main.c:145",
-        "kit/source/game/src/main.c:613",
-        "kit/source/game/src/main.c:986",
-        "kit/source/game/src/pc_native_settings.cpp:846",
+        "kit/source/game/src/main.c:1036",
+        "kit/source/game/src/main.c:1210",
+        "kit/source/game/src/main.c:1230",
+        "kit/source/game/src/main.c:148",
+        "kit/source/game/src/main.c:623",
+        "kit/source/game/src/pc_native_settings.cpp:848",
         "kit/source/game/src/pc_storage.c:662",
         "kit/source/game/src/pc_update_check.h:326",
         "kit/source/game/src/recomp_manual.c:1367",
@@ -9376,8 +9387,8 @@
     {
       "name": "RECOMP_SCALE_FILTER",
       "files": [
-        "kit/source/game/src/main.c:310",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:320",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:513",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2779",
         "kit/source/runtime/src/video/fb_present.c:804"
@@ -9391,7 +9402,7 @@
     {
       "name": "RECOMP_SCANOUT_DIAG",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4262"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4265"
       ],
       "default": "0",
       "purpose": "Control scanout diag in nv2a_pb_exec.c.",
@@ -9469,7 +9480,7 @@
     {
       "name": "RECOMP_SCENARIO_OPEN_EDITOR",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:3579"
+        "kit/source/game/src/scenario/ma2_scenario.c:3581"
       ],
       "default": "0",
       "purpose": "Control scenario open editor in ma2_scenario.c.",
@@ -9480,8 +9491,8 @@
     {
       "name": "RECOMP_SCENARIO_TRACE",
       "files": [
-        "kit/source/game/src/scenario/ma2_scenario.c:3736",
-        "kit/source/game/src/scenario/ma2_scenario.c:3769"
+        "kit/source/game/src/scenario/ma2_scenario.c:3738",
+        "kit/source/game/src/scenario/ma2_scenario.c:3771"
       ],
       "default": "0",
       "purpose": "Control scenario trace in ma2_scenario.c.",
@@ -9637,8 +9648,8 @@
     {
       "name": "RECOMP_SHADER_PRELOAD",
       "files": [
-        "kit/source/game/src/main.c:320",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:330",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:726"
       ],
       "default": "1",
@@ -9694,8 +9705,8 @@
     {
       "name": "RECOMP_SHOW_FPS",
       "files": [
-        "kit/source/game/src/main.c:316",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:326",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514",
         "kit/source/runtime/src/video/fb_present.c:958"
       ],
@@ -9708,8 +9719,8 @@
     {
       "name": "RECOMP_SPLITSCREEN",
       "files": [
-        "kit/source/game/src/main.c:274",
-        "kit/source/game/src/main.c:276",
+        "kit/source/game/src/main.c:284",
+        "kit/source/game/src/main.c:286",
         "kit/source/runtime/src/input/xinput_device.c:127"
       ],
       "default": "1",
@@ -9722,7 +9733,7 @@
       "name": "RECOMP_SPLITSCREEN_MENUS",
       "files": [
         "kit/source/game/src/bots/ma2_bots_ui.c:1163",
-        "kit/source/game/src/main.c:278"
+        "kit/source/game/src/main.c:288"
       ],
       "default": "0",
       "purpose": "Control splitscreen menus in ma2_bots_ui.c.",
@@ -9987,8 +9998,8 @@
     {
       "name": "RECOMP_TEST_CRASH",
       "files": [
-        "kit/source/game/src/main.c:1144",
-        "kit/source/game/src/main.c:1145"
+        "kit/source/game/src/main.c:1194",
+        "kit/source/game/src/main.c:1195"
       ],
       "default": "0",
       "purpose": "Control test crash in main.c.",
@@ -9999,7 +10010,7 @@
     {
       "name": "RECOMP_TEST_CRASH2",
       "files": [
-        "kit/source/game/src/main.c:1148"
+        "kit/source/game/src/main.c:1198"
       ],
       "default": "0",
       "purpose": "Control test crash2 in main.c.",
@@ -10076,8 +10087,8 @@
     {
       "name": "RECOMP_TEST_HANG",
       "files": [
-        "kit/source/game/src/main.c:1032",
-        "kit/source/game/src/main.c:1317"
+        "kit/source/game/src/main.c:1082",
+        "kit/source/game/src/main.c:1367"
       ],
       "default": "0",
       "purpose": "Control test hang in main.c.",
@@ -10088,7 +10099,7 @@
     {
       "name": "RECOMP_TEST_HANG_ASK_S",
       "files": [
-        "kit/source/game/src/main.c:920"
+        "kit/source/game/src/main.c:932"
       ],
       "default": "0",
       "purpose": "The freeze question comes 90 s after the [HANG] report; RECOMP_TEST_HANG_ASK_S shortens it (tests only).",
@@ -10423,7 +10434,7 @@
     {
       "name": "RECOMP_TEST_REPORT_BOX_YES",
       "files": [
-        "kit/source/game/src/main.c:678"
+        "kit/source/game/src/main.c:689"
       ],
       "default": "0",
       "purpose": "Control test report box yes in main.c.",
@@ -10434,7 +10445,7 @@
     {
       "name": "RECOMP_TEST_REPORT_UI",
       "files": [
-        "kit/source/game/src/main.c:612"
+        "kit/source/game/src/main.c:622"
       ],
       "default": "0",
       "purpose": "Control test report ui in main.c.",
@@ -10702,7 +10713,7 @@
     {
       "name": "RECOMP_TEXTURE_PACK_DIR",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:1429",
+        "kit/source/game/src/pc_native_settings.cpp:1431",
         "kit/source/game/src/pc_storage.c:388",
         "kit/source/runtime/src/kernel/nv2a_texture_pack.cpp:156"
       ],
@@ -10726,8 +10737,8 @@
     {
       "name": "RECOMP_TEXTURE_QUALITY",
       "files": [
-        "kit/source/game/src/main.c:318",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:328",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
       "default": "0",
@@ -10772,7 +10783,7 @@
     {
       "name": "RECOMP_TEX_STATE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4709"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4714"
       ],
       "default": "0",
       "purpose": "Control tex state in nv2a_pb_exec.c.",
@@ -10783,7 +10794,7 @@
     {
       "name": "RECOMP_TITLE_KEVENTS",
       "files": [
-        "kit/source/game/src/main.c:245",
+        "kit/source/game/src/main.c:255",
         "kit/source/runtime/src/kernel/kernel_bridge.c:7036"
       ],
       "default": "1",
@@ -10852,12 +10863,12 @@
     {
       "name": "RECOMP_UI_LIVE",
       "files": [
-        "kit/source/game/src/pc_native_settings.cpp:2060",
-        "kit/source/game/src/pc_native_settings.cpp:2179",
-        "kit/source/game/src/pc_native_settings.cpp:2196",
-        "kit/source/game/src/pc_native_settings.cpp:2203",
+        "kit/source/game/src/pc_native_settings.cpp:2062",
+        "kit/source/game/src/pc_native_settings.cpp:2181",
+        "kit/source/game/src/pc_native_settings.cpp:2198",
+        "kit/source/game/src/pc_native_settings.cpp:2205",
         "kit/source/game/src/pc_native_settings.cpp:364",
-        "kit/source/game/src/pc_native_settings.cpp:584",
+        "kit/source/game/src/pc_native_settings.cpp:586",
         "kit/source/runtime/src/video/fb_present.c:311",
         "kit/source/runtime/src/video/fb_present.c:823"
       ],
@@ -10938,7 +10949,7 @@
     {
       "name": "RECOMP_USB",
       "files": [
-        "kit/source/game/src/main.c:266",
+        "kit/source/game/src/main.c:276",
         "kit/source/runtime/src/usb/ohci.c:1296"
       ],
       "default": "1",
@@ -10983,7 +10994,7 @@
     {
       "name": "RECOMP_USB_NDP",
       "files": [
-        "kit/source/game/src/main.c:284",
+        "kit/source/game/src/main.c:294",
         "kit/source/runtime/src/usb/ohci.c:1303"
       ],
       "default": "unknown",
@@ -10995,8 +11006,8 @@
     {
       "name": "RECOMP_USB_PADS",
       "files": [
-        "kit/source/game/src/main.c:279",
-        "kit/source/game/src/main.c:286",
+        "kit/source/game/src/main.c:289",
+        "kit/source/game/src/main.c:296",
         "kit/source/runtime/src/usb/ohci.c:1305"
       ],
       "default": "unknown",
@@ -11008,7 +11019,7 @@
     {
       "name": "RECOMP_USB_PORT",
       "files": [
-        "kit/source/game/src/main.c:285",
+        "kit/source/game/src/main.c:295",
         "kit/source/runtime/src/usb/ohci.c:1131"
       ],
       "default": "unknown",
@@ -11042,7 +11053,7 @@
     {
       "name": "RECOMP_VBLANK",
       "files": [
-        "kit/source/game/src/main.c:246",
+        "kit/source/game/src/main.c:256",
         "kit/source/runtime/src/kernel/kernel_bridge.c:2669"
       ],
       "default": "1",
@@ -11121,8 +11132,8 @@
     {
       "name": "RECOMP_VSYNC",
       "files": [
-        "kit/source/game/src/main.c:311",
-        "kit/source/game/src/pc_native_settings.cpp:2228",
+        "kit/source/game/src/main.c:321",
+        "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:513",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2743"
       ],
@@ -11180,8 +11191,8 @@
     {
       "name": "RECOMP_WINDOW_HEIGHT",
       "files": [
-        "kit/source/game/src/main.c:294",
-        "kit/source/game/src/pc_native_settings.cpp:2227",
+        "kit/source/game/src/main.c:304",
+        "kit/source/game/src/pc_native_settings.cpp:2229",
         "kit/source/game/src/pc_settings.cpp:512",
         "kit/source/runtime/src/video/fb_present.c:769"
       ],
@@ -11194,8 +11205,8 @@
     {
       "name": "RECOMP_WINDOW_WIDTH",
       "files": [
-        "kit/source/game/src/main.c:293",
-        "kit/source/game/src/pc_native_settings.cpp:2227",
+        "kit/source/game/src/main.c:303",
+        "kit/source/game/src/pc_native_settings.cpp:2229",
         "kit/source/game/src/pc_settings.cpp:512",
         "kit/source/runtime/src/video/fb_present.c:768"
       ],
@@ -11208,7 +11219,7 @@
     {
       "name": "RECOMP_WINE_LOG_FILE",
       "files": [
-        "kit/source/game/src/main.c:144"
+        "kit/source/game/src/main.c:147"
       ],
       "default": "1",
       "purpose": "Wine/Proton only: 0 keeps the old rule (no own log file when stderr/stdout is already a file or pipe).",
