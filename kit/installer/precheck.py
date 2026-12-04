@@ -86,8 +86,13 @@ def read_stamp(dest):
     return j if isinstance(j, dict) else None    # a damaged record (not an object) counts as none
 
 def read_state(dest):
-    j = read_json(Path(dest) / '_work' / 'state.json')
-    return j if isinstance(j, dict) else None
+    """The unfinished run's saved progress, or None when there is none. A state.json that parses but is not an object is a
+    damaged record: an empty state, so the window still offers Resume (the engine then starts the steps again)."""
+    try:
+        j = json.loads((Path(dest) / '_work' / 'state.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    return j if isinstance(j, dict) else {'done': []}
 
 def remembered_install():
     """The folder of the last install this PC made (installer.json), if it still exists."""

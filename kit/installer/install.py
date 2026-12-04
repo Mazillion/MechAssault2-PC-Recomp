@@ -2092,8 +2092,13 @@ class Installer:
                 self.state = json.loads(state_file.read_text(encoding='utf-8'))
             except ValueError:
                 self.state = {'done': []}
-            if not isinstance(self.state, dict): self.state = {'done': []}             # a damaged record: started again
-            if not isinstance(self.state.get('done'), list): self.state['done'] = []
+            if not isinstance(self.state, dict) or not isinstance(self.state.get('done', []), list):
+                # 1.2.4: a damaged record (valid JSON, wrong shape). Only the damaged part is reset: an object keeps its other
+                # fields (update, previous, xiso), so a resumed update stays an update.
+                self.log('  (the saved progress could not be read; the install starts its steps again)')
+                if not isinstance(self.state, dict): self.state = {'done': []}
+                else: self.state['done'] = []
+            self.state.setdefault('done', [])
             self.log('Resuming the install in %s (finished steps are kept).' % self.dest)
             self.note_unclean_end()                # 1.1.6: the last run ended without a stop (power loss, shutdown, killed)?
             if not self.xiso and self.state.get('xiso'): self.xiso = Path(self.state['xiso'])

@@ -523,6 +523,16 @@ class Rerun(Base):
             self.assertEqual(seen, ['check', 'analyze'], repr(text))
             shutil.rmtree(self.tmp / 'Games')
 
+    def test_damaged_record_still_offers_resume(self):
+        # rel-124 (review #14): the window and the engine agree. A state.json that parses but is not an object is an
+        # unfinished install (Resume, which then starts the steps again), not a folder of other files.
+        for text in ('[]', 'null', '"x"', '7'):
+            dest = self.tmp / 'Games' / precheck.FOLDER_NAME
+            (dest / '_work').mkdir(parents=True); (dest / '_work' / 'state.json').write_text(text, encoding='utf-8')
+            self.assertEqual(precheck.read_state(dest), {'done': []}, text)
+            self.assertEqual(install.launcher_plan(dest), 'resume', text)
+            shutil.rmtree(self.tmp / 'Games')
+
     def test_finished_steps_are_kept(self):
         seen = []
         self.resume(json.dumps({'done': ['analyze'], 'kit_id': install.KIT_ID, 'release': install.RELEASE['release_executable_sha256']}), seen)
