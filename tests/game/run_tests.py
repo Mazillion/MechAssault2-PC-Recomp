@@ -30,7 +30,7 @@ TESTS = {
     'xinput_slot_test': ([RT / 'platform' / 'pc_frontend.c', SDLP], 'xinput.lib user32.lib gdi32.lib', '/O1'),
     'translate_path_test': ([], 'user32.lib shell32.lib ole32.lib', '/O1'),   # static-fix: long paths fail instead of ending the process
     'save_atomic_test': ([], 'user32.lib', '/O1'),          # atomic saves in the Xbox file layer (kernel_file.c)
-    'atomic_file_test': ([GAME / 'bots' / 'ma2_bot_nav.c'], 'user32.lib shell32.lib ole32.lib', '/O1'),   # host files written whole (atomic_file.h, pc_settings.ini)
+    'atomic_file_test': ([GAME / 'bots' / 'ma2_bot_nav.c'], 'user32.lib shell32.lib ole32.lib advapi32.lib', '/O1'),   # host files written whole (atomic_file.h, pc_settings.ini)
     # 12-04 rt-tests-2: hand-written runtime and game modules that had no test
     'log_redact_test': ([], 'user32.lib', '/O1', [(RT / 'kernel' / 'kernel_thunks.c',
                         ['log_replace', 'xbox_log_redactw', 'xbox_log_redact', 'xbox_log_path', 'xbox_log_pathw'])]),

@@ -392,6 +392,17 @@ static void part_d(void)
     check(ma2_pc_ini_whole(w) == 1, "D UTF-8 BOM before the first section: whole");
     put_text(ini, "\xFF\xFE[\0D\0]\0", 8);
     check(ma2_pc_ini_whole(w) == 1, "D UTF-16 file: whole");
+    /* parser-fuzz-1204: a BOM alone no longer makes a file whole; its UTF-16 text must be an ini */
+    put_text(ini, "\xFF\xFE", 2);
+    check(ma2_pc_ini_whole(w) == 0, "D UTF-16 BOM only: damaged");
+    put_text(ini, "\xFF\xFEx\0=\0" "1\0", 8);
+    check(ma2_pc_ini_whole(w) == 0, "D UTF-16 BOM, no section: damaged");
+    put_text(ini, "\xFF\xFE[\0D\0]\0" "A", 9);
+    check(ma2_pc_ini_whole(w) == 0, "D UTF-16 BOM, half a unit: damaged");
+    put_text(ini, "\xFF\xFE[\0D\0]\0\0\0", 10);
+    check(ma2_pc_ini_whole(w) == 0, "D UTF-16 BOM, a NUL unit: damaged");
+    put_text(ini, "\xFF\xFE\r\0\n\0[\0D\0]\0", 12);
+    check(ma2_pc_ini_whole(w) == 1, "D UTF-16 BOM, a blank line before the section: whole");
     {   /* fuzz2: Windows' profile functions take a file for Unicode by its contents (IsTextUnicode) and write their keys in
          * UTF-16 with no BOM. Such a file has NUL bytes but is whole: never removed or replaced (it was, on the next start) */
         static const wchar_t u16[] = L"[Display]\r\nWindowWidth=1600\r\nVSync=1\r\n\r\n[Input]\r\nInvertY=1\r\n";

@@ -8,6 +8,7 @@
 #include <shlobj.h>
 #include <winioctl.h>
 #include <dxgi1_6.h>
+#pragma comment(lib, "advapi32.lib")   /* IsTextUnicode (ma2_pc_ini_whole) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -274,8 +275,8 @@ static int ini_whole_utf16(const unsigned char *b, DWORD n)
     return section;
 }
 
-/* 1 = the file reads as an ini (some text and a [section]; UTF-16 with a BOM counts as whole, and UTF-16 without one when
- * it is whole as UTF-16), 0 = damaged (empty, zero-filled, NUL bytes, no section), -1 = absent. Only a read that worked can
+/* 1 = the file reads as an ini (some text and a [section]; UTF-16, with a BOM or without, when it is whole as UTF-16:
+ * a [section], no NUL, whole units), 0 = damaged (empty, zero-filled, NUL bytes, no section), -1 = absent. Only a read that worked can
  * say "damaged": a file that cannot be opened or read right now (another program writing it holds a byte-range lock, a
  * sharing violation, a disk hiccup) counts as whole and is left alone (release review S2); the read is retried briefly first. */
 int ma2_pc_ini_whole(const wchar_t *path)
@@ -297,7 +298,10 @@ int ma2_pc_ini_whole(const wchar_t *path)
     }
     if (!read) result = 1;                               /* unreadable right now: not "damaged" */
     else if (got) {
-        if (got >= 2 && (unsigned char)buffer[0] == 0xFF && (unsigned char)buffer[1] == 0xFE) result = 1;
+        /* UTF-16 with a BOM: whole only when its text after the BOM is (a [section], no NUL, whole units); before 1.2.4
+         * any file starting FF FE counted as whole, so a damaged one was kept and Windows read no keys from it (fuzz2) */
+        if (got >= 2 && (unsigned char)buffer[0] == 0xFF && (unsigned char)buffer[1] == 0xFE)
+            result = ini_whole_utf16((const unsigned char *)buffer + 2, got - 2);
         else {
             result = 1;
             for (DWORD i = 0; i < got; i++) {
@@ -306,7 +310,9 @@ int ma2_pc_ini_whole(const wchar_t *path)
                 if (buffer[i] == '[' && line_start) section = 1;
             }
             if (!section) result = 0;
-            if (!result) result = ini_whole_utf16((const unsigned char *)buffer, got);
+            /* parser-fuzz-1204: only a file Windows itself takes for Unicode (the profile functions' own test): a byte file
+             * with NULs that merely parses as UTF-16 got ANSI keys appended by the next save and read as damaged then */
+            if (!result && ini_whole_utf16((const unsigned char *)buffer, got) && IsTextUnicode(buffer, (int)got, NULL)) result = 1;
         }
     }
     ReleaseSRWLockExclusive(&lock);

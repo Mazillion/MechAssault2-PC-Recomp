@@ -86,6 +86,20 @@ static int any_with_suffix(const WCHAR *dir, const WCHAR *suffix)
     return found;
 }
 
+/* An independent reading of "a UTF-16 ini" (1.2.4): whole units, no NUL unit, a [ at the start of a line. A file that starts
+ * with the UTF-16 BOM must meet it to count as whole (before, any FF FE file did, so a damaged one was kept). */
+static int utf16_ini_ok(const unsigned char *s, size_t n)
+{
+    int section = 0;
+    if (n % 2) return 0;
+    for (size_t i = 0; i < n; i += 2) {
+        unsigned c = s[i] | (unsigned)s[i + 1] << 8;
+        if (!c) return 0;
+        if (c == '[' && (i == 0 || (s[i - 2] == '\n' && !s[i - 1]))) section = 1;
+    }
+    return section;
+}
+
 static void check_ini(const WCHAR *dir, const unsigned char *m, size_t nm, int have_m, const unsigned char *b, size_t nb, int have_b,
                       int leftovers, int save_after)
 {
@@ -103,6 +117,8 @@ static void check_ini(const WCHAR *dir, const unsigned char *m, size_t nm, int h
     }
     if (!WideCharToMultiByte(CP_ACP, 0, path, -1, narrow, sizeof narrow, NULL, NULL)) abort();
     int wm = ma2_pc_ini_whole(path), wb = ma2_pc_ini_whole(bak);
+    if (have_m && nm >= 2 && m[0] == 0xFF && m[1] == 0xFE && wm == 1 && !utf16_ini_ok(m + 2, nm - 2))
+        FAIL("a UTF-16 pc_settings.ini (BOM) that is not a whole ini was judged whole");
     unsigned char *before = slurp(path, &n0), *bk0 = slurp(bak, &nbk);
     ma2_pc_ini_repair(narrow);
     unsigned char *after = slurp(path, &n1), *bk1 = slurp(bak, &nbk), *as = slurp(aside, &nas);
