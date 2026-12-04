@@ -1196,6 +1196,9 @@ Ma2Nav *ma2_nav_load_text(const char *text, size_t len)
                 q = end; k++;
             }
             if (k >= 6) {                       /* node header */
+                /* a damaged file (or cache) with nan, inf or far-off positions: the spatial hash in nav_finalize
+                 * would index outside its grid or never fit; the graph is generated instead */
+                if (!(fabs(v[3]) < 1e6 && fabs(v[4]) < 1e6 && fabs(v[5]) < 1e6)) goto fail;
                 if (n == cap) {
                     int nc = cap * 2;
                     int *a = (int *)realloc(ids, (size_t)nc * sizeof(int));
@@ -1253,6 +1256,7 @@ Ma2Nav *ma2_nav_load_text(const char *text, size_t len)
                 { IdPair *b0 = pairs; while (f > b0 && (f - 1)->id == key.id) f--; }
                 j = f->idx;
                 if (j == i) continue;                       /* self link */
+                if (w - nv->adj_start[i] >= 64) break;     /* retail nodes have at most 30 links; the duplicate check is quadratic */
                 { int k; for (k = nv->adj_start[i]; k < w; k++) if (nv->adj[k] == j) { dup = 1; break; } }
                 if (dup) continue;
                 nv->adj[w++] = j;
