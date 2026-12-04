@@ -1522,29 +1522,12 @@ static const ma2_cg_mem g_cg_mem = { 0, cg_ok, cg_rd };
 int ma2_clone_guard(uint32_t self, uint32_t src, uint32_t sp)
 {
     static int on = -1;
-    static long hits = 0, test_at = 0, calls = 0;
-    uint32_t b, e, keep_b = 0, keep_e = 0;
-    int why, test = 0;
-    if (on < 0) {
-        const char *t = getenv("RECOMP_TEST_CLONE_BAD");
-        on = dot_env("RECOMP_CLONE_GUARD", 1);
-        test_at = t && *t ? atol(t) : 0;
-    }
-    if (test_at > 0 && ++calls == test_at && cg_ok(0, src + MA2_CG_BEGIN, 8)) {
-        /* test hook: the source set's list words become the Rush Hour ones (end 5064384 bytes before begin) */
-        keep_b = cg_rd(0, src + MA2_CG_BEGIN); keep_e = cg_rd(0, src + MA2_CG_END); test = 1;
-        *(volatile uint32_t *)(g_xbox_mem_offset + src + MA2_CG_BEGIN) = keep_b + 5064384u;
-        *(volatile uint32_t *)(g_xbox_mem_offset + src + MA2_CG_END) = keep_b;
-        fprintf(stderr, "[CLONE-GUARD] test: copy #%ld (set %08X from %08X): the source list is now %08X..%08X, guard %s\n",
-                calls, self, src, keep_b + 5064384u, keep_b, on ? "on" : "off");
-        fflush(stderr);
-    }
+    static long hits = 0;
+    uint32_t b, e;
+    int why;
+    if (on < 0) on = dot_env("RECOMP_CLONE_GUARD", 1);
     if (!on) return 0;
     why = ma2_clone_guard_check(&g_cg_mem, src, &b, &e);
-    if (test) {                                     /* the made-up range was only for the check: give the set its list back */
-        *(volatile uint32_t *)(g_xbox_mem_offset + src + MA2_CG_BEGIN) = keep_b;
-        *(volatile uint32_t *)(g_xbox_mem_offset + src + MA2_CG_END) = keep_e;
-    }
     if (why == MA2_CG_COPY) return 0;
     if (++hits <= 8 || !(hits & 255)) {
         fprintf(stderr, "[CLONE-GUARD] skipped an entity-set copy (#%ld, %s): set %08X vt %08X from %08X vt %08X "

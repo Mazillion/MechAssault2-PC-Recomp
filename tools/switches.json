@@ -7014,7 +7014,7 @@
       "name": "RECOMP_CACHE_NAMESPACE",
       "files": [
         "kit/source/game/src/main.c:1118",
-        "kit/source/game/src/pc_storage.c:635",
+        "kit/source/game/src/pc_storage.c:651",
         "kit/source/runtime/src/kernel/kernel_path.c:489"
       ],
       "default": "1",
@@ -7026,7 +7026,7 @@
     {
       "name": "RECOMP_CACHE_PRUNE",
       "files": [
-        "kit/source/game/src/pc_storage.c:635"
+        "kit/source/game/src/pc_storage.c:651"
       ],
       "default": "1",
       "purpose": "Control cache prune in pc_storage.c.",
@@ -7121,6 +7121,17 @@
       "purpose": "Control cine trace uid in ma2_cinematic.c.",
       "area": "video",
       "kind": "debug",
+      "review": true
+    },
+    {
+      "name": "RECOMP_CLONE_GUARD",
+      "files": [
+        "kit/source/game/src/recomp_manual.c:1528"
+      ],
+      "default": "1",
+      "purpose": "CloneGuard (default on): an entity set never copies a member list whose end lies before its begin (Rush Hour Base War froze on HeapAlloc of -5064384 bytes); 0 = up to 1.2.3.",
+      "area": "debug",
+      "kind": "setting",
       "review": true
     },
     {
@@ -7463,7 +7474,7 @@
     {
       "name": "RECOMP_EFFECT_TRACE",
       "files": [
-        "kit/source/runtime/src/input/xinput_device.c:561",
+        "kit/source/runtime/src/input/xinput_device.c:565",
         "kit/source/runtime/src/kernel/nv2a_pb_exec.c:767"
       ],
       "default": "0",
@@ -7634,7 +7645,7 @@
     {
       "name": "RECOMP_FIRSTRUN",
       "files": [
-        "kit/source/game/src/pc_storage.c:351"
+        "kit/source/game/src/pc_storage.c:367"
       ],
       "default": "1",
       "purpose": "Control firstrun in pc_storage.c.",
@@ -7645,7 +7656,7 @@
     {
       "name": "RECOMP_FIRSTRUN_HW",
       "files": [
-        "kit/source/game/src/pc_storage.c:351"
+        "kit/source/game/src/pc_storage.c:367"
       ],
       "default": "1",
       "purpose": "Control firstrun hw in pc_storage.c.",
@@ -7656,7 +7667,7 @@
     {
       "name": "RECOMP_FIRSTRUN_TEST",
       "files": [
-        "kit/source/game/src/pc_storage.c:487"
+        "kit/source/game/src/pc_storage.c:503"
       ],
       "default": "0",
       "purpose": "Control firstrun test in pc_storage.c.",
@@ -7678,7 +7689,7 @@
     {
       "name": "RECOMP_FIX_CAM_SLOT_RESTORE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1740"
+        "kit/source/game/src/recomp_manual.c:1773"
       ],
       "default": "1",
       "purpose": "Control fix cam slot restore in recomp_manual.c.",
@@ -8316,7 +8327,7 @@
         "kit/source/game/src/main.c:321",
         "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:514",
-        "kit/source/runtime/src/input/xinput_device.c:688",
+        "kit/source/runtime/src/input/xinput_device.c:692",
         "kit/source/runtime/src/usb/usb_gamepad.c:642"
       ],
       "default": "1",
@@ -8329,8 +8340,8 @@
       "name": "RECOMP_KEYBOARD_LAYOUT",
       "files": [
         "kit/source/game/src/main.c:327",
-        "kit/source/runtime/src/input/xinput_device.c:846",
-        "kit/source/runtime/src/input/xinput_device.c:932"
+        "kit/source/runtime/src/input/xinput_device.c:850",
+        "kit/source/runtime/src/input/xinput_device.c:936"
       ],
       "default": "0",
       "purpose": "Control keyboard layout in main.c.",
@@ -8341,7 +8352,7 @@
     {
       "name": "RECOMP_KEY_DIAG_NORM",
       "files": [
-        "kit/source/runtime/src/input/xinput_device.c:729"
+        "kit/source/runtime/src/input/xinput_device.c:733"
       ],
       "default": "1",
       "purpose": "Override [Input] DiagonalNormalise pipeline switch.",
@@ -8408,7 +8419,7 @@
     {
       "name": "RECOMP_LENS_FREEZE_FIX",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1613"
+        "kit/source/game/src/recomp_manual.c:1646"
       ],
       "default": "1",
       "purpose": "Control lens freeze fix in recomp_manual.c.",
@@ -8419,7 +8430,7 @@
     {
       "name": "RECOMP_LENS_TRACE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1542"
+        "kit/source/game/src/recomp_manual.c:1575"
       ],
       "default": "0",
       "purpose": "Control lens trace in recomp_manual.c.",
@@ -8554,7 +8565,7 @@
       "name": "RECOMP_MOUSE_GUEST_POLL",
       "files": [
         "kit/source/game/src/main.c:290",
-        "kit/source/runtime/src/input/xinput_device.c:788"
+        "kit/source/runtime/src/input/xinput_device.c:792"
       ],
       "default": "1",
       "purpose": "Control mouse guest poll in main.c.",
@@ -8568,7 +8579,7 @@
         "kit/source/game/src/main.c:323",
         "kit/source/game/src/pc_native_settings.cpp:2228",
         "kit/source/game/src/pc_settings.cpp:514",
-        "kit/source/runtime/src/input/xinput_device.c:770"
+        "kit/source/runtime/src/input/xinput_device.c:774"
       ],
       "default": "100",
       "purpose": "Override [Input] MouseSensitivity setting from environment.",
@@ -8933,8 +8944,8 @@
       "name": "RECOMP_PC_SETTINGS_INI",
       "files": [
         "kit/source/game/src/bots/ma2_bots_core.c:1247",
-        "kit/source/game/src/pc_storage.c:470",
-        "kit/source/game/src/pc_storage.c:482"
+        "kit/source/game/src/pc_storage.c:486",
+        "kit/source/game/src/pc_storage.c:498"
       ],
       "default": "unknown",
       "purpose": "Control pc settings ini in ma2_bots_core.c.",
@@ -9172,7 +9183,7 @@
     {
       "name": "RECOMP_RAY_SORT_GUARD",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1518"
+        "kit/source/game/src/recomp_manual.c:1551"
       ],
       "default": "1",
       "purpose": "Control ray sort guard in recomp_manual.c.",
@@ -9263,7 +9274,7 @@
     {
       "name": "RECOMP_RUMBLE",
       "files": [
-        "kit/source/runtime/src/input/xinput_device.c:1159"
+        "kit/source/runtime/src/input/xinput_device.c:1216"
       ],
       "default": "1",
       "purpose": "Silent owned probes still retire the guest USB transfer normally.",
@@ -9274,9 +9285,9 @@
     {
       "name": "RECOMP_RUMBLE_TRACE",
       "files": [
-        "kit/source/runtime/src/input/xinput_device.c:1161",
-        "kit/source/runtime/src/input/xinput_device.c:561",
-        "kit/source/runtime/src/input/xinput_device.c:598"
+        "kit/source/runtime/src/input/xinput_device.c:1218",
+        "kit/source/runtime/src/input/xinput_device.c:565",
+        "kit/source/runtime/src/input/xinput_device.c:602"
       ],
       "default": "0",
       "purpose": "Control rumble trace in xinput_device.c.",
@@ -9305,7 +9316,7 @@
         "kit/source/game/src/main.c:613",
         "kit/source/game/src/main.c:986",
         "kit/source/game/src/pc_native_settings.cpp:846",
-        "kit/source/game/src/pc_storage.c:646",
+        "kit/source/game/src/pc_storage.c:662",
         "kit/source/game/src/pc_update_check.h:326",
         "kit/source/game/src/recomp_manual.c:1264",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:160",
@@ -9665,7 +9676,7 @@
       "files": [
         "kit/source/game/src/main.c:274",
         "kit/source/game/src/main.c:276",
-        "kit/source/runtime/src/input/xinput_device.c:123"
+        "kit/source/runtime/src/input/xinput_device.c:127"
       ],
       "default": "1",
       "purpose": "Override [Debug] SplitScreen setting from environment.",
@@ -9688,7 +9699,7 @@
     {
       "name": "RECOMP_SPLIT_GUEST_LOST_PAUSE",
       "files": [
-        "kit/source/runtime/src/input/xinput_device.c:1035"
+        "kit/source/runtime/src/input/xinput_device.c:1039"
       ],
       "default": "1",
       "purpose": "1.2.4: a split-screen guest's pad lost in play pauses the match with the guest's pause menu; 0 = the match runs on (1.2.3).",
@@ -10266,7 +10277,7 @@
     {
       "name": "RECOMP_TEST_LENS_FREEZE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1711"
+        "kit/source/game/src/recomp_manual.c:1744"
       ],
       "default": "0.0",
       "purpose": "Control test lens freeze in recomp_manual.c.",
@@ -10367,7 +10378,7 @@
     {
       "name": "RECOMP_TEST_RAY_SORT_NAN",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1517"
+        "kit/source/game/src/recomp_manual.c:1550"
       ],
       "default": "unknown",
       "purpose": "Control test ray sort nan in recomp_manual.c.",
@@ -10658,7 +10669,7 @@
       "name": "RECOMP_TEXTURE_PACK_DIR",
       "files": [
         "kit/source/game/src/pc_native_settings.cpp:1429",
-        "kit/source/game/src/pc_storage.c:372",
+        "kit/source/game/src/pc_storage.c:388",
         "kit/source/runtime/src/kernel/nv2a_texture_pack.cpp:156"
       ],
       "default": "unset",
@@ -10881,7 +10892,7 @@
     {
       "name": "RECOMP_UPLOAD_TRACE",
       "files": [
-        "kit/source/runtime/src/input/xinput_device.c:561",
+        "kit/source/runtime/src/input/xinput_device.c:565",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:159"
       ],
       "default": "0",

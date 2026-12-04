@@ -31,8 +31,6 @@ class CloneGuard(unittest.TestCase):
     def test_switch_and_helper(self):
         src = (SRC / 'recomp_manual.c').read_text(encoding='utf-8')
         self.assertIn('dot_env("RECOMP_CLONE_GUARD", 1)', src)
-        self.assertIn('getenv("RECOMP_TEST_CLONE_BAD")', src)       # test hook: the Rush Hour range at the n-th copy
-        self.assertIn('keep_b + 5064384u', src)
         self.assertIn('int ma2_clone_guard(uint32_t self, uint32_t src, uint32_t sp)', src)
         (SRC / 'ma2_clone_guard.h').read_bytes().decode('ascii')
         self.assertIn('\\n"', src[src.index('[CLONE-GUARD] skipped'):][:400])  # the log line ends with its own line end
