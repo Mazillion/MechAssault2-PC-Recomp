@@ -140,12 +140,35 @@ static recomp_func_t resolve(uint32_t va)
     return f;
 }
 
+/* DeadThisGuard for the bots' own guest calls (RECOMP_DEAD_THIS_GUARD, default on; 0 = up to 1.2.3): a destroyed entity
+ * is never called. MoeEntity_Dtor leaves vtable 0x004643A4 in it (ma2_clone_guard.h); that vtable has 10 slots, and
+ * slot 0x6C (the max health actor_int reads) is MoeEntitySet_CloneProps: the bots' health read of a destroyed unit was
+ * the Rush Hour Base War freeze (HeapAlloc of -5064384 bytes; [CLONE-GUARD] named the bots' site 000C8C2A). The call
+ * reports not-ok, so the caller uses its fallback; player_actor skips such an entity. One [DEAD-THIS] line per refusal
+ * (the first 8, then every 1024th). */
+#define BOT_DEAD_VT 0x004643A4u
+static int bot_dead_entity(uint32_t obj, uint32_t vt, uint32_t slot, uint32_t site)
+{
+    static int on = -1;
+    static long hits;
+    if (vt != BOT_DEAD_VT) return 0;
+    if (on < 0) on = env_int("RECOMP_DEAD_THIS_GUARD", 1);
+    if (!on) return 0;
+    if (++hits <= 8 || !(hits & 1023)) {
+        fprintf(stderr, "[DEAD-THIS] bots: refused call #%ld to slot %X (site %08X) on destroyed entity %08X (class %08X)\n",
+                hits, slot, site, obj, gva_ok(obj + 0x28, 4) ? MEM32(obj + 0x28) : 0);
+        fflush(stderr);
+    }
+    return 1;
+}
+
 /* thiscall, no stack arguments, int result in eax. */
 static uint32_t vcall0(uint32_t obj, uint32_t slot, uint32_t ret_site, int *ok)
 {
     if (ok) *ok = 0;
     if (!gva_ok(obj, 4)) return 0;
     uint32_t vt = MEM32(obj);
+    if (bot_dead_entity(obj, vt, slot, ret_site)) return 0;
     if (!gva_ok(vt, slot + 4)) return 0;
     recomp_func_t f = resolve(MEM32(vt + slot));
     if (!f) return 0;
@@ -2078,7 +2101,7 @@ static uint32_t player_actor(uint32_t p)
     if (!g_cls.corporeal) return 0;
     uint32_t e = MEM32(p + 0xC);
     for (int n = 0; n < 64 && gva_ok(e, 0x30); n++, e = MEM32(e + 8))
-        if (gva_ok(MEM32(e), 0x58) && is_kind(e, g_cls.corporeal)) {
+        if (gva_ok(MEM32(e), 0x58) && !bot_dead_entity(e, MEM32(e), 0, 0) && is_kind(e, g_cls.corporeal)) {
             /* RECOMP_BOT_KIDS_DIAG=1 (test only): [BOT-KIDS] the player's children (and the first one's)
              * when its actor is a plain MACorporeal (the NeuroHack-victim placeholder, see actor_kind). */
             static int diag = -1, dumps;

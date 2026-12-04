@@ -53,6 +53,19 @@ class CloneGuard(unittest.TestCase):
         self.assertIn('int ma2_dead_this_call(uint32_t self, uint32_t va, uint32_t site)', src)
         self.assertIn('0x000B7000u', src[src.index('k_dead_vt_code'):][:900])   # CloneProps: the Rush Hour target
 
+    def test_bots_never_call_a_destroyed_entity(self):
+        bots = SRC / 'bots'
+        core = (bots / 'ma2_bots_core.c').read_text(encoding='utf-8')
+        obj = (bots / 'ma2_bot_objective.c').read_text(encoding='utf-8')
+        self.assertIn('#define BOT_DEAD_VT 0x004643A4u', core)
+        self.assertIn('env_int("RECOMP_DEAD_THIS_GUARD", 1)', core)
+        for name, text in (('vcall0', core), ('vcall1', obj)):          # every bots' virtual-call helper
+            body = text[text.index('static uint32_t %s(' % name):][:600]
+            self.assertIn('if (bot_dead_entity(obj, vt, slot, ret_site)) return 0;', body, name)
+            self.assertLess(body.index('bot_dead_entity'), body.index('resolve('), name)   # before the call is resolved
+        pa = core[core.index('static uint32_t player_actor('):][:400]
+        self.assertIn('!bot_dead_entity(e, MEM32(e), 0, 0)', pa)
+
     def test_switch_and_helper(self):
         src = (SRC / 'recomp_manual.c').read_text(encoding='utf-8')
         self.assertIn('dot_env("RECOMP_CLONE_GUARD", 1)', src)

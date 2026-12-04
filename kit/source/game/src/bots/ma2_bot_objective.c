@@ -8,6 +8,7 @@ static uint32_t vcall1(uint32_t obj, uint32_t slot, uint32_t arg, uint32_t ret_s
     if (ok) *ok = 0;
     if (!gva_ok(obj, 4)) return 0;
     uint32_t vt = MEM32(obj);
+    if (bot_dead_entity(obj, vt, slot, ret_site)) return 0;          /* a destroyed entity (ma2_bots_core.c) */
     if (!gva_ok(vt, slot + 4)) return 0;
     recomp_func_t f = resolve(MEM32(vt + slot));
     if (!f) return 0;
