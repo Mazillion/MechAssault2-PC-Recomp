@@ -139,6 +139,26 @@ class Paths(Base):
         self.assertEqual((dst / 'Movie' / '60' / 'MAIntro.bik').read_bytes(), b'bik' * 100)
 
 
+class WindowNotice(Base):
+    """The window's Setup screen: a too-long folder shows the notice and INSTALL is not offered (transparent off-screen window)."""
+    def test_setup_shows_the_too_long_notice(self):
+        import rig
+        from rig import pump, until
+        root, app = rig.make(scale=1.0); pump(root, 0.4)
+        self.addCleanup(lambda: app.close())
+        dest = self.long_dir(precheck.GAME_PATH_MAX + 20)
+        with mock.patch.object(precheck, 'long_paths_enabled', lambda: True):
+            app.set_dest(str(dest)); self.assertTrue(until(root, lambda: app.folder is not None, 20))
+            app.disc = str(self.tmp / 'disc.xiso'); app.image = precheck.ImageResult(True, 'ok', '', '', {})
+            app.facts['compiler'] = {'state': 'ready'}; app.facts['sac'] = None
+            app.render(); pump(root, 0.3)
+        self.assertEqual(app.folder.first_error().code, 'toolong')
+        cv = app.cv
+        text = ' | '.join(cv.itemcget(i, 'text') for i in cv.find_withtag('s') if cv.type(i) == 'text')
+        self.assertIn(precheck.TOOLONG_TEXT % (220, 200), text)
+        self.assertFalse(app.primary.text == 'INSTALL' and app.primary.enabled)
+
+
 # ---------------------------------------------------------------------------------------------------- locale
 class Locale(unittest.TestCase):
     def setUp(self):
