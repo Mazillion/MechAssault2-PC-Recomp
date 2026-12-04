@@ -867,10 +867,12 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *info)
     }
     ma2_pc_sticky_keys(0);
     written = write_dump("crash", info, path, sizeof(path));
+    ma2_log_crash_prepare();   /* 1.2.4 review 124d AL-2: a crashed log thread cannot carry the [CRASH] line: direct writes */
     fprintf(stderr, "[CRASH] code=0x%08lX dump=%s ok=%d\n",
             info && info->ExceptionRecord ? info->ExceptionRecord->ExceptionCode : 0, path, written);
     fflush(stderr);
-    ma2_log_flush(5000);   /* 1.2.4: the [CRASH] line in the file, as when it was written directly (bounded) */
+    if (!ma2_log_flush(5000))   /* 1.2.4: the [CRASH] line in the file, as when it was written directly (bounded) */
+        ma2_log_rescue();       /* a reader that stopped taking lines: direct writes for the [REPORT] lines that follow */
     if (report_ui_wanted()) {
         /* 1.1.6: the report helper (Send report); the 1.1.5 box only if it cannot start. The health line
          * first, so the sent log ends with the audio and frame-time counters of this moment. */

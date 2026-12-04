@@ -6,6 +6,11 @@
  *   exit   - the writer is held and ExitProcess follows the last fprintf at once: every line is still in the file
  *   sync   - RECOMP_LOG_SYNC=1: no thread, stderr untouched (1.2.3 writes)
  *   fail N - start-up step N fails: no thread, stderr untouched and still writing straight to the file
+ *   reader 0/1 - after start-up the reader ends (0) or stops taking bytes (1): back to direct writes, no fprintf
+ *            waits for good, every line once and in order, one [LOG] line says why (review 124d AL-1)
+ *   crash 0/1 - the crash filter runs on the reader (0) or writer (1) thread: its [CRASH] line reaches the file (AL-2)
+ *   abort  - the SIGABRT handler is in place and flushes: lines held in the ring when abort() comes reach the file (AL-3)
+ *   inflight - ExitProcess while the writer has recorded a write but not made it: that chunk is written once (AL-4)
  * Each case runs in a child process (the module starts once per process). */
 #include "pc_log_async.c"
 
@@ -181,6 +186,125 @@ static int case_direct(const char *path, int fail)
     return failures;
 }
 
+/* ---- review 124d: fallback to direct writes after start-up, crash on a log thread, abort, a write cut by exit ---- */
+/* Lines "[<tag>] line NNNNN" must be 0..want-1, each once, in order; *notes counts "[LOG] direct writes from here"
+ * lines containing `why`; any other line is bad. */
+static int seq_check(const char *path, const char *tag, int want, const char *why, int *notes, const char *extra)
+{
+    size_t size, tl = strlen(tag); char *data = slurp(path, &size), *p; int n = 0, bad = 0, v, extras = 0;
+    *notes = 0;
+    for (p = data; p && *p; ) {
+        char *e = strchr(p, '\n');
+        if (!e) { bad++; printf("%s: no line end at the end\n", tag); break; }
+        if (p[0] == '[' && !strncmp(p + 1, tag, tl) && sscanf(p + tl + 2, " line %d", &v) == 1) {
+            if (v != n && !bad++) printf("%s: line %d where %d was due\n", tag, v, n);
+            n = v + 1;
+        } else if (!strncmp(p, "[LOG] direct writes from here (", 31) && strstr(p, why) && strstr(p, why) < e) (*notes)++;
+        else if (extra && !strncmp(p, extra, strlen(extra))) extras++;
+        else if (!bad++) printf("%s: unexpected line %.60s\n", tag, p);
+        p = e + 1;
+    }
+    if (n != want || bad) {
+        char keep[MAX_PATH];
+        snprintf(keep, sizeof keep, "%s.%s.fail.log", path, tag);
+        printf("%s: next due %d of %d, %d bad; the file is kept as %s\n", tag, n, want, bad, keep);
+        CopyFileA(path, keep, FALSE);
+    }
+    free(data);
+    return n == want && !bad ? 1 + extras : 0;
+}
+static int wait_off(DWORD ms) { DWORD t0 = GetTickCount(); while (ma2_log_async_on() && GetTickCount() - t0 < ms) Sleep(5); return !ma2_log_async_on(); }
+static DWORD worst_line(const char *tag, int from, int to)
+{
+    DWORD worst = 0; int i;
+    for (i = from; i < to; i++) {
+        DWORD s = GetTickCount();
+        fprintf(stderr, "[%s] line %05d after the log thread broke, three pipes' worth in all\n", tag, i);
+        if (GetTickCount() - s > worst) worst = GetTickCount() - s;
+        if (!(i % 64)) Sleep(1);
+    }
+    return worst;
+}
+/* stop: the reader leaves its loop as on a read error. stuck: it stops taking bytes (the watchdog finds it). */
+static int case_reader(const char *path, int stuck)
+{
+    const char *tag = stuck ? "STUCK" : "STOP";
+    DWORD worst; int notes;
+    to_file(path);
+    check(ma2_log_async_start() == 1, "reader: the thread starts");
+    worst_line(tag, 0, 200);
+    check(ma2_log_flush(5000) == 1, "reader: flush before the fault");
+    if (stuck) g_ma2_log_test_reader_stuck = 1; else g_ma2_log_test_reader_stop = 1;
+    worst = worst_line(tag, 200, 4200);   /* about 300 KB: the 64 KB pipe would hold the writer for good */
+    printf("%s: the slowest fprintf %lu ms\n", tag, worst);
+    check(worst < (stuck ? 8000u : 3000u), "reader: no fprintf waits for good (watchdog / reader exit)");
+    check(wait_off(8000), "reader: back to direct writes");
+    check(GetFileType((HANDLE)_get_osfhandle(_fileno(stderr))) == FILE_TYPE_DISK && ma2_log_flush(10) == 1, "reader: stderr is the file again");
+    fprintf(stderr, "[%s] line %05d after the log thread broke, three pipes' worth in all\n", tag, 4200);
+    check(seq_check(path, tag, 4201, stuck ? "the log reader stopped taking lines" : "the log reader stopped, error 109", &notes, NULL) && notes == 1,
+          "reader: every line once, in order, and one [LOG] line says why");
+    {   char hang[512]; ma2_log_hang_lines(hang, sizeof hang);
+        check(strstr(hang, "off, direct writes") != NULL, "reader: [HANG] says direct writes"); }
+    return failures;
+}
+/* crash: the crash filter runs on the reader (0) or the writer (1) thread */
+static void crash_on_log_thread(void)
+{
+    ma2_log_crash_prepare();
+    fprintf(stderr, "[CRASH] code=0xC0000005 on a log thread\n");
+    fflush(stderr);
+    ma2_log_flush(5000);
+}
+static int case_crash(const char *path, int writer)
+{
+    int notes, r;
+    to_file(path);
+    check(ma2_log_async_start() == 1, "crash: the thread starts");
+    worst_line("CRASH", 0, 2000);
+    ma2_log_crash_prepare();   /* not on a log thread: nothing changes */
+    check(ma2_log_async_on(), "crash: the filter on a game thread leaves the log thread on");
+    if (writer) g_ma2_log_test_on_writer = crash_on_log_thread; else g_ma2_log_test_on_reader = crash_on_log_thread;
+    fprintf(stderr, "[CRASH] line %05d after the log thread broke, three pipes' worth in all\n", 2000);   /* wakes the reader */
+    check(wait_off(8000), "crash: back to direct writes");
+    worst_line("CRASH", 2001, 3000);
+    r = seq_check(path, "CRASH", 3000, "a log thread crashed", &notes, "[CRASH] code=0xC0000005 on a log thread");
+    check(r == 2 && notes == 1, "crash: the [CRASH] line from the log thread is in the file, and every line around it");
+    return failures;
+}
+/* abort: lines written just before abort() reach the file */
+static int case_abort_child(const char *path)
+{
+    void (__cdecl *h)(int);
+    to_file(path);
+    if (ma2_log_async_start() != 1) return 1;
+    h = signal(SIGABRT, SIG_DFL); signal(SIGABRT, h);
+    if (h != log_sigabrt) return 4;                       /* abort() runs the flush first */
+    g_ma2_log_test_hold = 1;   /* the lines wait in the ring when abort() comes */
+    worst_line("ABORT", 0, 3000);
+    g_ma2_log_test_hold = 0;
+    /* a release build's abort(): SIGABRT, then a fast-fail with no atexit and no TLS callback. Its stand-in here: the
+     * same signal, then TerminateProcess (abort's own _exit would run the TLS exit drain and hide a missing flush). */
+    raise(SIGABRT);
+    TerminateProcess(GetCurrentProcess(), 3);
+    return 0;
+}
+/* inflight: ExitProcess ends the writer after it recorded a write and before WriteFile */
+static int case_inflight_child(const char *path)
+{
+    DWORD t0;
+    to_file(path);
+    if (ma2_log_async_start() != 1) return 1;
+    worst_line("INFLIGHT", 0, 50);
+    if (ma2_log_flush(5000) != 1) return 2;
+    g_ma2_log_test_write_pause = 1;
+    worst_line("INFLIGHT", 50, 400);
+    for (t0 = GetTickCount(); !g_log_inflight && GetTickCount() - t0 < 5000; ) Sleep(1);
+    if (!g_log_inflight) return 3;
+    Sleep(50);   /* the reader takes the rest too */
+    ExitProcess(0);
+    return 0;
+}
+
 static int run_child(const char *self, const char *args)
 {
     char cmd[2 * MAX_PATH]; STARTUPINFOA si; PROCESS_INFORMATION pi; DWORD code = 99;
@@ -202,6 +326,10 @@ int main(int argc, char **argv)
     if (argc >= 3 && !strcmp(argv[1], "exit")) return case_exit_child(argv[2]);
     if (argc >= 3 && !strcmp(argv[1], "sync")) return case_direct(argv[2], 0);
     if (argc >= 4 && !strcmp(argv[1], "fail")) return case_direct(argv[3], atoi(argv[2]));
+    if (argc >= 4 && !strcmp(argv[1], "reader")) return case_reader(argv[3], atoi(argv[2]));
+    if (argc >= 4 && !strcmp(argv[1], "crash")) return case_crash(argv[3], atoi(argv[2]));
+    if (argc >= 3 && !strcmp(argv[1], "abort")) return case_abort_child(argv[2]);
+    if (argc >= 3 && !strcmp(argv[1], "inflight")) return case_inflight_child(argv[2]);
     GetModuleFileNameA(NULL, self, sizeof self);
     GetTempPathA(sizeof tmp, tmp);
     snprintf(path, sizeof path, "%slog_async_test_%lu.log", tmp, GetCurrentProcessId());
@@ -214,6 +342,20 @@ int main(int argc, char **argv)
         char what[64];
         snprintf(args, sizeof args, "fail %d \"%s\"", i, path); snprintf(what, sizeof what, "case fail %d (start-up step fails safe)", i);
         check(run_child(self, args) == 0, what);
+    }
+    for (i = 0; i < 2; i++) {
+        snprintf(args, sizeof args, "reader %d \"%s\"", i, path);
+        check(run_child(self, args) == 0, i ? "case reader stuck (the watchdog goes back to direct writes)" : "case reader stop (direct writes once the reader ends)");
+        snprintf(args, sizeof args, "crash %d \"%s\"", i, path);
+        check(run_child(self, args) == 0, i ? "case crash on the writer thread" : "case crash on the reader thread");
+    }
+    {   int notes;
+        snprintf(args, sizeof args, "abort \"%s\"", path);
+        check(run_child(self, args) == 3, "case abort (ends with abort's exit code 3)");
+        check(seq_check(path, "ABORT", 3000, "-", &notes, NULL) != 0, "abort: every line before abort() is in the file");
+        snprintf(args, sizeof args, "inflight \"%s\"", path);
+        check(run_child(self, args) == 0, "case inflight (process ends cleanly)");
+        check(seq_check(path, "INFLIGHT", 400, "-", &notes, NULL) != 0, "inflight: the chunk the writer never wrote is written by the exit drain, once");
     }
     DeleteFileA(path);
     printf("%d checks, %d failures\n", checks, failures);
