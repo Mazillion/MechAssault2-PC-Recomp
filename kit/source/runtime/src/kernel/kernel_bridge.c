@@ -3339,20 +3339,29 @@ static void bridge_write_iostatus(uint32_t ios_va, NTSTATUS status, uint32_t inf
 #define BRIDGE_HANDLE_MASK 0x00FFFFFFu
 #define BRIDGE_HANDLE_MAX  16384
 static HANDLE s_handle_table[BRIDGE_HANDLE_MAX];
+/* Slots are claimed and released on many threads (the title's, I/O and
+ * worker threads). Unlocked, two threads could claim the same free slot: one
+ * handle overwrote the other, and a wait or close went to the wrong object.
+ * Lookups by token read one pointer and need no lock. */
+static SRWLOCK s_handle_lock = SRWLOCK_INIT;
 
 static uint32_t bridge_handle_token(HANDLE h)
 {
     int i;
+    uint32_t token = 0;
     if (!h || h == INVALID_HANDLE_VALUE) return 0;
-    for (i = 1; i < BRIDGE_HANDLE_MAX; i++)
-        if (s_handle_table[i] == h) return BRIDGE_HANDLE_TAG | (uint32_t)i;
-    for (i = 1; i < BRIDGE_HANDLE_MAX; i++)
+    AcquireSRWLockExclusive(&s_handle_lock);
+    for (i = 1; i < BRIDGE_HANDLE_MAX && !token; i++)
+        if (s_handle_table[i] == h) token = BRIDGE_HANDLE_TAG | (uint32_t)i;
+    for (i = 1; i < BRIDGE_HANDLE_MAX && !token; i++)
         if (s_handle_table[i] == NULL) {
             s_handle_table[i] = h;
-            return BRIDGE_HANDLE_TAG | (uint32_t)i;
+            token = BRIDGE_HANDLE_TAG | (uint32_t)i;
         }
-    fprintf(stderr, "  [BRIDGE] handle table full\n");
-    return 0;
+    ReleaseSRWLockExclusive(&s_handle_lock);
+    if (!token)
+        fprintf(stderr, "  [BRIDGE] handle table full\n");
+    return token;
 }
 
 /* Store a native HANDLE into a 32-bit Xbox memory slot (as a token). */
@@ -3423,8 +3432,11 @@ static HANDLE bridge_take_handle(uint32_t token)
     if ((token & 0xFF000000u) == BRIDGE_HANDLE_TAG) {
         uint32_t i = token & BRIDGE_HANDLE_MASK;
         if (i > 0 && i < BRIDGE_HANDLE_MAX) {
-            HANDLE h = s_handle_table[i];
+            HANDLE h;
+            AcquireSRWLockExclusive(&s_handle_lock);
+            h = s_handle_table[i];
             s_handle_table[i] = NULL;
+            ReleaseSRWLockExclusive(&s_handle_lock);
             return h;
         }
     }
@@ -3909,35 +3921,45 @@ static void bridge_RtlUnwind(void)
  */
 #define BRIDGE_ASYNC_MAX 64
 static uint32_t g_async_handles[BRIDGE_ASYNC_MAX];
+/* Files are opened and closed on several threads; unlocked, two opens could
+ * take the same free entry and one handle lost its async mark. */
+static SRWLOCK g_async_lock = SRWLOCK_INIT;
 
 static void bridge_note_async_handle(uint32_t token)
 {
     int i;
     if (!token)
         return;
+    AcquireSRWLockExclusive(&g_async_lock);
     for (i = 0; i < BRIDGE_ASYNC_MAX; i++)
         if (g_async_handles[i] == token)
-            return;
+            goto done;
     for (i = 0; i < BRIDGE_ASYNC_MAX; i++)
-        if (!g_async_handles[i]) { g_async_handles[i] = token; return; }
+        if (!g_async_handles[i]) { g_async_handles[i] = token; break; }
+done:
+    ReleaseSRWLockExclusive(&g_async_lock);
 }
 
 static void bridge_forget_async_handle(uint32_t token)
 {
     int i;
+    AcquireSRWLockExclusive(&g_async_lock);
     for (i = 0; i < BRIDGE_ASYNC_MAX; i++)
-        if (g_async_handles[i] == token) { g_async_handles[i] = 0; return; }
+        if (g_async_handles[i] == token) { g_async_handles[i] = 0; break; }
+    ReleaseSRWLockExclusive(&g_async_lock);
 }
 
 static int bridge_handle_is_async(uint32_t token)
 {
-    int i;
+    int i, found = 0;
     if (!token)
         return 0;
-    for (i = 0; i < BRIDGE_ASYNC_MAX; i++)
+    AcquireSRWLockShared(&g_async_lock);
+    for (i = 0; i < BRIDGE_ASYNC_MAX && !found; i++)
         if (g_async_handles[i] == token)
-            return 1;
-    return 0;
+            found = 1;
+    ReleaseSRWLockShared(&g_async_lock);
+    return found;
 }
 
 /* On when RECOMP_ASYNC_IO is set (main.c sets it to 1 when it is not), off
