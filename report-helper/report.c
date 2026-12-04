@@ -1529,7 +1529,9 @@ static void copy_id(void) {
     if (!g_out.sent.ok || !OpenClipboard(g_wnd)) return;
     EmptyClipboard();
     HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, 32 * sizeof(wchar_t));
-    if (h) { wchar_t *w = (wchar_t *)GlobalLock(h); u2w(g_out.sent.id, w, 32); GlobalUnlock(h); if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h); }
+    wchar_t *w = h ? (wchar_t *)GlobalLock(h) : NULL;   /* GlobalLock can fail: never write through NULL */
+    if (w) { u2w(g_out.sent.id, w, 32); GlobalUnlock(h); if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h); }
+    else if (h) GlobalFree(h);
     CloseClipboard();
     SetWindowTextW(item(ID_COPY), L"Copied");
 }

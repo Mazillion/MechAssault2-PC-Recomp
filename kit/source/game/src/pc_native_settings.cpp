@@ -539,7 +539,9 @@ static DWORD WINAPI report_probe_thread(LPVOID){
 static void report_copy(const std::wstring &text){
     if(text.empty()||!OpenClipboard(nullptr))return;
     EmptyClipboard();HGLOBAL h=GlobalAlloc(GMEM_MOVEABLE,(text.size()+1)*sizeof(wchar_t));
-    if(h){memcpy(GlobalLock(h),text.c_str(),(text.size()+1)*sizeof(wchar_t));GlobalUnlock(h);if(!SetClipboardData(CF_UNICODETEXT,h))GlobalFree(h);}
+    void *p=h?GlobalLock(h):nullptr;   // GlobalLock can fail: never memcpy into NULL (MSVC C6387)
+    if(p){memcpy(p,text.c_str(),(text.size()+1)*sizeof(wchar_t));GlobalUnlock(h);if(!SetClipboardData(CF_UNICODETEXT,h))GlobalFree(h);}
+    else if(h)GlobalFree(h);
     CloseClipboard();
 }
 static std::wstring report_words;   // handed to the worker (written before it starts)
