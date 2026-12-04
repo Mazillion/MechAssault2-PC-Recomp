@@ -1539,6 +1539,26 @@ int ma2_clone_guard(uint32_t self, uint32_t src, uint32_t sp)
     }
     return 1;
 }
+/* DeadUnitGuard (RECOMP_DEAD_UNIT_GUARD, default on; 0 = up to 1.2.3): sub_000C8E6A, the player's controlled-unit lookup,
+ * stops at an attached entity that was destroyed (MoeEntity_Dtor left vtable 0x004643A4 in it) and reports no unit, so
+ * the health read never calls past MoeEntity's vtable (ma2_clone_guard.h). Hooked in its walk: `if (ma2_dead_unit(edi))
+ * goto` its end with no unit. Logs one [DEAD-UNIT] line per entity (the first 8 entities). */
+int ma2_dead_unit(uint32_t ent)
+{
+    static int on = -1;
+    static uint32_t seen[8];
+    static int nseen;
+    int i;
+    if (on < 0) on = dot_env("RECOMP_DEAD_UNIT_GUARD", 1);
+    if (!on || !ma2_dead_unit_check(&g_cg_mem, ent)) return 0;
+    for (i = 0; i < nseen && seen[i] != ent; i++) {}
+    if (i == nseen && nseen < 8) {
+        seen[nseen++] = ent;
+        fprintf(stderr, "[DEAD-UNIT] a destroyed entity %08X is still attached to a player; it is not the controlled unit\n", ent);
+        fflush(stderr);
+    }
+    return 1;
+}
 
 uint32_t ma2_ray_sort_guard(uint32_t first, uint32_t last, uint32_t sp)
 {

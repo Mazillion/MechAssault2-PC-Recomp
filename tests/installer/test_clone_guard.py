@@ -28,6 +28,18 @@ class CloneGuard(unittest.TestCase):
         self.assertIn('recomp_0019.c', man['patched'])
         self.assertNotIn('sub_000B7000', (KIT / 'patches' / 'fastcode' / 'fastcode_hot.txt').read_text(encoding='utf-8'))
 
+    def test_dead_unit_hooked(self):
+        ops = json.loads((KIT / 'patches' / 'diff' / 'recomp_0021.c.json').read_text(encoding='utf-8'))
+        lines = [l for op in ops for l in op[2] if isinstance(l, str)]
+        self.assertIn('int ma2_dead_unit(uint32_t ent);\r\n', lines)
+        hook = [l for l in lines if l.lstrip().startswith('if (ma2_dead_unit(edi)) goto loc_000C8E92;')]
+        self.assertEqual(len(hook), 1, lines)
+        spec = json.loads((KIT / 'patches' / 'fastcode' / 'fastcode.json').read_text(encoding='utf-8'))
+        self.assertIn('sub_000C8E6A', spec['force'])            # hot: its fast copy keeps the hook
+        src = (SRC / 'recomp_manual.c').read_text(encoding='utf-8')
+        self.assertIn('dot_env("RECOMP_DEAD_UNIT_GUARD", 1)', src)
+        self.assertIn('int ma2_dead_unit(uint32_t ent)', src)
+
     def test_switch_and_helper(self):
         src = (SRC / 'recomp_manual.c').read_text(encoding='utf-8')
         self.assertIn('dot_env("RECOMP_CLONE_GUARD", 1)', src)
