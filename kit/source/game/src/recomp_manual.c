@@ -1506,11 +1506,12 @@ static void rsg_test(uint32_t sp, int guard_on)
     g_eax = r_eax; g_ecx = r_ecx; g_edx = r_edx; g_ebx = r_ebx; g_esi = r_esi; g_edi = r_edi;
     g_esp = r_esp; g_ebp = r_ebp; g_seh_ebp = r_seh;   /* xmm: the sort the game is about to run clobbers them too */
 }
-/* CloneGuard (RECOMP_CLONE_GUARD, default on; 0 = up to 1.2.3): MoeEntitySet_CloneProps (sub_000B7000) never copies a
- * source member list whose end lies before its begin (ma2_clone_guard.h, soak 1.2.4 Finding 3: Rush Hour Base War froze
- * on HeapAlloc of -5064384 bytes). Hooked before its copy: `if (ma2_clone_guard(edi = this, ebp = src, esp))` skips
- * PtrVec_AssignRange. Each skip logs one [CLONE-GUARD] line (the first 8, then every 256th) naming both sets, their
- * vtables, the bad range and CloneProps' caller (the return address at esp+0xC: three registers are pushed by then). */
+/* CloneGuard (RECOMP_CLONE_GUARD, default on; 0 = up to 1.2.3): MoeEntitySet_CloneProps (sub_000B7000) runs only on a real
+ * entity set with a source whose member list can be one (ma2_clone_guard.h, soak 1.2.4 Finding 3: Rush Hour Base War
+ * froze on HeapAlloc of -5064384 bytes when a destroyed unit's health read ran past MoeEntity's vtable into it). Hooked
+ * at its entry: `if (ma2_clone_guard(ecx = this, [esp+4] = src, esp))` returns 0 at once (ret 8). Each skip logs one
+ * [CLONE-GUARD] line (the first 8, then every 256th) naming both objects, their vtables, the source range and the
+ * caller (the return address at esp). */
 #include "ma2_clone_guard.h"
 static int cg_ok(void *ctx, uint32_t va, uint32_t len)
 {
@@ -1527,13 +1528,13 @@ int ma2_clone_guard(uint32_t self, uint32_t src, uint32_t sp)
     int why;
     if (on < 0) on = dot_env("RECOMP_CLONE_GUARD", 1);
     if (!on) return 0;
-    why = ma2_clone_guard_check(&g_cg_mem, src, &b, &e);
+    why = ma2_clone_guard_check(&g_cg_mem, self, src, &b, &e);
     if (why == MA2_CG_COPY) return 0;
     if (++hits <= 8 || !(hits & 255)) {
         fprintf(stderr, "[CLONE-GUARD] skipped an entity-set copy (#%ld, %s): set %08X vt %08X from %08X vt %08X "
                 "begin %08X end %08X, called from %08X\n", hits, ma2_clone_guard_why(why),
                 self, cg_ok(0, self, 4) ? cg_rd(0, self) : 0, src, cg_ok(0, src, 4) ? cg_rd(0, src) : 0, b, e,
-                cg_ok(0, sp + 0xCu, 4) ? cg_rd(0, sp + 0xCu) : 0);
+                cg_ok(0, sp, 4) ? cg_rd(0, sp) : 0);
         fflush(stderr);
     }
     return 1;

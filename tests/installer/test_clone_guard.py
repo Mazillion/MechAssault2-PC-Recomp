@@ -22,7 +22,7 @@ class CloneGuard(unittest.TestCase):
         ops = json.loads((KIT / 'patches' / 'diff' / 'recomp_0019.c.json').read_text(encoding='utf-8'))
         lines = [l for op in ops for l in op[2] if isinstance(l, str)]
         self.assertIn('int ma2_clone_guard(uint32_t self, uint32_t src, uint32_t sp);\r\n', lines)
-        hook = [l for l in lines if l.lstrip().startswith('if (ma2_clone_guard(edi, ebp, esp)) goto loc_000B701F;')]
+        hook = [l for l in lines if l.lstrip().startswith('if (ma2_clone_guard(ecx, MEM32(esp + 4), esp)) { eax = 0; esp += 12; return; }')]
         self.assertEqual(len(hook), 1, lines)
         man = json.loads((KIT / 'patches' / 'manifest.json').read_text(encoding='utf-8'))
         self.assertIn('recomp_0019.c', man['patched'])

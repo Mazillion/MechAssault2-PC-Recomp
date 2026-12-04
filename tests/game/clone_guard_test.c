@@ -49,7 +49,7 @@ static int clone_props(uint32_t self, uint32_t src, int guard)
 {
     uint32_t b, e;
     asked = 0;
-    if (guard && ma2_clone_guard_check(&M, src, &b, &e) != MA2_CG_COPY) return 0;
+    if (guard && ma2_clone_guard_check(&M, self, src, &b, &e) != MA2_CG_COPY) return 0;
     game_assign(self, src);
     return 1;
 }
@@ -58,7 +58,7 @@ static void set_src(uint32_t b, uint32_t e) { wr(SRC + 0x64, b); wr(SRC + 0x68, 
 static void set_dst3(void)
 {
     wr(DST_LIST, 0x111); wr(DST_LIST + 4, 0x222); wr(DST_LIST + 8, 0x333);
-    wr(DST + 0x64, DST_LIST); wr(DST + 0x68, DST_LIST + 12);
+    wr(DST, MA2_CG_SET_VT); wr(DST + 0x64, DST_LIST); wr(DST + 0x68, DST_LIST + 12);
 }
 
 int main(void)
@@ -76,19 +76,19 @@ int main(void)
     check(!clone_props(DST, SRC, 1) && !asked, "after: the bad copy is skipped");
     check(rd(DST + 0x64) == DST_LIST && rd(DST + 0x68) == DST_LIST + 12 && rd(DST_LIST + 8) == 0x333,
           "after: this set keeps its three members");
-    why = ma2_clone_guard_check(&M, SRC, &b, &e);
+    why = ma2_clone_guard_check(&M, DST, SRC, &b, &e);
     check(why == MA2_CG_REVERSED && b == SRC_LIST + 5064384u && e == SRC_LIST, "reason: end before begin, range reported");
     printf("after: skipped (%s)\n", ma2_clone_guard_why(why));
 
     /* other impossible lists */
     set_src(SRC_LIST, SRC_LIST + 6);
-    check(ma2_clone_guard_check(&M, SRC, &b, &e) == MA2_CG_RAGGED, "a length that is not whole pointers");
+    check(ma2_clone_guard_check(&M, DST, SRC, &b, &e) == MA2_CG_RAGGED, "a length that is not whole pointers");
     set_src(SRC_LIST, SRC_LIST + MA2_CG_MAX_BYTES + 4);
-    check(ma2_clone_guard_check(&M, SRC, &b, &e) == MA2_CG_HUGE, "more than the maximum");
+    check(ma2_clone_guard_check(&M, DST, SRC, &b, &e) == MA2_CG_HUGE, "more than the maximum");
     set_src(0x00400000u, 0x00400010u);
-    check(ma2_clone_guard_check(&M, SRC, &b, &e) == MA2_CG_OUTSIDE, "a list outside guest memory");
-    check(ma2_clone_guard_check(&M, 0x00500000u, &b, &e) == MA2_CG_NO_SOURCE, "a source outside guest memory");
-    check(ma2_clone_guard_check(&M, MBASE + MSIZE - 0x66u, &b, &e) == MA2_CG_NO_SOURCE, "a source whose list words run off the end");
+    check(ma2_clone_guard_check(&M, DST, SRC, &b, &e) == MA2_CG_OUTSIDE, "a list outside guest memory");
+    check(ma2_clone_guard_check(&M, DST, 0x00500000u, &b, &e) == MA2_CG_NO_SOURCE, "a source outside guest memory");
+    check(ma2_clone_guard_check(&M, DST, MBASE + MSIZE - 0x66u, &b, &e) == MA2_CG_NO_SOURCE, "a source whose list words run off the end");
 
     /* good lists are copied as before */
     set_src(0, 0);
@@ -105,8 +105,19 @@ int main(void)
     for (i = 0; i < 1000; i++) if (rd(SRC_LIST + 4 * i) != 0x5000 + i) break;
     check(i == 1000, "the guard leaves the source as it was");
     reads = 0;
-    ma2_clone_guard_check(&M, SRC, &b, &e);
-    check(reads == 2, "the guard reads two words (begin, end) and writes nothing");
+    ma2_clone_guard_check(&M, DST, SRC, &b, &e);
+    check(reads == 3, "the guard reads three words (vtable, begin, end) and writes nothing");
+
+    /* the call that froze: a destroyed unit (MoeEntity_Dtor's vtable) reached CloneProps through its health read */
+    wr(DST, MA2_CG_DEAD_VT);
+    set_src(SRC_LIST, SRC_LIST + 4);
+    why = ma2_clone_guard_check(&M, DST, SRC, &b, &e);
+    check(why == MA2_CG_NOT_A_SET, "a destroyed MoeEntity is not an entity set: the whole call is skipped");
+    check(ma2_dead_unit_check(&M, DST), "the dead-unit check sees MoeEntity_Dtor's vtable");
+    wr(DST, MA2_CG_SET_VT);
+    check(!ma2_dead_unit_check(&M, DST), "a live entity set is not a dead unit");
+    check(!ma2_dead_unit_check(&M, 0x00500000u), "an unreadable entity is not reported dead (the game's own walk decides)");
+    printf("destroyed unit: CloneProps skipped (%s)\n", ma2_clone_guard_why(why));
 
     printf("clone_guard_test: %d checks, %d failed\n", checks, failures);
     return failures != 0;
