@@ -1535,6 +1535,141 @@ def st_diagnostics(g):
             % (r['seconds'], ', '.join(members), len(hits)), 'details': hits or None}
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# audio_ab (1.2.4): the installed game's native sound path against the DSP interpreter, live. 1.2.2 preview 2 shipped a
+# native mix at 1/256 of its level with a DC offset (a constant rumble, no game audio) although every offline and replay
+# proof passed; only a live comparison caught it. The game runs twice from the fresh candidate install, hidden and muted,
+# capturing its own 48 kHz output (RECOMP_AUDIO_CAPTURE): once as installed (native sound) and once with
+# RECOMP_APU_NATIVE_DSP=0 (the interpreter). Both captures must carry sound, have no DC offset, and match second by
+# second once the two launches are lined up (they start a little apart).
+
+AUDIO_AB_SECONDS = 55              # boot, intro and the front end: music and menu sounds through the DSP
+AUDIO_AB_RATE = 48000
+
+
+def pcm_blocks(path, block=0.1):
+    """Mean square (0..1) and mean (DC, -1..1) of each `block` seconds of a 16-bit stereo 48 kHz capture, both channels.
+    The header's sizes are ignored (the game rewrites them once a second, a stopped game leaves them short)."""
+    import array, operator
+    data = Path(path).read_bytes()
+    i = data.find(b'data')
+    if data[:4] != b'RIFF' or i < 0:
+        return [], []
+    pcm = array.array('h'); body = data[i + 8:]
+    pcm.frombytes(body[:len(body) // 4 * 4])
+    n = int(AUDIO_AB_RATE * block) * 2
+    ms, dc = [], []
+    for k in range(0, len(pcm) - n + 1, n):
+        seg = pcm[k:k + n]
+        s = sum(seg); q = sum(map(operator.mul, seg, seg))
+        ms.append(q / n / 32768.0 ** 2); dc.append(s / n / 32768.0)
+    return ms, dc
+
+
+def db(ms):
+    import math
+    return 10.0 * math.log10(ms) if ms > 1e-12 else -120.0
+
+
+def audio_ab_compare(a_path, b_path, max_lag=3.0, block=0.1):
+    """Compare the native capture `a` with the interpreter capture `b`. Returns (ok, summary, details)."""
+    a, adc = pcm_blocks(a_path, block)
+    b, bdc = pcm_blocks(b_path, block)
+    per_s = int(round(1.0 / block))
+    det = ['native %d s, interpreter %d s' % (len(a) // per_s, len(b) // per_s)]
+    if len(a) < 20 * per_s or len(b) < 20 * per_s:
+        return False, 'capture too short (native %d s, interpreter %d s; at least 20 s each)' % (len(a) // per_s, len(b) // per_s), det
+    # line the two launches up: the lag (in blocks) where the loudness envelopes agree best
+    ea, eb = [db(x) for x in a], [db(x) for x in b]
+    best, lag = None, 0
+    L = int(max_lag / block)
+    for d in range(-L, L + 1):
+        pairs = [(ea[i], eb[i + d]) for i in range(len(ea)) if 0 <= i + d < len(eb) and (ea[i] > -70 or eb[i + d] > -70)]
+        if len(pairs) < 10 * per_s:
+            continue
+        err = sum(min(abs(x - y), 20.0) for x, y in pairs) / len(pairs)
+        if best is None or err < best:
+            best, lag = err, d
+    det.append('launches lined up with the interpreter %+.1f s from the native capture' % (lag * block))
+    # whole seconds on the common span
+    secs = []
+    for s in range(0, len(a) // per_s):
+        ia = range(s * per_s, (s + 1) * per_s)
+        ib = [i + lag for i in ia]
+        if ib[0] < 0 or ib[-1] >= len(b):
+            continue
+        ma = sum(a[i] for i in ia) / per_s; mb = sum(b[i] for i in ib) / per_s
+        secs.append((s, db(ma), db(mb)))
+    loud = [(s, x, y) for s, x, y in secs if x > -50 or y > -50]
+    dca = abs(sum(adc) / len(adc)); dcb = abs(sum(bdc) / len(bdc))
+    diffs = sorted(abs(x - y) for _, x, y in loud)
+    med = diffs[len(diffs) // 2] if diffs else 99.0
+    within = sum(d <= 3.0 for d in diffs) / len(diffs) if diffs else 0.0
+    na = sum(x > -50 for _, x, _ in secs); nb = sum(y > -50 for _, _, y in secs)
+    det.append('seconds with sound (> -50 dBFS): native %d, interpreter %d; compared %d; median difference %.2f dB; '
+               'within 3 dB %.0f%%' % (na, nb, len(loud), med, within * 100))
+    det.append('DC offset: native %.4f, interpreter %.4f (full scale 1)' % (dca, dcb))
+    det.append('per second (native/interpreter dBFS): ' + ' '.join('%d:%.0f/%.0f' % t for t in secs[:90]))
+    why = []
+    if na < 10 or nb < 10:
+        why.append('too little sound (native %d s, interpreter %d s above -50 dBFS; at least 10 each)' % (na, nb))
+    if dca > 0.005 or dcb > 0.005:
+        why.append('DC offset (native %.4f, interpreter %.4f; at most 0.005)' % (dca, dcb))
+    if diffs and (med > 1.0 or within < 0.8):
+        why.append('levels differ (median %.2f dB, at most 1; %.0f%% of seconds within 3 dB, at least 80%%)' % (med, within * 100))
+    ok = not why
+    summ = ('native sound matches the interpreter: %d s compared, median %.2f dB apart, DC %.4f / %.4f' % (len(loud), med, dca, dcb)
+            if ok else 'native sound does not match the interpreter: ' + '; '.join(why))
+    return ok, summ, det
+
+
+def audio_ab_env(g, case, wav, interp):
+    extra = {'RECOMP_FB_HIDDEN': '1', 'RECOMP_AUDIO_SILENT': '1', 'RECOMP_AUDIO_CAPTURE': str(wav),
+             'RECOMP_MUTE_IN_BACKGROUND': '0', 'RECOMP_PAUSE_ON_FOCUS_LOSS': '0'}
+    if interp:
+        extra['RECOMP_APU_NATIVE_DSP'] = '0'
+    return g.env(case, extra)
+
+
+def st_audio_ab(g):
+    c = g.state.get('fresh')
+    if not c or c['code']:
+        return {'status': 'SKIP', 'summary': 'needs a fresh candidate install (ab_fresh)'}
+    dest = Path(c['dest']); exe = dest / 'MechAssault 2.exe'
+    if not exe.is_file():
+        return {'status': 'FAIL', 'summary': 'the fresh install has no MechAssault 2.exe'}
+    secs = int(g.cfg.get('audio_ab_seconds', AUDIO_AB_SECONDS))
+    runs, det = {}, []
+    for case, interp in (('audio-native', False), ('audio-interpreter', True)):
+        base = g.dir / 'env' / case
+        wav = base / 'capture.wav'
+        e, base = audio_ab_env(g, case, wav, interp)
+        log = g.logs / ('%s.txt' % case)
+        say('   %s: %d s of the game, hidden and muted ...' % (case, secs))
+        code, took = run_logged([exe], log, cwd=dest, env=e, timeout=secs)
+        text = log.read_text(encoding='utf-8', errors='replace')
+        runs[case] = {'wav': wav, 'text': text}
+        det.append('%s: %s after %.0f s, capture %d bytes' % (case, 'stopped' if code == -9 else 'exit %d' % code, took,
+                                                             wav.stat().st_size if wav.is_file() else 0))
+        if code not in (-9, 0):
+            return {'status': 'FAIL', 'summary': '%s: the game exited with %d after %.0f s' % (case, code, took),
+                    'details': det + tail(log, 12)}
+    nat, itp = runs['audio-native']['text'], runs['audio-interpreter']['text']
+    why = []
+    if '[APU-NATIVE] loaded DSP parameters' not in nat:
+        why.append('the native run did not load its DSP parameters')
+    if '[APU-NATIVE] sound mixing (GP) running natively' not in nat:
+        why.append('the native run never mixed natively')
+    if re.search(r'native GP stopped|interpreter fallback|native sound off', nat):
+        why.append('the native run fell back to the interpreter')
+    if 'native sound off (RECOMP_APU_NATIVE_DSP=0)' not in itp:
+        why.append('the interpreter run did not switch native sound off')
+    if why:
+        return {'status': 'FAIL', 'summary': '; '.join(why), 'details': det}
+    ok, summ, more = audio_ab_compare(runs['audio-native']['wav'], runs['audio-interpreter']['wav'])
+    return {'status': 'PASS' if ok else 'FAIL', 'summary': summ, 'details': det + more}
+
+
 def st_update(g):
     exe = need_installer(g)
     miss = g.need('previous_install', 'xiso', 'ffmpeg')
@@ -1901,6 +2036,8 @@ STEPS = {                       # name: (function, modes, what it checks)
     'ab_fresh': (st_ab_fresh, 'rc', 'fresh install with the previous and the new installer: same files except identity files'),
     'relay_installed': (st_relay_installed, 'rc', 'relay address in the installed tree (MA2 Report.exe); no staging or empty address'),
     'diagnostics': (st_diagnostics, 'rc', '--diagnostics on the new install: zip made, members, privacy scan of every member'),
+    'audio_ab': (st_audio_ab, 'rc', 'the game of the fresh install, hidden and muted, %d s with native sound and %d s with the DSP '
+                 'interpreter: both captures carry sound, no DC offset, levels match second by second' % (AUDIO_AB_SECONDS, AUDIO_AB_SECONDS)),
     'update': (st_update, 'rc', 'update a COPY of the kept previous install: exit 0, stamp, nothing missing vs a fresh install'),
     'fastpath': (st_fastpath, 'rc', 'second update takes the fast path (when the kit has the update cache)'),
     'fallback': (st_fallback, 'rc', 'forced fingerprint change: clean build, working install (when the kit has the update cache)'),
@@ -1911,7 +2048,7 @@ NEEDS = {'deps': ['clone'], 'versions': ['clone'], 'build': ['deps'], 'privacy_t
          'launcher_zip': ['build'],
          'relay_packed': ['build'], 'helper_build': ['clone'], 'suites': ['build', 'helper_build'], 'ui_flow': ['deps'],
          'relay_tests': ['clone'], 'kit_diff': ['build'], 'sheet': [], 'signoff': [], 'ab_fresh': ['build'], 'relay_installed': ['ab_fresh'],
-         'diagnostics': ['ab_fresh'], 'update': ['build'], 'fastpath': ['update'], 'fallback': ['fastpath'], 'fault': ['build']}
+         'diagnostics': ['ab_fresh'], 'audio_ab': ['ab_fresh'], 'update': ['build'], 'fastpath': ['update'], 'fallback': ['fastpath'], 'fault': ['build']}
 
 
 def plan_steps(mode, only=None, skip=None, extra=None):

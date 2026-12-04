@@ -158,6 +158,7 @@ manifests stay). The exit code is 0 when nothing failed.
 | ab_fresh | a fresh install with the previous release's installer and with the new one, same disc and options: no file removed, only files that carry the version or build identity differ, plus the files under `kit/defaults` that changed since the base (for example a new `pc_settings.ini` key; their text is in the signed sheet) |
 | relay_installed | the relay address in the installed tree, no staging or empty address |
 | diagnostics | `--diagnostics` on the new install: the zip, its members, a privacy scan of every member |
+| audio_ab | the game of the fresh install, hidden and muted, 55 s as installed (native sound) and 55 s with `RECOMP_APU_NATIVE_DSP=0` (the DSP interpreter), each capturing its own output (`RECOMP_AUDIO_CAPTURE`). The native log must show the DSP parameters loaded and native mixing with no fallback, the interpreter log must show native sound off; both captures must carry sound (10 s or more above -50 dBFS), have no DC offset (at most 0.005), and, lined up for the two launches' start difference, match second by second (median at most 1 dB apart, 80% of seconds within 3 dB). 1.2.2 preview 2's quiet mix with a DC offset passed every offline proof; this is the live check that would have caught it |
 | update | an update of a **copy** of the kept previous install: exit 0, the stamp says the new version, nothing a fresh install has is missing, nothing beyond identity and player files differs |
 | fastpath | a second update takes the incremental fast path: its install log has the line `kept build: used` (only when the kit keeps an update cache; otherwise "not available in this kit") |
 | fallback | a forced fingerprint change (`fallback_env`, default `MA2_TEST_FINGERPRINT_SALT=compiler=1,patches=2`, the form the installer reads) makes everything again: the log has `kept build: not used` and not `kept build: used`, and the install still finishes (same condition) |
@@ -178,7 +179,8 @@ installer changed since, the release build only has to prove that it is that pre
    `repo` clone) and the `--gate` runs. Each must be a finished `gate rc` run whose build step names the preview
    installer's SHA-256. A later `--gate` replaces an earlier one's result for the same step (a step rerun after a gate-tool
    fix). Every `gate rc` step that `final` does not run itself must be PASS or WARN there: `helper_build`, `suites`,
-   `ui_flow`, `relay_tests`, `kit_diff`, `ab_fresh`, `relay_installed`, `diagnostics`, `fastpath`, `fallback`, `fault`;
+   `ui_flow`, `relay_tests`, `kit_diff`, `ab_fresh`, `relay_installed`, `diagnostics`, `audio_ab`, `fastpath`, `fallback`,
+   `fault`;
 3. refuses when any file outside `README.md`, `docs/`, `tools/`, `tests/`, `relay/` and `.github/` changed between the
    preview's commit and HEAD (those never reach the installer or the zip);
 4. runs `clone`, `versions`, `deps`, `build`, `privacy_tree`, `privacy_bin`, `grepbin`, `launcher_zip`, `relay_packed`,
@@ -236,6 +238,7 @@ Measured on the 1.1.6 code while other builds ran on the same PC, so treat them 
 | clone, scans, relay tests, kit diff, sheet | under 2 minutes together |
 | each real install in `gate rc` (two fresh, one update, one fault run) | 17 to 32 minutes each, one at a time |
 | `--diagnostics` | under a minute |
+| `audio_ab` (two 55 s game runs) | about two minutes |
 | `final` after a gated preview | about 30 minutes (one build, the scans, one update, one kept install) |
 
 `gate rc` therefore takes about two and a half hours on a quiet PC (four real installs on top of `gate task`), more when
