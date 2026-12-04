@@ -1,4 +1,6 @@
 #include "pc_settings.h"
+#include "pc_storage.h"        // pc_settings.ini written whole (ma2_pc_ini_put / begin / end)
+#include "platform/atomic_file.h" // messages.txt written whole
 #include "pc_lang.h"          // 1.2.2: the PC text in six languages
 #include "ma2_startup_policy.h"
 #include "platform/pc_frontend.h"
@@ -435,10 +437,12 @@ static void draw_report_box(ImDrawList *list,float width,float height,bool focus
 }
 static DWORD settings_write_error;
 static void write_int(const char *section,const char *name,int value){char text[32];snprintf(text,sizeof(text),"%d",value);
-    if(!WritePrivateProfileStringA(section,name,text,ini_path)){DWORD error=GetLastError();if(!settings_write_failed)settings_write_error=error;settings_write_failed=true;
+    if(!ma2_pc_ini_put(ini_path,section,name,text)){DWORD error=GetLastError();if(!settings_write_failed)settings_write_error=error;settings_write_failed=true;
         fprintf(stderr,"[PC-MENU] cannot save [%s] %s (error %lu)\n",section,name,error);}}
 extern "C" int ma2_pc_ini_get_int(const char *section,const char *key,int fallback){return (int)GetPrivateProfileIntA(section,key,fallback,ini_path);}
-extern "C" void ma2_pc_ini_set_int(const char *section,const char *key,int value){char text[32];snprintf(text,sizeof(text),"%d",value);WritePrivateProfileStringA(section,key,text,ini_path);}
+extern "C" void ma2_pc_ini_set_int(const char *section,const char *key,int value){char text[32];snprintf(text,sizeof(text),"%d",value);ma2_pc_ini_put(ini_path,section,key,text);}
+// Many ma2_pc_ini_set_int calls as one replace of pc_settings.ini: ma2_pc_ini_batch(1) ... ma2_pc_ini_batch(0), same thread.
+extern "C" void ma2_pc_ini_batch(int open){if(!ini_path[0])return;if(open)ma2_pc_ini_begin(ini_path);else ma2_pc_ini_end(ini_path);}
 static void read_window_state(){
     HWND window=game_window.load();if(!window)return;
     fullscreen=(GetWindowLongPtrA(window,GWL_STYLE)&WS_OVERLAPPEDWINDOW)==0;
@@ -449,9 +453,10 @@ static void read_window_state(){
 static void save_settings(bool apply_window)
 {
     settings_write_failed=false;
+    ma2_pc_ini_begin(ini_path);   // every key below reaches the file in one flushed replace, or none does
     write_int("Display","WindowWidth",output_width);write_int("Display","WindowHeight",output_height);
     write_int("Display","Fullscreen",fullscreen);write_int("Display","VSync",pc_setting_get(PC_VSYNC,0));
-    write_int("Display","FrameLimit",pc_setting_get(PC_FRAME_LIMIT,0));WritePrivateProfileStringA("Display","RenderScale",nullptr,ini_path);
+    write_int("Display","FrameLimit",pc_setting_get(PC_FRAME_LIMIT,0));ma2_pc_ini_put(ini_path,"Display","RenderScale",nullptr);
     write_int("Display","PreserveAspect",pc_setting_get(PC_ASPECT,1));write_int("Display","SmoothScaling",pc_setting_get(PC_FILTER,1));
     write_int("Display","ShowFPS",pc_setting_get(PC_SHOW_FPS,0));write_int("Audio","Volume",pc_setting_get(PC_VOLUME,100));
     write_int("Display","DrawDistance",pc_setting_get(PC_DRAW_DISTANCE,50));
@@ -465,6 +470,7 @@ static void save_settings(bool apply_window)
     write_int("Input","PauseOnFocusLoss",ma2_pc_ini_get_int("Input","PauseOnFocusLoss",1)!=0);   /* W-10: keep the keys visible */
     write_int("Audio","MuteInBackground",ma2_pc_ini_get_int("Audio","MuteInBackground",1)!=0);
     for(int i=0;i<PC_BINDING_COUNT;i++)write_int("Bindings",binding_names[i],pc_binding_get((PcBinding)i,default_keys[i]));
+    if(!ma2_pc_ini_end(ini_path)&&!settings_write_failed){settings_write_error=GetLastError();settings_write_failed=true;}
     if(apply_window)PostMessageA(game_window,PC_WINDOW_CONFIG_MESSAGE,fullscreen,MAKELPARAM(output_width,output_height));
     fprintf(stderr,"[PC-MENU] %s settings %dx%d fullscreen=%d",settings_write_failed?"failed to save":"saved",output_width,output_height,fullscreen);
     if(settings_write_failed)fprintf(stderr," (error %lu)",settings_write_error);
@@ -742,11 +748,9 @@ static void msg_save_locked(){
         std::string extra=m.kind=="reply"?"sent="+m.sent+" can="+(m.can_answer?"1":"0")+" answered="+(m.answered?"1":"0"):"";
         out+=m.kind+"\t"+msg_esc(m.key)+"\t"+m.date+"\t"+(m.read?"1":"0")+"\t"+extra+"\t"+msg_esc(m.title)+"\t"+msg_esc(m.body)+"\n";
     }
-    std::wstring f=msg_file(),tmp=f+L".part";
-    HANDLE h=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);
-    if(h==INVALID_HANDLE_VALUE)return;
-    DWORD w=0;BOOL ok=WriteFile(h,out.data(),(DWORD)out.size(),&w,nullptr);CloseHandle(h);
-    if(ok&&w==out.size())MoveFileExW(tmp.c_str(),f.c_str(),MOVEFILE_REPLACE_EXISTING);else DeleteFileW(tmp.c_str());
+    std::wstring f=msg_file();
+    if(!atomic_file_write(f.c_str(),out.data(),out.size()))   // temp + flush + write-through rename: old file or whole new one
+        fprintf(stderr,"[MSG] messages not saved (Windows error %lu); the file keeps what it had\n",GetLastError());
 }
 static InboxMsg *msg_find_locked(const std::string &kind,const std::string &key){for(auto &m:inbox)if(m.kind==kind&&m.key==key)return &m;return nullptr;}
 static int msg_unread_locked(){int n=0;for(auto &m:inbox)if(!m.read)n++;return n;}
@@ -771,7 +775,7 @@ static void msg_whats_new_locked(){
         m.body=sec[0]?msg_reflow(sec.data()):msg_text_no_notes;inbox.insert(inbox.begin(),m);
         fprintf(stderr,"[MSG] what's new in %s added (%s, changes %s)\n",msg_own_version.c_str(),last[0]?"updated":"first record",sec[0]?"from Changelog.txt":"not found");
     }
-    WritePrivateProfileStringA("Messages","LastVersion",msg_own_version.c_str(),ini_path);
+    ma2_pc_ini_put(ini_path,"Messages","LastVersion",msg_own_version.c_str());
 }
 static void msg_initialize(){
     char own[32];ma2_update_own_version(own,sizeof own,MA2_PUBLIC_VERSION);msg_own_version=own;
@@ -2002,7 +2006,7 @@ extern "C" void ma2_pc_sticky_keys(int suppress){
             int left=(int)GetPrivateProfileIntA("Internal","StickyKeysSaved",-1,ini_path);
             if(left>=0){sticky_saved.dwFlags=(DWORD)left;
                 fprintf(stderr,"[PC-INPUT] Sticky Keys: restoring flags 0x%lX left by an unclean exit\n",(unsigned long)sticky_saved.dwFlags);}
-            else{char text[32];snprintf(text,sizeof(text),"%lu",(unsigned long)now.dwFlags);WritePrivateProfileStringA("Internal","StickyKeysSaved",text,ini_path);}
+            else{char text[32];snprintf(text,sizeof(text),"%lu",(unsigned long)now.dwFlags);ma2_pc_ini_put(ini_path,"Internal","StickyKeysSaved",text);}
         }
         if(!(now.dwFlags&SKF_STICKYKEYSON)){
             now.dwFlags&=~(DWORD)(SKF_HOTKEYACTIVE|SKF_CONFIRMHOTKEY);
@@ -2013,7 +2017,7 @@ extern "C" void ma2_pc_sticky_keys(int suppress){
         int expected=1;if(!sticky_suppressed.compare_exchange_strong(expected,0))return;
         int saved=1;if(sticky_have_saved.compare_exchange_strong(saved,0)){
             SystemParametersInfoA(SPI_SETSTICKYKEYS,sizeof(sticky_saved),&sticky_saved,0);
-            if(ini_path[0])WritePrivateProfileStringA("Internal","StickyKeysSaved",nullptr,ini_path);
+            if(ini_path[0])ma2_pc_ini_put(ini_path,"Internal","StickyKeysSaved",nullptr);
             fprintf(stderr,"[PC-INPUT] Sticky Keys hotkey restored (flags 0x%lX)\n",(unsigned long)sticky_saved.dwFlags);
         }
     }

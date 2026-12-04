@@ -1189,7 +1189,10 @@ static int nav_cache_path(uint32_t fp, wchar_t *out, size_t cap)
     return 1;
 }
 
-static Ma2Nav *nav_load_file_w(const wchar_t *path)
+/* complete = 1 for a generated cache file (gen_*.map): ma2_nav_save_text writes [Quadrants] last, so a file cut short
+ * (an older build's in-place write, a crash, a full disk) lacks it; such a file is deleted (one log line) and the graph
+ * is generated again, instead of loading as a partial graph. */
+static Ma2Nav *nav_load_file_w(const wchar_t *path, int complete)
 {
     FILE *f = _wfopen(path, L"rb");
     if (!f) return NULL;
@@ -1197,10 +1200,19 @@ static Ma2Nav *nav_load_file_w(const wchar_t *path)
     Ma2Nav *nav = NULL;
     if (len > 0 && len < (64L << 20)) {
         char *text = (char *)malloc((size_t)len + 1);
-        if (text && fread(text, 1, (size_t)len, f) == (size_t)len) { text[len] = 0; nav = ma2_nav_load_text(text, (size_t)len); }
+        if (text && fread(text, 1, (size_t)len, f) == (size_t)len) {
+            text[len] = 0;
+            if (!complete || strstr(text, "\n[Quadrants]")) nav = ma2_nav_load_text(text, (size_t)len);
+            else complete = -1;
+        }
         free(text);
-    }
+    } else if (complete && len == 0) complete = -1;
     fclose(f);
+    if (complete < 0) {
+        DeleteFileW(path);
+        fprintf(stderr, "[BOT-NAV] %ls was cut short (%ld bytes): deleted, the graph is generated again\n",
+                wcsrchr(path, L'\\') ? wcsrchr(path, L'\\') + 1 : path, len);   /* the name only: logs are posted publicly */
+    }
     return nav;
 }
 
@@ -1411,7 +1423,7 @@ static void ensure_nav(void)
     const char *file = getenv("RECOMP_BOT_NAV_FILE");
     if (file && *file) {
         wchar_t w[MAX_PATH]; MultiByteToWideChar(CP_ACP, 0, file, -1, w, MAX_PATH);
-        nav = nav_load_file_w(w);
+        nav = nav_load_file_w(w, 0);
         if (nav) snprintf(g_rt.nav_source, sizeof(g_rt.nav_source), "file:%s", file);
     }
     /* The loading level is identified by its cache file (ma2_bot_mapid.c).
@@ -1477,7 +1489,7 @@ static void ensure_nav(void)
         uint32_t fp = terrain_fingerprint();
         wchar_t path[MAX_PATH];
         int have_path = ma2_trav_ready() ? 0 : nav_cache_path(fp, path, MAX_PATH);
-        if (have_path) nav = nav_load_file_w(path);
+        if (have_path) nav = nav_load_file_w(path, 1);
         if (nav) snprintf(g_rt.nav_source, sizeof(g_rt.nav_source), "cache:gen_%08X", fp);
         else {
             float cell = MEMF(t + 0x814), top = -1e9f;

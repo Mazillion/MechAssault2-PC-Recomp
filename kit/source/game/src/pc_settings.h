@@ -38,6 +38,7 @@ uint32_t ma2_pc_wide_final(const wchar_t *text);
 uint32_t ma2_pc_localized(uint32_t id,uint32_t original);
 int  ma2_pc_ini_get_int(const char *section,const char *key,int fallback);
 void ma2_pc_ini_set_int(const char *section,const char *key,int value);
+void ma2_pc_ini_batch(int open);   /* 1 ... 0: the ma2_pc_ini_set_int calls between reach pc_settings.ini as one replace */
 uint32_t ma2_bots_localized(uint32_t id,uint32_t original);
 uint32_t ma2_pc_prompt_text(uint32_t original);
 uint32_t ma2_pc_page_text(uint32_t id);

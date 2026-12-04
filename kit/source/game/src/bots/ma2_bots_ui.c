@@ -52,6 +52,7 @@
 /* ---- settings accessors added to pc_native_settings.cpp (see HANDOFF.md) ---- */
 int  ma2_pc_ini_get_int(const char *section, const char *key, int fallback);
 void ma2_pc_ini_set_int(const char *section, const char *key, int value);
+void ma2_pc_ini_batch(int open);
 
 /* ---- Shipped text ids (Persistent.mgText, all six languages) ---- */
 #define TEXT_SKILL_GREEN    0x3AC   /* Green   */
@@ -127,11 +128,13 @@ void ma2_bots_config_set(const Ma2BotConfig *c) {
     if (!memcmp(&n, &g_cfg, sizeof n)) return;
     g_cfg = n;
     if (g_cfg_test) return;                  /* a Test launch's values are never saved */
+    ma2_pc_ini_batch(1);                     /* the five keys reach pc_settings.ini in one replace */
     ma2_pc_ini_set_int("Bots", "Red", n.red);
     ma2_pc_ini_set_int("Bots", "Blue", n.blue);
     ma2_pc_ini_set_int("Bots", "FFA", n.ffa);
     ma2_pc_ini_set_int("Bots", "Skill", n.skill);
     ma2_pc_ini_set_int("Bots", "AutoBalance", n.autobalance);
+    ma2_pc_ini_batch(0);
 }
 
 /* Test launch values (negative = keep the player's own). */

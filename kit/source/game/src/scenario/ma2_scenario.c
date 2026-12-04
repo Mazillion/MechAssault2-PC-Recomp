@@ -52,6 +52,7 @@ void xbox_log_redact(char *text, size_t size);
 #include "recomp/gen/recomp_funcs.h"
 #include "ma2_scenario.h"
 #include "../pc_lang.h"   /* 1.2.2: the in-game text in six languages */
+#include "platform/atomic_file.h"   /* written whole: temp + flush + write-through rename */
 
 #define eax g_eax
 #define ecx g_ecx
@@ -132,15 +133,7 @@ static uint8_t *read_file_w(const wchar_t *path, uint32_t *size)
 
 static int write_file_w(const wchar_t *path, const void *data, size_t size)
 {
-    wchar_t tmp[MAX_PATH];
-    swprintf(tmp, MAX_PATH, L"%ls.tmp", path);
-    HANDLE h = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    DWORD put = 0; BOOL ok = WriteFile(h, data, (DWORD)size, &put, NULL) && put == (DWORD)size;
-    CloseHandle(h);
-    if (!ok) { DeleteFileW(tmp); return 0; }
-    if (!MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING)) { DeleteFileW(tmp); return 0; }
-    return 1;
+    return atomic_file_write(path, data, size);   /* the old file stays whole on a crash or a full disk */
 }
 
 static int istarts(const char *s, const char *prefix)

@@ -44,6 +44,7 @@ uint32_t ma2_pc_page_text(uint32_t id) { (void)id; return 0; }
 /* pc_lang.cpp's ties to the game: no disc here (no text.mgf: the game's own words, no learnt prompts). */
 void xbox_set_language(unsigned long language) { (void)language; }
 BOOL xbox_translate_path(const char *xbox_path, WCHAR *host_path_buf, DWORD buf_size) { (void)xbox_path; (void)host_path_buf; (void)buf_size; return FALSE; }
+int ma2_pc_ini_put(const char *ini, const char *section, const char *key, const char *value) { (void)ini; (void)section; (void)key; (void)value; return 1; }
 #endif
 }
 #ifdef PROMPTS_SOURCE

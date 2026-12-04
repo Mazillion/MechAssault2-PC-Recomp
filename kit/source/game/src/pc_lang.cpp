@@ -1,5 +1,6 @@
 // 1.2.2: the game's language setting and the PC-added text in six languages (see pc_lang.h).
 #include "pc_lang.h"
+#include "pc_storage.h"        // ma2_pc_ini_put: pc_settings.ini written whole
 #include <windows.h>
 #include "ma2_startup_policy.h"    // ma2_key_name_scan
 #include "platform/pc_frontend.h"  // PC_VK_WHEEL_UP / DOWN
@@ -154,7 +155,7 @@ extern "C" void ma2_lang_choose(int lang)
 {
     if (lang < 0 || lang >= MA2_PC_LANG_COUNT) return;
     chosen = lang;
-    if (ini_path[0] && !WritePrivateProfileStringA("Language", "Language", ini_names[lang], ini_path))
+    if (ini_path[0] && !ma2_pc_ini_put(ini_path, "Language", "Language", ini_names[lang]))
         fprintf(stderr, "[LANG] could not save the language (Windows error %lu)\n", GetLastError());
     else
         fprintf(stderr, "[LANG] %s chosen; applies at the next start\n", ini_names[lang]);
