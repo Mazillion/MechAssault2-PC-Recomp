@@ -30,8 +30,9 @@ extern "C" DWORD xbox_InputPollHostState(XINPUT_STATE *state);
 extern "C" BOOL xbox_InputAnyPadConnected(void);
 extern "C" int xbox_InputPortPadType(int port);
 #include "pc_prompt_style.h"
+#include "pc_path.h"            // 1.2.4: PC_PATH_BYTES (UTF-8 paths)
 static uint32_t &guest(uint32_t address){return *(uint32_t *)(g_xbox_mem_offset+address);}
-static char ini_path[MAX_PATH];
+static char ini_path[PC_PATH_BYTES];
 static std::atomic<DWORD> menu_time;
 static std::atomic<uint32_t> menu_kind,menu_object;
 static std::atomic<HWND> game_window;
@@ -2219,7 +2220,7 @@ static void render(void *device_ptr,void *context_ptr,void *window_ptr,unsigned 
 }
 extern "C" void ma2_pc_settings_initialize(const char *ini)
 {
-    GetFullPathNameA(ini,MAX_PATH,ini_path,nullptr);output_width=env_int("RECOMP_WINDOW_WIDTH",1280);output_height=env_int("RECOMP_WINDOW_HEIGHT",960);fullscreen=env_int("RECOMP_FULLSCREEN",0)!=0;pc_render_size(output_width,output_height);
+    GetFullPathNameA(ini,sizeof(ini_path),ini_path,nullptr);output_width=env_int("RECOMP_WINDOW_WIDTH",1280);output_height=env_int("RECOMP_WINDOW_HEIGHT",960);fullscreen=env_int("RECOMP_FULLSCREEN",0)!=0;pc_render_size(output_width,output_height);
     const char *env_names[PC_SETTING_COUNT]={"RECOMP_VSYNC","RECOMP_FRAME_LIMIT","RECOMP_PRESERVE_ASPECT","RECOMP_SCALE_FILTER","RECOMP_AUDIO_VOLUME","RECOMP_MOUSE_AIM","RECOMP_MOUSE_SENSITIVITY","RECOMP_INVERT_Y","RECOMP_KEYBOARD","RECOMP_RENDER_SCALE","RECOMP_SHOW_FPS","RECOMP_DRAW_DISTANCE","RECOMP_TEXTURE_QUALITY","RECOMP_FMV_QUALITY","RECOMP_INVERT_FLIGHT","RECOMP_SHADER_PRELOAD","RECOMP_BUTTON_PROMPTS"};
     const int values[PC_SETTING_COUNT]={0,144,1,1,100,1,100,0,1,0,0,50,0,0,0,1,0};for(int i=0;i<PC_SETTING_COUNT;i++)pc_setting_set((PcSetting)i,env_int(env_names[i],values[i]));
     pc_setting_set(PC_DRAW_DISTANCE,std::clamp(pc_setting_get(PC_DRAW_DISTANCE,50),0,100));

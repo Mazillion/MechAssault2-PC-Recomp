@@ -50,6 +50,7 @@ void xbox_log_redact(char *text, size_t size);
 #include "pc_settings.h"
 #include "pc_lang.h"
 #include "pc_storage.h"
+#include "pc_path.h"
 #include "ma2_startup_policy.h"
 #include "ma2_release.h"
 
@@ -129,7 +130,7 @@ extern ptrdiff_t g_xbox_mem_offset;
 static BOOL load_xbe(const char *path, void **out_data, size_t *out_size);
 
 static int g_overlay_from_env;   /* RECOMP_GAME_OVERLAY was set before start-up (W-11 skips the asset check) */
-static char g_log_path[MAX_PATH]; /* this run's log file (W-06a crash box) */
+static char g_log_path[PC_PATH_BYTES]; /* this run's log file (W-06a crash box) */
 static void configure_logging(void)
 {
     DWORD out_type = GetFileType(GetStdHandle(STD_OUTPUT_HANDLE));
@@ -142,15 +143,11 @@ static void configure_logging(void)
         freopen("CONIN$", "r", stdin);
     } else if (out_type != FILE_TYPE_DISK && out_type != FILE_TYPE_PIPE &&
                err_type != FILE_TYPE_DISK && err_type != FILE_TYPE_PIPE) {
-        char directory[MAX_PATH], path[MAX_PATH];
+        char directory[PC_PATH_BYTES], path[PC_PATH_BYTES];
         DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", directory, sizeof(directory));
-        if (!n || n >= sizeof(directory)) {
-            GetModuleFileNameA(NULL, directory, sizeof(directory));
-            char *slash = strrchr(directory, '\\');
-            if (slash) *slash = 0;
-        }
+        if ((!n || n >= sizeof(directory)) && !pc_exe_directory(directory, sizeof(directory))) directory[0] = 0;
         size_t length = strlen(directory);
-        if (length + 40 < sizeof(directory)) {
+        if (length && length + 40 < sizeof(directory)) {   /* no folder: no log file (never \MechAssault2 at the drive root) */
             strcat(directory, "\\MechAssault2");
             CreateDirectoryA(directory, NULL);
             strcat(directory, "\\Logs");
@@ -174,7 +171,7 @@ static void configure_logging(void)
 /* pc_switch.h reads pipeline switches from this file after the environment (pipeline M0). It is
  * the settings file configure_pc() resolves; until then, and in lib-only tests, switches read the
  * environment and their defaults only. */
-static char g_pc_switch_ini_path[MAX_PATH];
+static char g_pc_switch_ini_path[PC_PATH_BYTES];
 static int pc_switch_ini_read(const char *section, const char *key, char *out, unsigned out_size)
 {
     if (!g_pc_switch_ini_path[0] || !section || !key || !out || out_size < 2) return 0;
@@ -202,16 +199,24 @@ static int pc_setting(const char *ini, const char *section, const char *key,
 
 static void configure_pc(void)
 {
-    char exe_dir[MAX_PATH], ini[MAX_PATH], layout[24];
-    char *slash;
-    GetModuleFileNameA(NULL, exe_dir, sizeof(exe_dir));
-    slash = strrchr(exe_dir, '\\');
-    if (slash) *slash = 0;
-    SetCurrentDirectoryA(exe_dir);
+    char exe_dir[PC_PATH_BYTES], ini[PC_PATH_BYTES], layout[24];
+    /* 1.2.4: the game enters its folder through the wide calls, and keeps the folder in a buffer sized for UTF-8
+     * (pc_path.h): 1.2.3's GetModuleFileNameA into MAX_PATH bytes cut a long Japanese folder name, so it stayed in the
+     * starting folder and found no pc_assets. ASCII folders: the same folder and the same strings as before. */
+    {
+        wchar_t wide[4096];
+        DWORD n = GetModuleFileNameW(NULL, wide, (DWORD)(sizeof wide / sizeof wide[0]));
+        wchar_t *slash = n && n < sizeof wide / sizeof wide[0] ? wcsrchr(wide, L'\\') : NULL;
+        if (slash) { *slash = 0; SetCurrentDirectoryW(wide); }
+    }
+    if (!pc_exe_directory(exe_dir, sizeof(exe_dir))) {
+        fprintf(stderr, "[LAUNCH] the game folder's name cannot be written in this Windows' code page; using the working folder\n");
+        snprintf(exe_dir, sizeof(exe_dir), ".");
+    }
     snprintf(ini, sizeof(ini), "%s\\pc_settings.ini", exe_dir);
     if (GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES)
         snprintf(ini, sizeof(ini), "%s\\..\\pc_settings.ini", exe_dir);
-    char defaults_ini[MAX_PATH];
+    char defaults_ini[PC_PATH_BYTES];
     snprintf(defaults_ini,sizeof(defaults_ini),"%s",ini);
     if (!ma2_pc_settings_path(defaults_ini,ini,sizeof(ini)))
         snprintf(ini,sizeof(ini),"%s",defaults_ini);
@@ -571,11 +576,7 @@ static int crash_directory(char *directory, size_t size)
     DWORD n = GetEnvironmentVariableA("RECOMP_CRASH_DIR", directory, (DWORD)size);
     if (n && n < size) { CreateDirectoryA(directory, NULL); return 1; }
     n = GetEnvironmentVariableA("LOCALAPPDATA", directory, (DWORD)size);
-    if (!n || n >= size) {
-        GetModuleFileNameA(NULL, directory, (DWORD)size);
-        char *slash = strrchr(directory, '\\');
-        if (slash) *slash = 0;
-    }
+    if ((!n || n >= size) && !pc_exe_directory(directory, size)) return 0;
     if (strlen(directory) + 24 >= size) return 0;
     strcat(directory, "\\MechAssault2"); CreateDirectoryA(directory, NULL);
     strcat(directory, "\\Logs"); CreateDirectoryA(directory, NULL);
@@ -705,11 +706,11 @@ static void json_field(const char *json, const char *key, char *out, size_t size
 }
 static void log_build_identity(void)
 {
-    char exe[MAX_PATH], path[MAX_PATH + 32], version[64], public_version[64], kit[80], *slash, *json = NULL;
+    char exe[PC_PATH_BYTES], path[PC_PATH_BYTES + 32], version[64], public_version[64], kit[80], *slash, *json = NULL;
     WIN32_FILE_ATTRIBUTE_DATA attributes;
     SYSTEMTIME utc = {0};
     unsigned long long bytes = 0;
-    GetModuleFileNameA(NULL, exe, sizeof(exe));
+    pc_module_path(NULL, exe, sizeof(exe));
     if (GetFileAttributesExA(exe, GetFileExInfoStandard, &attributes)) {
         bytes = ((unsigned long long)attributes.nFileSizeHigh << 32) | attributes.nFileSizeLow;
         FileTimeToSystemTime(&attributes.ftLastWriteTime, &utc);
@@ -804,7 +805,7 @@ static void log_build_identity(void)
 /* <crash dir>\<prefix>-<pid>.dmp; info may be NULL (hang report). Returns 1 when written. */
 static int write_dump(const char *prefix, EXCEPTION_POINTERS *info, char *path, size_t size)
 {
-    char directory[MAX_PATH];
+    char directory[PC_PATH_BYTES];
     int written = 0;
     path[0] = 0;
     if (!crash_directory(directory, sizeof(directory))) return 0;
@@ -827,7 +828,7 @@ static int write_dump(const char *prefix, EXCEPTION_POINTERS *info, char *path, 
 static LONG WINAPI crash_filter(EXCEPTION_POINTERS *info)
 {
     static volatile LONG entered;
-    char path[MAX_PATH + 40];
+    char path[PC_PATH_BYTES + 40];
     int written;
     /* A second faulting thread waits: returning would end the process under the first one's box (W-08). */
     if (InterlockedExchange(&entered, 1)) { Sleep(INFINITE); }
@@ -887,7 +888,7 @@ LONG xbox_FramebufferFlipCount(void);
 DWORD ma2_pc_menu_pulse_ms(void);
 int xbox_cs_waiters_dump(char *out, int cap);
 static uint32_t *g_hang_regs[7];   /* eax ecx edx ebx esi edi esp of the game thread (thread-local) */
-static char g_hang_dump[MAX_PATH + 40];   /* the newest hang-<pid>.dmp, for the report helper */
+static char g_hang_dump[PC_PATH_BYTES + 40];   /* the newest hang-<pid>.dmp, for the report helper */
 /* The freeze question comes 90 s after the [HANG] report; RECOMP_TEST_HANG_ASK_S shortens it (tests only). */
 /* Wine/Proton: wine_get_version in ntdll ("9.0", "11.0"...), NULL on Windows. */
 static const char *host_wine_version(void)
@@ -916,7 +917,7 @@ static void hang_say(const char *fmt, ...)
 static void hang_report(void)
 {
     static char buf[16384];
-    char path[MAX_PATH + 40];
+    char path[PC_PATH_BYTES + 40];
     uint32_t r[7];
     int i, n;
     for (i = 0; i < 7; i++) r[i] = g_hang_regs[i] ? *g_hang_regs[i] : 0;

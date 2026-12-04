@@ -3,6 +3,7 @@
 #include <windows.h>
 #include "ma2_startup_policy.h"    // ma2_key_name_scan
 #include "platform/pc_frontend.h"  // PC_VK_WHEEL_UP / DOWN
+#include "pc_path.h"               // 1.2.4: PC_PATH_BYTES (UTF-8 paths)
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -24,7 +25,7 @@ const char *const ini_names[MA2_PC_LANG_COUNT] = {"English", "French", "German",
 const unsigned long xbox_values[MA2_PC_LANG_COUNT] = {1, 4, 3, 6, 2, 5};
 
 int running = MA2_PC_LANG_EN, chosen = MA2_PC_LANG_EN;
-char ini_path[MAX_PATH];
+char ini_path[PC_PATH_BYTES];
 
 int parse_language(const char *value)
 {
@@ -126,7 +127,7 @@ std::string utf8[MA2_T_COUNT];
 
 extern "C" void ma2_lang_initialize(const char *ini)
 {
-    if (ini) GetFullPathNameA(ini, MAX_PATH, ini_path, nullptr);
+    if (ini) GetFullPathNameA(ini, sizeof(ini_path), ini_path, nullptr);
     char value[32] = "";
     if (ini_path[0]) GetPrivateProfileStringA("Language", "Language", "English", value, sizeof value, ini_path);
     int saved = parse_language(value);

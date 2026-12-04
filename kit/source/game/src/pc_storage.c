@@ -1,6 +1,7 @@
 #define COBJMACROS
 #include "pc_storage.h"
 #include "pc_firstrun.h"
+#include "pc_path.h"
 #include "platform/pc_cpu_topo.h"
 #include <windows.h>
 #include <shlobj.h>
@@ -26,7 +27,7 @@ static int create_directory(const char *path)
 static int copy_directory(const char *source, const char *destination)
 {
     WIN32_FIND_DATAA entry;
-    char pattern[MAX_PATH], from[MAX_PATH], to[MAX_PATH];
+    char pattern[PC_PATH_BYTES], from[PC_PATH_BYTES], to[PC_PATH_BYTES];
     int copied = 0;
     if (!create_directory(destination) ||
         snprintf(pattern, sizeof(pattern), "%s\\*", source) >= sizeof(pattern)) return -1;
@@ -57,14 +58,14 @@ static int copy_directory(const char *source, const char *destination)
 
 int ma2_pc_copy_missing(const char *source, const char *destination)
 {
-    char absolute_source[MAX_PATH], absolute_destination[MAX_PATH];
+    char absolute_source[PC_PATH_BYTES], absolute_destination[PC_PATH_BYTES];
     DWORD attributes = GetFileAttributesA(source);
     if (attributes == INVALID_FILE_ATTRIBUTES) return 0;
     if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) return -1;
-    DWORD source_length = GetFullPathNameA(source, MAX_PATH, absolute_source, NULL);
-    DWORD destination_length = GetFullPathNameA(destination, MAX_PATH, absolute_destination, NULL);
-    if (!source_length || source_length >= MAX_PATH ||
-        !destination_length || destination_length >= MAX_PATH) return -1;
+    DWORD source_length = GetFullPathNameA(source, sizeof(absolute_source), absolute_source, NULL);
+    DWORD destination_length = GetFullPathNameA(destination, sizeof(absolute_destination), absolute_destination, NULL);
+    if (!source_length || source_length >= sizeof(absolute_source) ||
+        !destination_length || destination_length >= sizeof(absolute_destination)) return -1;
     /* A destination inside the source would make recursive copying unbounded. */
     if (!_strnicmp(absolute_source, absolute_destination, source_length) &&
         (!absolute_destination[source_length] || absolute_destination[source_length] == '\\')) return -1;
@@ -124,14 +125,14 @@ static int detect_gpu(unsigned *vram_mb)
  * Unknown on any failure. */
 static int detect_disk(const char *path_on_game_volume)
 {
-    char full[MAX_PATH], device[16];
+    char full[PC_PATH_BYTES], device[16];
     HANDLE volume;
     STORAGE_PROPERTY_QUERY query;
     DEVICE_SEEK_PENALTY_DESCRIPTOR penalty;
     DWORD returned = 0;
     int result = PC_DISK_UNKNOWN;
-    DWORD n = GetFullPathNameA(path_on_game_volume, MAX_PATH, full, NULL);
-    if (!n || n >= MAX_PATH || full[1] != ':') return PC_DISK_UNKNOWN;
+    DWORD n = GetFullPathNameA(path_on_game_volume, sizeof(full), full, NULL);
+    if (!n || n >= sizeof(full) || full[1] != ':') return PC_DISK_UNKNOWN;
     snprintf(device, sizeof(device), "\\\\.\\%c:", full[0]);
     volume = CreateFileA(device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     if (volume == INVALID_HANDLE_VALUE) return PC_DISK_UNKNOWN;
@@ -268,7 +269,7 @@ static int running_under_wine(void)
 
 static void wine_launcher_settings(const char *install_ini, const char *user_ini, const char *directory)
 {
-    char seen[MAX_PATH], value[64], last[64];
+    char seen[PC_PATH_BYTES], value[64], last[64];
     const char *launcher = getenv("RECOMPLAUNCHER");
     int first, changed = 0;
     size_t i;
@@ -297,7 +298,7 @@ int ma2_pc_settings_path(const char *defaults, char *path, size_t capacity)
 {
     int ok = ma2_pc_settings_path_resolve(defaults, path, capacity);
     if (ok && strcmp(path, defaults) != 0 && !getenv("RECOMP_PC_SETTINGS_INI")) {
-        char directory[MAX_PATH];
+        char directory[PC_PATH_BYTES];
         const char *slash;
         snprintf(directory, sizeof(directory), "%s", path);
         slash = strrchr(directory, '\\');
@@ -321,8 +322,8 @@ static int ma2_pc_settings_path_resolve(const char *defaults, char *path, size_t
         }
         return fits;
     }
-    char root[MAX_PATH], directory[MAX_PATH];
-    if (FAILED(SHGetFolderPathA(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, root)) ||
+    char root[PC_PATH_BYTES], directory[PC_PATH_BYTES];
+    if (!pc_local_appdata(root, sizeof(root)) ||
         snprintf(directory, sizeof(directory), "%s\\MechAssault2", root) >= sizeof(directory) ||
         !create_directory(directory) ||
         snprintf(path, capacity, "%s\\pc_settings.ini", directory) >= (int)capacity) return 0;
@@ -361,7 +362,7 @@ static int prune_path_join(char *out, size_t capacity, const char *a, const char
 static int prune_remove_tree(const char *directory)
 {
     WIN32_FIND_DATAA entry;
-    char pattern[MAX_PATH], child[MAX_PATH];
+    char pattern[PC_PATH_BYTES], child[PC_PATH_BYTES];
     int removed = 0, failed = 0;
     HANDLE search;
     if (!prune_path_join(pattern, sizeof(pattern), directory, "*")) return -1;
@@ -405,7 +406,7 @@ typedef struct PruneCandidate {
 int ma2_pc_prune_cache_namespaces(const char *cache_directory, const char *current_namespace, int keep)
 {
     WIN32_FIND_DATAA entry;
-    char pattern[MAX_PATH], path[MAX_PATH], checkpoint[MAX_PATH];
+    char pattern[PC_PATH_BYTES], path[PC_PATH_BYTES], checkpoint[PC_PATH_BYTES];
     PruneCandidate list[64];
     int count = 0, removed_folders = 0;
     HANDLE search;
@@ -460,7 +461,7 @@ int ma2_pc_prune_cache_namespaces(const char *cache_directory, const char *curre
 static void prune_stale_namespaces(const char *save_directory, int explicit_save_directory)
 {
     const char *current = getenv("RECOMP_CACHE_NAMESPACE"), *setting = getenv("RECOMP_CACHE_PRUNE");
-    char cache[MAX_PATH];
+    char cache[PC_PATH_BYTES];
     if (!current || !*current) return;                                     /* no namespace: caches sit in Cache\ itself */
     if (setting && !strcmp(setting, "0")) return;
     if (explicit_save_directory && !(setting && !strcmp(setting, "1"))) return;   /* harness folders: opt in only */
@@ -477,8 +478,8 @@ void ma2_pc_storage_initialize(const char *game_directory)
         prune_stale_namespaces(override, 1);
         return;
     }
-    char root[MAX_PATH], save_directory[MAX_PATH];
-    if (FAILED(SHGetFolderPathA(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, root)) ||
+    char root[PC_PATH_BYTES], save_directory[PC_PATH_BYTES];
+    if (!pc_local_appdata(root, sizeof(root)) ||
         snprintf(save_directory, sizeof(save_directory), "%s\\MechAssault2\\Saved Games", root) >= sizeof(save_directory)) {
         xbox_path_init(game_directory, NULL);
         return;
@@ -487,7 +488,7 @@ void ma2_pc_storage_initialize(const char *game_directory)
     const char *legacy_names[] = { "UDATA", "TDATA" };
     const char *pc_names[] = { "UserData", "TitleData" };
     for (int i = 0; i < 2; i++) {
-        char destination[MAX_PATH], source[MAX_PATH];
+        char destination[PC_PATH_BYTES], source[PC_PATH_BYTES];
         snprintf(destination, sizeof(destination), "%s\\%s\\4d53006b", save_directory, pc_names[i]);
         snprintf(source, sizeof(source), "%s\\%s\\4d53006b", game_directory, legacy_names[i]);
         int copied = ma2_pc_copy_missing(source, destination);
