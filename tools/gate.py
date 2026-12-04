@@ -4,7 +4,8 @@
 
 Profiles (docs/gates.md has the details):
   quick   privacy scan, commit identity and trailers on base..HEAD, versions, Python unit tests, game C tests,
-          switch registry, leak scan (needs --private), git diff --check. Target: under 10 minutes.
+          switch registry, leak scan (needs --private), the /utf-8 source guard, git diff --check. Target: under
+          10 minutes.
   task    quick + a release build (editor rebuilt only when editor/ changed) + a comparison of the packed files
           against the installer built from the merge base of --base (built once per commit, then cached).
   linux   parked: the Linux compile check alone (skipped without WSL); not part of quick.
@@ -93,6 +94,8 @@ GATES = [
     {'name': 'features', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/features.py', '--static'],
      'requires': ['tools/features.py', 'tools/features.json'],
      'inputs': ['tools/features.py', 'tools/features.json', 'tools/switches.json']},
+    {'name': 'utf8', 'profiles': ['quick'], 'cmd': ['{py}', 'tools/utf8_guard.py'], 'requires': ['tools/utf8_guard.py'],
+     'inputs': ['kit/source/**', 'editor/**', 'tools/utf8_guard.py']},
     {'name': 'diff-check', 'profiles': ['quick'], 'fn': 'gate_diff_check', 'inputs': ['**']},
     {'name': 'linux', 'profiles': ['linux'], 'cmd': ['{py}', 'tools/linux_check.py'],
      'probe': ['{py}', 'tools/linux_check.py', '--probe'], 'requires': ['tools/linux_check.py'],

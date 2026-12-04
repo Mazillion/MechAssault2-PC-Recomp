@@ -44,6 +44,7 @@ commands at below-normal priority, for unattended runs; on a busy PC that can st
 | `switch-registry` | `tools/switch_registry.py check`, when the file exists | everything but `docs/` |
 | `leak-scan` | `tools/leak_scan.py --private DIR`, when the file exists and `--private` is given | everything, plus the private tree's commit and status |
 | `features` | `tools/features.py --static`: every switch a 2.0 feature lane lists in `tools/features.json` is off by default in `tools/switches.json` (see [features](#features)) | `tools/features.py`, `tools/features.json`, `tools/switches.json` |
+| `utf8` | `tools/utf8_guard.py`: the game and editor builds pass MSVC `/utf-8`, or their hand-written C/C++ sources are ASCII outside comments; `.rc` files with non-ASCII need `#pragma code_page(65001)` | `kit/source/`, `editor/`, the tool |
 | `diff-check` | `git diff --check` over `base...HEAD` and over uncommitted changes (whitespace errors) | everything, plus the commit range |
 
 ### linux (parked)
