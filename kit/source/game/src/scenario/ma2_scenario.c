@@ -364,19 +364,21 @@ static int mgf_load(Mgf *m, uint8_t *file, uint32_t size)
         const uint32_t *r = rec + f * 8;
         if (r[0] >= dc || (uint64_t)r[6] + r[3] > m->raw_size) continue;
         /* rebuild the path from the dir rows (root name "\" is skipped) */
-        const char *parts[32]; int np = 0; int32_t i = (int32_t)r[0];
+        const char *parts[32]; size_t plen[32]; int np = 0; int32_t i = (int32_t)r[0];
         while (i > 0 && np < 32) {
             const int32_t *rw = row + i * 6;
             if ((uint32_t)rw[4] >= sl) break;
-            parts[np++] = str + rw[4];
+            parts[np] = str + rw[4];
+            plen[np] = strnlen(parts[np], sl - (uint32_t)rw[4]);   /* a name never runs past the string table */
+            np++;
             i = rw[1];
             if (i >= (int32_t)dc) break;
         }
         MgfEntry *e = &m->e[m->n];
         e->path[0] = 0;
         for (int k = np - 1; k >= 0; k--) {
-            if (strlen(e->path) + strlen(parts[k]) + 2 >= sizeof(e->path)) break;
-            strcat(e->path, parts[k]);
+            if (strlen(e->path) + plen[k] + 2 >= sizeof(e->path)) break;
+            strncat(e->path, parts[k], plen[k]);
             if (k) strcat(e->path, "/");
         }
         e->offset = r[6]; e->size = r[3];
@@ -477,9 +479,9 @@ static int w_write(Writer *w, const wchar_t *host_path)
     while (sp) {
         int i = stack[--sp];
         row_of[i] = no; order[no++] = i;
-        int kids[4096], nk = 0;
-        for (int c = nodes[i].first; c >= 0 && nk < 4096; c = nodes[c].next) kids[nk++] = c;
-        for (int k = nk - 1; k >= 0; k--) stack[sp++] = kids[k];
+        int first = sp;   /* children pushed, then reversed so the first child is visited first (each node is pushed once) */
+        for (int c = nodes[i].first; c >= 0; c = nodes[c].next) stack[sp++] = c;
+        for (int a = first, b = sp - 1; a < b; a++, b--) { int t = stack[a]; stack[a] = stack[b]; stack[b] = t; }
     }
     Buf strings = {0};
     buf_str(&strings, "MGI"); buf_put(&strings, "", 1);
@@ -539,6 +541,8 @@ static int w_write(Writer *w, const wchar_t *host_path)
 /* scenario.ini                                                        */
 /* ------------------------------------------------------------------ */
 typedef struct Str { uint16_t n; wchar_t *text; } Str;
+#define SCN_MAX_ASSETS 16384   /* [Assets] lines kept (the editor writes a few hundred) */
+#define SCN_MAX_FILES  4096    /* files in one .ma2map (the editor writes about a dozen) */
 typedef struct Asset { char archive[64]; char path[192]; } Asset;
 typedef struct Scn {
     char id[9];
@@ -672,8 +676,10 @@ static int parse_ini(Scn *s, const char *text, size_t len)
             else if (!_stricmp(key, "Ready")) s->ready = atoi(val);
         } else if (!_stricmp(section, "Strings")) {
             int n = atoi(key);
-            if (n >= 1 && n <= (int)SCN_TEXT_LOCAL_MAX) {
-                s->strings = (Str *)realloc(s->strings, (size_t)(s->nstrings + 1) * sizeof(Str));
+            if (n >= 1 && n <= (int)SCN_TEXT_LOCAL_MAX && s->nstrings < (int)SCN_TEXT_LOCAL_MAX) {
+                Str *grown = (Str *)realloc(s->strings, (size_t)(s->nstrings + 1) * sizeof(Str));
+                if (!grown) continue;
+                s->strings = grown;
                 s->strings[s->nstrings].n = (uint16_t)n;
                 s->strings[s->nstrings].text = utf8_to_wide(v0, vlen);
                 if (s->strings[s->nstrings].text) unescape(s->strings[s->nstrings].text);
@@ -696,9 +702,10 @@ static int parse_ini(Scn *s, const char *text, size_t len)
         } else if (!_stricmp(section, "Assets")) {
             if (!_stricmp(key, "File")) {
                 char *bar = strchr(val, '|');
-                if (bar) {
+                Asset *grown = bar && s->nassets < SCN_MAX_ASSETS ? (Asset *)realloc(s->assets, (size_t)(s->nassets + 1) * sizeof(Asset)) : NULL;
+                if (grown) {
                     *bar = 0;
-                    s->assets = (Asset *)realloc(s->assets, (size_t)(s->nassets + 1) * sizeof(Asset));
+                    s->assets = grown;
                     snprintf(s->assets[s->nassets].archive, 64, "%s", val);
                     snprintf(s->assets[s->nassets].path, 192, "%s", bar + 1);
                     s->nassets++;
@@ -718,25 +725,29 @@ static int parse_ini(Scn *s, const char *text, size_t len)
 static int remap_world(Scn *s, uint8_t *w, uint32_t size)
 {
     if (size < 20 || *(uint32_t *)w != 0xFF002F00u) return 0;
-    uint32_t pos = 20; int texts = 0, cues = 0, missing = 0, objects = 0;
+    uint32_t pos = 20; int texts = 0, cues = 0, missing = 0, objects = 0, rc = 0;
+    /* [Strings] n -> its first entry: a lookup, not a scan of every entry per text property (a crafted file
+     * with many of both stalled the boot) */
+    int *text_of = (int *)malloc((SCN_TEXT_LOCAL_MAX + 1) * sizeof(int));
+    if (!text_of) return 0;
+    for (uint32_t n = 0; n <= SCN_TEXT_LOCAL_MAX; n++) text_of[n] = -1;
+    for (int k = s->nstrings - 1; k >= 0; k--) text_of[s->strings[k].n] = k;
     while (pos + 12 <= size) {
         uint32_t marker = *(uint32_t *)(w + pos), count = *(uint32_t *)(w + pos + 4);
-        if (marker != 0xFF012F01u) return 0;
+        if (marker != 0xFF012F01u) goto done;
         pos += 12;
         if (++objects > SCN_MAX_OBJECTS) {
             logf_("%s: %d+ objects (max %d), skipped", s->id, objects, SCN_MAX_OBJECTS);
-            return -1;
+            rc = -1; goto done;
         }
         for (uint32_t i = 0; i < count; i++) {
-            if (pos + 16 > size) return 0;
+            if (pos + 16 > size) goto done;
             uint32_t pm = *(uint32_t *)(w + pos), type = *(uint32_t *)(w + pos + 4), psize = *(uint32_t *)(w + pos + 12);
-            if (pm != 0xFF022F02u || pos + 16ull + psize > size) return 0;
+            if (pm != 0xFF022F02u || pos + 16ull + psize > size) goto done;
             if ((type == 3 || type == 6) && psize == 4) {
                 uint32_t *v = (uint32_t *)(w + pos + 16);
                 if (*v > SCN_TEXT_LOCAL && *v <= SCN_TEXT_LOCAL + SCN_TEXT_LOCAL_MAX) {
-                    uint32_t n = *v - SCN_TEXT_LOCAL;
-                    int idx = -1;
-                    for (int k = 0; k < s->nstrings; k++) if (s->strings[k].n == n) { idx = k; break; }
+                    int idx = text_of[*v - SCN_TEXT_LOCAL];
                     if (idx >= 0) { *v = SCN_TEXT_GLOBAL + s->text_base + (uint32_t)idx; texts++; }
                     else missing++;
                 } else if (*v > SCN_CUE_LOCAL && *v <= SCN_CUE_LOCAL + SCN_LOCAL_MAX) {
@@ -747,7 +758,10 @@ static int remap_world(Scn *s, uint8_t *w, uint32_t size)
         }
     }
     logf_("%s: %d text ids, %d cue ids made global%s", s->id, texts, cues, missing ? " (some text ids name no [Strings] entry)" : "");
-    return 1;
+    rc = 1;
+done:
+    free(text_of);
+    return rc;
 }
 
 /* ------------------------------------------------------------------ */
@@ -815,9 +829,21 @@ static Scn *load_scenario(const wchar_t *path)
     if (!mgf_load(&s->mgf, raw, size)) { logf_("%ls: not an archive", path); skipped(path, L"is not a scenario file"); free(s); return NULL; }
     const MgfEntry *ini = mgf_find(&s->mgf, "scenario.ini");
     const MgfEntry *world = mgf_find(&s->mgf, "world.wdf");
-    if (!ini || !world) { logf_("%ls: missing scenario.ini or world.wdf", path); skipped(path, L"is damaged"); mgf_free(&s->mgf); free(s); return NULL; }
+    if (!ini || !world || s->mgf.n > SCN_MAX_FILES) { logf_("%ls: missing scenario.ini or world.wdf, or over %d files", path, SCN_MAX_FILES); skipped(path, L"is damaged"); mgf_free(&s->mgf); free(s); return NULL; }
     s->ready = 1;   /* files from editors before W-15b have no Ready key */
     int version = parse_ini(s, (const char *)s->mgf.raw + ini->offset, ini->size);
+    /* The Id names files (Scn<ID>.wdf, T:\scenarios\Scn<ID>_assets_*.mgf) and Base / [Assets] archives are joined to D:\,
+     * so a shared file must hold the editor's 8 hex digits and bare archive names, never a path. */
+    int id_ok = strlen(s->id) == 8 && strspn(s->id, "0123456789ABCDEF") == 8;
+    int names_ok = !strpbrk(s->base, "/\\:") && !strstr(s->base, "..");
+    for (int i = 0; i < s->nassets && names_ok; i++)
+        names_ok = !strpbrk(s->assets[i].archive, "/\\:") && !strstr(s->assets[i].archive, "..");
+    if (version == 1 && (!id_ok || !names_ok)) {
+        logf_("%ls: Id '%s' is not 8 hex digits or an archive name is a path", path, s->id);
+        skipped(path, L"is damaged");
+        for (int i = 0; i < s->nstrings; i++) free(s->strings[i].text);
+        free(s->strings); free(s->assets); mgf_free(&s->mgf); free(s); return NULL;
+    }
     if (version != 1 || strlen(s->id) != 8 || !s->base[0] || !s->name[0]) {
         logf_("%ls: unsupported (FormatVersion %d, Id '%s', Base '%s')", path, version, s->id, s->base);
         skipped(path, version > 1 ? L"was made by a newer editor" : version < 1 || strlen(s->id) != 8 ? L"is damaged" : L"has no name or base level");
@@ -942,7 +968,10 @@ static int build_index(int from, int rev)
         if (s->deleted && (s->type == 1 || !s->built)) continue;   /* A deleted map stays playable until the game restarts (it is in the map list) */
         if (!build_resource(s)) continue;
         if (!s->remapped) {
-            if (remap_world(s, s->world, s->world_size) < 0) { skipped(s->file, L"has more than 3,000 objects"); continue; }
+            int r = remap_world(s, s->world, s->world_size);
+            if (r < 0) { skipped(s->file, L"has more than 3,000 objects"); continue; }
+            /* not a whole world file: the level loader would read past it */
+            if (r == 0) { logf_("%s: world.wdf is damaged, skipped", s->id); skipped(s->file, L"is damaged"); continue; }
             s->remapped = 1;
         }
         s->built = 1;
