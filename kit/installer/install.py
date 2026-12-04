@@ -269,7 +269,7 @@ def compiler_error(tail):
 # Numeric codes first (WinError, errno, NTSTATUS, MSVC / LNK): they read the same on every Windows language. The English text below is the fallback.
 CODE_KINDS = [
     ('out_of_memory', r'\b(?:C1002|C1060|C1076|C3859|LNK1102)\b|\[WinError (?:8|14|1455)\]|\[Errno 12\]|0xC0000017|0xC000012D'),
-    ('disk_full', r'\[WinError (?:39|112)\]|\[Errno 28\]|\bLNK1106\b'),
+    ('disk_full', r'\[WinError (?:39|112)\]|\[Errno 28\]|\b(?:LNK1106|LNK1180|LNK1201|C1085)\b'),     # 1.2.4: + C1085, LNK1180/1201
     ('access_denied', r'\[WinError (?:5|32|33|225|1224|4551)\]|\[Errno 13\]|\b(?:LNK1104|LNK1168|C1041)\b|0xC0000022'),
     ('network', r'\[WinError (?:10051|10053|10054|10060|10061|10065|11001|11002|11004)\]|\[Errno 1100[124]\]|HTTP Error \d{3}'),
 ]
@@ -2946,7 +2946,7 @@ class Installer:
                     self.event('recovery', 'out of memory: build again with %d job(s)' % jobs)
                     self.on_status('taking longer: low memory, building more slowly')
                     continue
-                if root == self.work and not self.state.get('plain_build') and path_error(getattr(e, 'tail', [])):
+                if root == self.work and not self.state.get('plain_build') and e.kind != 'disk_full' and path_error(getattr(e, 'tail', [])):
                     # A path the C++ tools cannot take (whitelist missed it): once more in a plain folder such as C:\MA2RecompBuild-xxxx.
                     self.state['plain_build'] = True; self.save()
                     self.log('  RECOVERY: the build failed on its folder path; building again in a plain folder')
