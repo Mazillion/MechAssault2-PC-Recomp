@@ -151,7 +151,7 @@ def regress(out, only=None):
         timeout = spec.get('timeout', 20)
         for p in inputs or [None]:
             args = [str(exe)] + ([str(p)] if p else [])
-            env = dict(vcenv(), ASAN_OPTIONS='detect_leaks=0:handle_abort=1', FUZZ_TEMP=str(exe.parent))
+            env = dict(vcenv(), ASAN_OPTIONS='detect_leaks=0:handle_abort=1:max_malloc_fill_size=1048576:malloc_fill_byte=190', FUZZ_TEMP=str(exe.parent))
             try:
                 r = subprocess.run(args, cwd=exe.parent, env=env, capture_output=True, text=True, errors='replace',
                                    stdin=subprocess.DEVNULL, creationflags=NOWIN, timeout=timeout)
@@ -253,7 +253,7 @@ def run(spec, minutes, out, seed_dirs, jobs):
         args.append('-dict=%s' % (HARNESS / spec['dict']))
     if jobs > 1:
         args += ['-fork=%d' % jobs, '-ignore_crashes=1', '-ignore_timeouts=1', '-ignore_ooms=1']
-    env = dict(vcenv(), ASAN_OPTIONS='detect_leaks=0:handle_abort=1:allocator_may_return_null=1', FUZZ_TEMP=str(work))
+    env = dict(vcenv(), ASAN_OPTIONS='detect_leaks=0:handle_abort=1:max_malloc_fill_size=1048576:malloc_fill_byte=190:allocator_may_return_null=1', FUZZ_TEMP=str(work))
     with open(work / 'fuzz.log', 'w', encoding='utf-8', errors='replace') as log:
         r = subprocess.run(args, cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                            creationflags=NOWIN)
@@ -267,7 +267,7 @@ def minimize(spec, crash, out):
     if not exe:
         return 1
     dst = exe.parent / ('min-' + Path(crash).name)
-    env = dict(vcenv(), ASAN_OPTIONS='detect_leaks=0:handle_abort=1', FUZZ_TEMP=str(exe.parent))
+    env = dict(vcenv(), ASAN_OPTIONS='detect_leaks=0:handle_abort=1:max_malloc_fill_size=1048576:malloc_fill_byte=190', FUZZ_TEMP=str(exe.parent))
     subprocess.run([str(exe), '-minimize_crash=1', '-runs=20000', '-timeout=%d' % spec.get('timeout', 20),
                     '-exact_artifact_path=%s' % dst, str(crash)], cwd=exe.parent, env=env,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN)

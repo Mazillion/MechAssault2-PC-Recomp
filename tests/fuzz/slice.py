@@ -93,9 +93,9 @@ def items(text):
             continue
         if c == '{':
             if depth == len(ns):
-                h = text[start:i].strip()
-                if re.fullmatch(r'namespace(\s+[\w:]+)?', h) or re.fullmatch(r'extern\s+"C"', h):
-                    ns.append((depth + 1, h))
+                h = code[start:i].strip()   # comments and literals blanked: extern "C" reads extern " "
+                if re.fullmatch(r'namespace(\s+[\w:]+)?', h) or re.fullmatch(r'extern\s+"\s*"', h):
+                    ns.append((depth + 1, text[start:i].strip().splitlines()[-1].strip()))
                     depth += 1
                     i += 1
                     start = i
