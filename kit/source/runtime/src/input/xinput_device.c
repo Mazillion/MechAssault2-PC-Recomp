@@ -1024,6 +1024,28 @@ static DWORD xi_get_state_core(DWORD dwPort, XBOX_INPUT_STATE *pState)
         DWORD slot = xi_split_slot(dwPort);
         result = slot == XI_NO_SLOT ? ERROR_DEVICE_NOT_CONNECTED : xi_get(slot, &xi_state);
         if (result == ERROR_SUCCESS) xi_split_port_filter(dwPort, &xi_state);
+        {   /* 1.2.4: a guest's pad went away in play (unplugged, dead battery) while the guest is still in: pause the
+             * match the way player 1's lost pad does, instead of leaving the guest's 'Mech standing there. START is held
+             * for a moment on the guest's own port, as if the guest pressed it, so the pause menu is the guest's (a tap on
+             * player 1's port opened the menu and then picked Resume Game at once). A guest taken out with Remove Guest
+             * has no slot and is left alone. Off: RECOMP_SPLIT_GUEST_LOST_PAUSE=0. */
+            static LONG had[XBOX_MAX_CONTROLLERS];
+            static ULONGLONG tap_until[XBOX_MAX_CONTROLLERS];
+            static int on = -1;
+            if (on < 0) { const char *e = getenv("RECOMP_SPLIT_GUEST_LOST_PAUSE"); on = !(e && *e == '0'); }
+            LONG ok = result == ERROR_SUCCESS;
+            if (InterlockedExchange(&had[dwPort], ok) && !ok && slot != XI_NO_SLOT && on &&
+                pc_input_context() == PC_INPUT_GAMEPLAY && !pc_display_movie_active()) {
+                tap_until[dwPort] = xi_tick64() + 300;
+                fprintf(stderr, "[PC-INPUT] guest controller lost during play (port %lu): START to pause\n", (unsigned long)dwPort);
+            }
+            if (!ok && xi_tick64() < tap_until[dwPort]) {
+                memset(&xi_state, 0, sizeof xi_state);
+                xi_state.Gamepad.wButtons = XINPUT_GAMEPAD_START;
+                xi_state.dwPacketNumber = g_last_packet[dwPort] + 1;
+                result = ERROR_SUCCESS;
+            }
+        }
     } else result = xi_get(dwPort, &xi_state);
     if (result != ERROR_SUCCESS) {
         g_controller_connected[dwPort] = FALSE;
