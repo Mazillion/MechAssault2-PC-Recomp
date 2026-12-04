@@ -96,6 +96,20 @@ class CloneGuard(unittest.TestCase):
         self.assertIn('seen[nseen++] = e;', linked)
         self.assertNotIn('hits', linked)
 
+    def test_bots_drop_a_kept_pointer_whose_entity_is_gone(self):
+        bots = SRC / 'bots'
+        core = (bots / 'ma2_bots_core.c').read_text(encoding='utf-8')
+        obj = (bots / 'ma2_bot_objective.c').read_text(encoding='utf-8')
+        self.assertIn('env_int("RECOMP_BOT_ENT_STAMP", 1)', core)
+        self.assertIn('return gva_ok(e, 0x30) && MEM32(e) == vt && MEM32(e + 0x2C) == uid;', core)
+        self.assertIn('g_obj.vt[i] = MEM32(e); g_obj.uid[i] = MEM32(e + 0x2C);', obj)       # stamped when listed
+        upd = obj[obj.index('static void objective_update('):]
+        self.assertLess(upd.index('ent_same(e, g_obj.vt[i], g_obj.uid[i])'), upd.index('actor_int(e, 0x74'))   # before any read
+        bv = core[core.index('static int bld_view('):][:1600]
+        self.assertLess(bv.index('ent_same(e, g_bld_stamp[k].vt'), bv.index('actor_int(e, 0x74'))
+        self.assertIn('return bld_view(ent, out, 0); }', core)                               # a kept pointer: verified
+        self.assertIn('if (bld_view(hit, out, 1)) return 1;', core)                          # a ray hit: stamped
+
     def test_switch_and_helper(self):
         src = (SRC / 'recomp_manual.c').read_text(encoding='utf-8')
         self.assertIn('dot_env("RECOMP_CLONE_GUARD", 1)', src)

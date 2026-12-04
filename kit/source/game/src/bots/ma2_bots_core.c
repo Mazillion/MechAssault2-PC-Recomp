@@ -162,9 +162,9 @@ static int bot_dead_entity(uint32_t obj, uint32_t vt, uint32_t slot, uint32_t si
     return 1;
 }
 
-/* player_actor's walk over a player's children: a destroyed entity still linked to the player (the game never unlinks
- * it) is skipped without a call and without counting as a refused call; the walk runs for every bot several times a
- * tick. One [DEAD-THIS] line per entity (the first 8 entities), as ma2_dead_unit logs. */
+/* player_actor's walk over a player's children: a destroyed entity still in the player's child list is skipped
+ * without a call and without counting as a refused call; the walk runs for every bot several times a tick. One
+ * [DEAD-THIS] line per entity (the first 8 entities), as ma2_dead_unit logs. */
 static int bot_dead_linked(uint32_t e)
 {
     static int on = -1;
@@ -182,6 +182,34 @@ static int bot_dead_linked(uint32_t e)
         fflush(stderr);
     }
     return 1;
+}
+
+/* EntStamp (RECOMP_BOT_ENT_STAMP, default on; 0 = as before): the bots keep some entity pointers across frames (the
+ * objective list for up to 5 s, the building a bot is levelling until it is down). The game deletes such an entity at
+ * once -- a Base War building when it is destroyed -- and MoeEntity_Dtor keeps its class id at +0x28, so a class test
+ * alone took the freed object for a live one and the next hit-point read ran through its dead vtable (slot 0x6C =
+ * MoeEntitySet_CloneProps: HeapAlloc of -5064384 bytes, the Rush Hour Base War freeze). A kept pointer is used only
+ * while the entity still has the vtable and the uid (+0x2C) it had when it was taken from the live world: the
+ * destructor changes the vtable, and a new object in the same memory has another uid. [BOT-STALE] names each drop
+ * (the first 8, then every 256th). */
+static int ent_stamp_on(void)
+{
+    static int on = -1;
+    if (on < 0) on = env_int("RECOMP_BOT_ENT_STAMP", 1);
+    return on;
+}
+static int ent_same(uint32_t e, uint32_t vt, uint32_t uid)
+{
+    return gva_ok(e, 0x30) && MEM32(e) == vt && MEM32(e + 0x2C) == uid;
+}
+static void ent_stale_note(const char *what, uint32_t e, uint32_t vt, uint32_t uid)
+{
+    static long hits;
+    if (++hits > 8 && (hits & 255)) return;
+    int rd = gva_ok(e, 0x30);
+    fprintf(stderr, "[BOT-STALE] #%ld %s %08X is gone (vt %08X -> %08X, uid %08X -> %08X, class %08X): dropped\n", hits, what, e,
+            vt, rd ? MEM32(e) : 0, uid, rd ? MEM32(e + 0x2C) : 0, rd ? MEM32(e + 0x28) : 0);
+    fflush(stderr);
 }
 
 /* thiscall, no stack arguments, int result in eax. */
@@ -4906,11 +4934,27 @@ static void damage_track(void)
 /* ---- Senses (Ma2Senses callbacks for the brain) ---- */
 static int sn_los(void *ctx, uint32_t self, uint32_t target, Ma2Vec3 from, Ma2Vec3 to) { (void)ctx; return ai_los(self, target, from, to, NULL); }
 /* Push-s3 (Level): a MABuilding as the bots see it: position (scene node), hit points cur / max (the getters objective_update uses). */
-static int bld_view(uint32_t e, Ma2BldView *o)
+static struct { uint32_t e, vt, uid; } g_bld_stamp[64];   /* EntStamp: buildings a ray hit, as they were then */
+static unsigned g_bld_stamp_n;
+static int bld_view(uint32_t e, Ma2BldView *o, int fresh)
 {
     static uint32_t cls;
     if (!cls) cls = class_id_of("MABuilding");
     if (!e || !gva_ok(e, 0x240) || MEM32(e + 0x28) != cls) return 0;
+    if (ent_stamp_on()) {
+        /* fresh: the collision ray just returned it, so it is live: stamp it. Otherwise it is a pointer the brain kept
+         * (the Level target): it must still be the building that was stamped, else it is down. */
+        unsigned k, n = g_bld_stamp_n < 64u ? g_bld_stamp_n : 64u;
+        for (k = 0; k < n && g_bld_stamp[k].e != e; k++) {}
+        if (fresh) {
+            if (MEM32(e) == BOT_DEAD_VT) return 0;
+            if (k == n) k = g_bld_stamp_n++ & 63u;
+            g_bld_stamp[k].e = e; g_bld_stamp[k].vt = MEM32(e); g_bld_stamp[k].uid = MEM32(e + 0x2C);
+        } else if (k < n ? !ent_same(e, g_bld_stamp[k].vt, g_bld_stamp[k].uid) : MEM32(e) == BOT_DEAD_VT) {
+            ent_stale_note("building", e, k < n ? g_bld_stamp[k].vt : 0, k < n ? g_bld_stamp[k].uid : 0);
+            return 0;
+        }
+    }
     uint32_t node = MEM32(e + 0x94);
     o->entity = e; o->cls = cls;
     o->pos = gva_ok(node, 0x100) ? read_vec3(node + 0xF0) : read_vec3(e + 0x4C0);
@@ -4918,12 +4962,12 @@ static int bld_view(uint32_t e, Ma2BldView *o)
     o->nation = actor_int(e, 0xA8, 0x000EB091u, -1);
     return 1;
 }
-static int sn_bld_get(void *ctx, uint32_t ent, Ma2BldView *out) { (void)ctx; return bld_view(ent, out); }
+static int sn_bld_get(void *ctx, uint32_t ent, Ma2BldView *out) { (void)ctx; return bld_view(ent, out, 0); }
 static int sn_bld_ray(void *ctx, uint32_t self, uint32_t target, Ma2Vec3 from, Ma2Vec3 to, Ma2BldView *out)
 {
     uint32_t hit = 0; (void)ctx;
     if (ai_los(self, target, from, to, &hit) == 1) return 0;
-    if (bld_view(hit, out)) return 1;
+    if (bld_view(hit, out, 1)) return 1;
     out->entity = hit; out->cls = gva_ok(hit, 0x30) ? MEM32(hit + 0x28) : 0;
     return 0;
 }
