@@ -19,6 +19,7 @@
 #define COBJMACROS
 #include <windows.h>
 #include <xaudio2.h>
+#include "../platform/pc_switch.h"   /* [Audio] OutputCheck */
 
 #pragma comment(lib, "xaudio2.lib")
 #pragma comment(lib, "ole32.lib")
@@ -112,6 +113,59 @@ static void xa2_log_endpoint(void)
     if (ps) ps->lpVtbl->Release(ps);
     if (dev) dev->lpVtbl->Release(dev);
     en->lpVtbl->Release(en);
+}
+
+/* 1.2.4 (MA2-XRCFPU "no sound"): the two Windows volume controls between the game and the player's
+ * ears, read from the default output endpoint: the device's own volume and mute, and this program's
+ * slider and mute in the Windows volume mixer (Windows keeps that one per program, across runs).
+ * Printed at every (re)open and again from the output check when a value changed. No device name.
+ * Same plain COM as xa2_log_endpoint; any failure prints nothing. force=0 prints only on a change. */
+#include <endpointvolume.h>
+#include <audiopolicy.h>
+static const GUID xa2_iid_endpoint_volume = {0x5CDF2C82,0x841E,0x4546,{0x97,0x22,0x0C,0xF7,0x40,0x78,0x22,0x9A}};
+static const GUID xa2_iid_session_manager = {0xBFA971F1,0x4D5E,0x40BB,{0x93,0x5E,0x96,0x70,0x39,0xBF,0xBE,0xE4}};
+static void xa2_log_levels_ex(int force)
+{
+    static int last_dev = -2, last_dev_mute = -2, last_app = -2, last_app_mute = -2;
+    IMMDeviceEnumerator *en = NULL;
+    IMMDevice *dev = NULL;
+    IAudioEndpointVolume *ev = NULL;
+    IAudioSessionManager *sm = NULL;
+    ISimpleAudioVolume *sv = NULL;
+    int dev_pct = -1, dev_mute = -1, app_pct = -1, app_mute = -1;
+    float f = 0.0f;
+    BOOL b = FALSE;
+    if (FAILED(CoCreateInstance(&xa2_clsid_enum, NULL, CLSCTX_ALL, &xa2_iid_enum, (void **)&en)) || !en) return;
+    if (SUCCEEDED(en->lpVtbl->GetDefaultAudioEndpoint(en, eRender, eConsole, &dev)) && dev) {
+        if (SUCCEEDED(dev->lpVtbl->Activate(dev, &xa2_iid_endpoint_volume, CLSCTX_ALL, NULL, (void **)&ev)) && ev) {
+            if (SUCCEEDED(ev->lpVtbl->GetMasterVolumeLevelScalar(ev, &f))) dev_pct = (int)(f * 100.0f + 0.5f);
+            if (SUCCEEDED(ev->lpVtbl->GetMute(ev, &b))) dev_mute = b ? 1 : 0;
+        }
+        if (SUCCEEDED(dev->lpVtbl->Activate(dev, &xa2_iid_session_manager, CLSCTX_ALL, NULL, (void **)&sm)) && sm &&
+            SUCCEEDED(sm->lpVtbl->GetSimpleAudioVolume(sm, NULL, FALSE, &sv)) && sv) {
+            if (SUCCEEDED(sv->lpVtbl->GetMasterVolume(sv, &f))) app_pct = (int)(f * 100.0f + 0.5f);
+            if (SUCCEEDED(sv->lpVtbl->GetMute(sv, &b))) app_mute = b ? 1 : 0;
+        }
+    }
+    if (sv) sv->lpVtbl->Release(sv);
+    if (sm) sm->lpVtbl->Release(sm);
+    if (ev) ev->lpVtbl->Release(ev);
+    if (dev) dev->lpVtbl->Release(dev);
+    en->lpVtbl->Release(en);
+    if (dev_pct < 0 && app_pct < 0) return;
+    if (!force && dev_pct == last_dev && dev_mute == last_dev_mute && app_pct == last_app && app_mute == last_app_mute)
+        return;
+    last_dev = dev_pct; last_dev_mute = dev_mute; last_app = app_pct; last_app_mute = app_mute;
+    fprintf(stderr, "[XA2] output levels: device volume %d%% muted=%d, this game in the Windows volume mixer %d%% muted=%d%s\n",
+            dev_pct, dev_mute, app_pct, app_mute,
+            dev_mute == 1 ? " (the output device is muted in Windows: no sound will be heard)" :
+            app_mute == 1 ? " (the game is muted in the Windows volume mixer: no sound will be heard)" :
+            dev_pct == 0  ? " (the output device volume is 0: no sound will be heard)" :
+            app_pct == 0  ? " (the game's volume in the Windows volume mixer is 0: no sound will be heard)" : "");
+}
+void xa2_log_levels(void)
+{
+    if (g_xa2_initialized) xa2_log_levels_ex(0);
 }
 
 static void xa2_read_hooks(void)
@@ -259,6 +313,7 @@ static int xa2_open(void)
     fprintf(stderr, "[XA2] XAudio2 initialized (%d Hz stereo 16-bit, %d x %d-sample buffers)\n",
             XA2_SAMPLE_RATE, XA2_NUM_BUFS, XA2_BUF_SAMPLES);
     xa2_log_endpoint();
+    if (pc_switch("RECOMP_AUDIO_OUTPUT_CHECK", "Audio", "OutputCheck", 1)) xa2_log_levels_ex(1);
     return 1;
 
 fail:
@@ -488,6 +543,7 @@ int  xa2_init(void)                                   { return 0; }
 void xa2_shutdown(void)                               {}
 int  xa2_is_active(void)                              { return 0; }
 int  xa2_submit_samples(const int16_t *s, int n)      { (void)s; (void)n; return 0; }
+void xa2_log_levels(void)                             {}
 int  xa2_get_buffer_size(void)                        { return 0; }
 void xa2_health_counters(unsigned *u, unsigned *b, unsigned *d, unsigned *s, unsigned *r)
 { if (u) *u = 0; if (b) *b = 0; if (d) *d = 0; if (s) *s = 0; if (r) *r = 0; }

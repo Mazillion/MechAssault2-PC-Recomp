@@ -22,6 +22,8 @@
 #include "apu_state.h"
 #include "apu.h"
 #include "apu_xaudio2.h"
+#include "apu_output_check.h"
+#include "../platform/pc_switch.h"
 #include "fpconv.h"
 #include "../platform/pc_frontend.h"
 #include "../platform/pc_cpu_topo.h"   /* pc_thread_role_enter */
@@ -581,6 +583,24 @@ void mcpx_apu_monitor_frame(MCPXAPUState *d)
         }
     }
     if (g_output_silent) memset(pending, 0, (size_t)target * sizeof(pending[0]));
+    /* Output check (1.2.4, MA2-XRCFPU): the log says whether sound is leaving the game at all, so a
+     * "no sound" report separates a silent game from a device the player cannot hear. Log only.
+     * [Audio] OutputCheck / RECOMP_AUDIO_OUTPUT_CHECK=0 turns it off. */
+    {
+        static int check = -1;
+        static ApuOutputCheck state;
+        if (check < 0) check = pc_switch("RECOMP_AUDIO_OUTPUT_CHECK", "Audio", "OutputCheck", 1) != 0;
+        if (check) {
+            int event = apu_output_check_feed(&state, (const int16_t *)pending, target);
+            if (event) {
+                char line[256];
+                if (apu_output_check_line(&state, event, pc_setting_get(PC_VOLUME, 100), g_apu_background != 0,
+                                          g_output_silent, line, sizeof line) > 0)
+                    fprintf(stderr, "%s\n", line);
+                if (event == APU_OUTPUT_CHECK_PERIOD) xa2_log_levels();
+            }
+        }
+    }
     if (xa2_is_active()) {
         while (!xa2_submit_samples((const int16_t *)pending, target)) {
             /* Preserve every sample under backpressure; the guest audio

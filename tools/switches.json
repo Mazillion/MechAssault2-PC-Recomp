@@ -432,7 +432,7 @@
     {
       "name": "RECOMP_AUDIO_CAPTURE",
       "files": [
-        "kit/source/runtime/src/apu/apu_core.c:429"
+        "kit/source/runtime/src/apu/apu_core.c:431"
       ],
       "default": "unknown",
       "purpose": "Control audio capture in apu_core.c.",
@@ -463,6 +463,18 @@
       "review": true
     },
     {
+      "name": "RECOMP_AUDIO_OUTPUT_CHECK",
+      "files": [
+        "kit/source/runtime/src/apu/apu_core.c:592",
+        "kit/source/runtime/src/apu/apu_xaudio2.c:316"
+      ],
+      "default": "1",
+      "purpose": "Override [Audio] OutputCheck: log lines saying whether sound left the game, plus the Windows device and volume-mixer levels (log only; report MA2-XRCFPU).",
+      "area": "audio",
+      "kind": "setting",
+      "review": false
+    },
+    {
       "name": "RECOMP_AUDIO_SELFGUARD",
       "files": [
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:1239"
@@ -477,7 +489,7 @@
       "name": "RECOMP_AUDIO_SILENT",
       "files": [
         "kit/source/game/src/scenario/ma2_scenario_audio.cpp:84",
-        "kit/source/runtime/src/apu/apu_core.c:428"
+        "kit/source/runtime/src/apu/apu_core.c:430"
       ],
       "default": "unknown",
       "purpose": "Control audio silent in ma2_scenario_audio.cpp.",
@@ -489,13 +501,13 @@
       "name": "RECOMP_AUDIO_STATS",
       "files": [
         "kit/source/game/src/recomp_manual.c:38",
-        "kit/source/runtime/src/apu/apu_core.c:566",
+        "kit/source/runtime/src/apu/apu_core.c:568",
         "kit/source/runtime/src/apu/apu_dsp.c:217",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:1491",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:157",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:955",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:992",
-        "kit/source/runtime/src/apu/apu_xaudio2.c:417"
+        "kit/source/runtime/src/apu/apu_xaudio2.c:472"
       ],
       "default": "0",
       "purpose": "Control audio stats in recomp_manual.c.",
@@ -531,7 +543,7 @@
         "kit/source/game/src/main.c:343",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:513",
-        "kit/source/runtime/src/apu/apu_core.c:510"
+        "kit/source/runtime/src/apu/apu_core.c:512"
       ],
       "default": "100",
       "purpose": "Override [Audio] Volume setting from environment.",
@@ -553,7 +565,7 @@
     {
       "name": "RECOMP_AUDIO_WAIT_STATS",
       "files": [
-        "kit/source/runtime/src/apu/apu_core.c:1088"
+        "kit/source/runtime/src/apu/apu_core.c:1108"
       ],
       "default": "unknown",
       "purpose": "Control audio wait stats in apu_core.c.",
@@ -9084,7 +9096,7 @@
     {
       "name": "RECOMP_PERF",
       "files": [
-        "kit/source/runtime/src/apu/apu_core.c:1091",
+        "kit/source/runtime/src/apu/apu_core.c:1111",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:992",
         "kit/source/runtime/src/apu/apu_vp.c:333",
         "kit/source/runtime/src/kernel/kernel_bridge.c:10288",
@@ -10670,7 +10682,7 @@
     {
       "name": "RECOMP_TEST_WAVEOUT_STALL_S",
       "files": [
-        "kit/source/runtime/src/apu/apu_core.c:608"
+        "kit/source/runtime/src/apu/apu_core.c:628"
       ],
       "default": "unknown",
       "purpose": "Control test waveout stall s in apu_core.c.",
@@ -10681,7 +10693,7 @@
     {
       "name": "RECOMP_TEST_XA2_FAIL_AT",
       "files": [
-        "kit/source/runtime/src/apu/apu_xaudio2.c:122"
+        "kit/source/runtime/src/apu/apu_xaudio2.c:176"
       ],
       "default": "0",
       "purpose": "Control test xa2 fail at in apu_xaudio2.c.",
@@ -10692,7 +10704,7 @@
     {
       "name": "RECOMP_TEST_XA2_INIT_FAIL_S",
       "files": [
-        "kit/source/runtime/src/apu/apu_xaudio2.c:124"
+        "kit/source/runtime/src/apu/apu_xaudio2.c:178"
       ],
       "default": "0",
       "purpose": "Control test xa2 init fail s in apu_xaudio2.c.",
@@ -11276,7 +11288,7 @@
     {
       "name": "RECOMP_XA2_TEST_STALL_S",
       "files": [
-        "kit/source/runtime/src/apu/apu_xaudio2.c:123"
+        "kit/source/runtime/src/apu/apu_xaudio2.c:177"
       ],
       "default": "0",
       "purpose": "Control xa2 test stall s in apu_xaudio2.c.",

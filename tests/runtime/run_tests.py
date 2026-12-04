@@ -6,7 +6,7 @@ Builds xbox_kernel.lib and platform.lib from kit/source/runtime with CMake + Nin
 default), then compiles each test in this folder against them. A test is one C file that #includes the runtime
 sources it inspects (see rt_test.h). Every test runs in DIR with TEMP pointed into DIR; no window opens.
 
-  default     the unit tests (sync, file, heap, pb), once each: the gate's quick profile
+  default     the unit tests (sync, file, heap, pb, audio_check), once each: the gate's quick profile
   --stress    also the stress harness (threads hammering handles, events, DPCs, timers, stacks, the heap),
               plus --repeat rounds of the unit tests: the gate's task profile
   --repeat N  run each unit test N times (races show up as an occasional failure)
@@ -22,7 +22,7 @@ REPO = HERE.parents[1]
 RT = REPO / 'kit' / 'source' / 'runtime'
 NOWIN = 0x08000000
 
-UNIT = ['sync_test', 'file_test', 'heap_test', 'pb_test']
+UNIT = ['sync_test', 'file_test', 'heap_test', 'pb_test', 'audio_check_test']
 STRESS = ['stress_test']
 LIBS = ('kernel32.lib user32.lib bcrypt.lib d3d11.lib dxgi.lib d3dcompiler.lib dxguid.lib ole32.lib winmm.lib '
         'shell32.lib advapi32.lib')
