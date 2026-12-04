@@ -954,6 +954,11 @@ def uninstall_plan(dest, delete_user_data=False):
             'build': build}
 
 def uninstall(dest, delete_user_data=False, log=print):
+    """_uninstall, while no other installer works on `dest` (1.2.4, FolderGuard: Stop 'busy' otherwise, nothing deleted)."""
+    with FolderGuard(Path(precheck.clean_path(str(dest))).resolve()):
+        return _uninstall(dest, delete_user_data, log)
+
+def _uninstall(dest, delete_user_data=False, log=print):
     r"""Remove an install made by this installer: its shortcuts, the install folder (only because is_install(dest) is true), the shader and
     route caches and, if asked, %LOCALAPPDATA%\MechAssault2 (settings, saves, logs). Documents\MechAssault 2\Scenarios is never touched.
     Returns {'removed': [...], 'failed': [(path, reason)], 'text': the closing message}; raises Stop before deleting anything if `dest` is not ours."""
@@ -1207,6 +1212,56 @@ def start_over(dest):
         put_back(state['previous'])
     shutil.rmtree(dest / '_work', ignore_errors=True)
     if state.get('build_root'): remove_build_folder(state['build_root'], owner=dest)
+
+BUSY_TEXT = ('Another MechAssault 2 Expanded installer is working on %s. Wait until it finishes (or close it), then try again. '
+             'Nothing was changed.')
+
+class FolderGuard:
+    """1.2.4: one installer at a time per install folder. The installer exe lets only one installer run per Windows session, but the
+    engine of a window whose exe was ended in Task Manager goes on building, and another Windows user can start one as well: a second
+    run on the same folder shared the first one's _work folder (state.json, the build) and, stopping early, could delete it. A named
+    kernel mutex per folder (Windows removes it when the process ends, however it ends) marks the folder in use; a second run stops
+    before it reads or writes anything there. Any failure of the mechanism itself counts as free (1.2.3 had no guard)."""
+    def __init__(self, dest):
+        self.dest, self.handle = dest, None
+
+    @staticmethod
+    def name(dest, ns='Global'):
+        key = os.path.normcase(os.path.abspath(str(dest))).rstrip('\\/')
+        return '%s\\MechAssault2Install-%s' % (ns, hashlib.sha1(key.encode('utf-8', 'surrogatepass')).hexdigest()[:24])
+
+    def acquire(self):
+        """True: this run has the folder. False: another installer is working on it."""
+        try:
+            k = ctypes.WinDLL('kernel32', use_last_error=True)
+            k.CreateMutexW.restype = ctypes.c_void_p
+            k.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+            k.CloseHandle.argtypes = [ctypes.c_void_p]
+            for ns in ('Global', 'Local'):             # Global: other Windows users' installers too; Local if Global is refused
+                h = k.CreateMutexW(None, 0, self.name(self.dest, ns))
+                err = ctypes.get_last_error()
+                if h and err == 183:                   # ERROR_ALREADY_EXISTS: another run holds it
+                    k.CloseHandle(h); return False
+                if h:
+                    self.handle = h; return True
+                # (no handle, e.g. access denied in Global under a restricted account: Local is tried. A false "busy" would block
+                # every install, so a mutex that cannot be made at all counts as free.)
+        except Exception:
+            pass
+        return True
+
+    def release(self):
+        h, self.handle = self.handle, None
+        if h:
+            try: ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(h))
+            except Exception: pass
+
+    def __enter__(self):
+        if not self.acquire(): raise Stop(BUSY_TEXT % self.dest, 'busy')
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
 
 class JobObject:
     """A Windows Job Object for the tools the installer starts: every process they start in turn joins it, cancel ends the whole tree
@@ -1539,6 +1594,11 @@ def read_previous(dest):
     return j if isinstance(j, dict) and isinstance(j.get('files'), list) else None
 
 def rollback(dest, log=print):
+    """_rollback, while no other installer works on `dest` (1.2.4, FolderGuard: Stop 'busy' otherwise, nothing changed)."""
+    with FolderGuard(Path(precheck.clean_path(str(dest))).resolve()):
+        return _rollback(dest, log)
+
+def _rollback(dest, log=print):
     """Put the version an update replaced back (_previous): its files, its install stamp and manifest. All or nothing: if any file
     cannot be moved, everything moved so far is moved back. Returns the version now installed; raises Stop."""
     dest = Path(precheck.clean_path(str(dest))).resolve()
@@ -2085,9 +2145,14 @@ class Installer:
 
     def run(self):
         self._start_logs()
+        guard = FolderGuard(self.dest)
         try:
+            if not guard.acquire():                # 1.2.4: before anything in the folder is read or written (FolderGuard)
+                self.log('INSTALL STOPPED: ' + BUSY_TEXT % self.dest)
+                raise Stop(BUSY_TEXT % self.dest, 'busy')
             self._run()
         finally:
+            guard.release()
             self._stop_logs()
 
     def _run(self):

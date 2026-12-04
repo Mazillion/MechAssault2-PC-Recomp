@@ -88,6 +88,8 @@ FAILED = {
                         'or a damaged download doesn\'t work), then try again.'),
     'compiler': ('Microsoft\'s C++ tools didn\'t work', 'Try again. If it keeps happening, collect diagnostics from Help.'),
     'unexpected': ('Something went wrong', 'Your progress is saved, so try again. If it keeps happening, collect diagnostics from Help.'),
+    'busy': ('Another installer is using this folder', 'Wait until the other MechAssault 2 Expanded installer finishes, or close it, '
+             'then press Try again. Nothing was changed.'),          # 1.2.4 (install.FolderGuard)
 }
 DISC_HINTS = {'not_xbox': ('That isn\'t an Xbox disc image', 'Choose an .iso or .xiso made from the MechAssault 2 disc'),
               'no_xbe': ('That isn\'t a MechAssault 2 disc image', 'It is a different game or an incomplete copy'),
