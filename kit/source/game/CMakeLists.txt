@@ -11,6 +11,15 @@ cmake_minimum_required(VERSION 3.20)
 # ============================================================================
 
 project(mechassault2_recomp C CXX RC)
+
+# Sources are UTF-8 whatever the PC's code page (as editor/build.cmd). Without it, Windows set to Japanese, Chinese or
+# Korean reads a UTF-8 character as a double-byte one and can swallow a quote or line end (error C2001, report HEOXOW).
+# Set before any target, so the launcher and the runtime libraries get it too. C and C++ only: rc.exe has no /utf-8.
+# tools/utf8_guard.py (gate quick) checks for this flag.
+if(MSVC)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>")
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
