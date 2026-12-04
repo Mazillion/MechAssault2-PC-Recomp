@@ -23,6 +23,37 @@
 static volatile LONG g_disk_full;           /* 1: writes fail with ERROR_DISK_FULL */
 static BOOL WINAPI test_WriteFile(HANDLE h, LPCVOID buffer, DWORD length, LPDWORD done, LPOVERLAPPED ov);
 #define WriteFile test_WriteFile
+/* Release review S1/S2 hooks (kernel_file.c test hooks). */
+static volatile LONG g_flush_fail;          /* 1: the flush through the title's last handle fails (no write access) */
+static volatile LONG g_reopen_fail;         /* n: the next n reopens for the flush fail (something holds the shadow) */
+static volatile LONG g_read_fail;           /* n: the next n reads of the save check fail (a byte-range lock) */
+static HANDLE g_scanner = INVALID_HANDLE_VALUE;
+static volatile LONG g_scanner_grab;        /* 1: at the last close a "scanner" opens the shadow (read, read sharing only) */
+static BOOL test_handle_flush(HANDLE h)
+{
+    if (g_flush_fail) { SetLastError(ERROR_ACCESS_DENIED); return FALSE; }
+    return FlushFileBuffers(h);
+}
+static HANDLE test_reopen(const WCHAR *path)
+{
+    if (g_reopen_fail > 0) { InterlockedDecrement(&g_reopen_fail); SetLastError(ERROR_SHARING_VIOLATION); return INVALID_HANDLE_VALUE; }
+    return CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                       FILE_ATTRIBUTE_NORMAL, NULL);
+}
+static BOOL test_save_read(HANDLE h, void *buffer, DWORD size, DWORD *got)
+{
+    if (g_read_fail > 0) { InterlockedDecrement(&g_read_fail); SetLastError(ERROR_LOCK_VIOLATION); return FALSE; }
+    return ReadFile(h, buffer, size, got, NULL);
+}
+static void test_before_finish(const WCHAR *temp)
+{
+    if (g_scanner_grab)
+        g_scanner = CreateFileW(temp, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+}
+#define SHADOW_HANDLE_FLUSH(h) test_handle_flush(h)
+#define SHADOW_REOPEN(path) test_reopen(path)
+#define SAVE_READ(h, buffer, size, got) test_save_read((h), (buffer), (size), (got))
+#define SHADOW_BEFORE_FINISH(temp) test_before_finish(temp)
 #include "kernel/kernel_file.c"
 #undef WriteFile
 static BOOL WINAPI test_WriteFile(HANDLE h, LPCVOID buffer, DWORD length, LPDWORD done, LPOVERLAPPED ov)
@@ -242,6 +273,7 @@ int main(int argc, char **argv)
     HANDLE h, h2;
     ULONG info, got;
     DWORD n;
+    if (argc >= 2 && !strcmp(argv[1], "sleep")) { Sleep(60000); return 0; }
     if (argc >= 4 && !strcmp(argv[1], "child")) {
         WCHAR root[MAX_PATH];
         MultiByteToWideChar(CP_ACP, 0, argv[2], -1, root, MAX_PATH);
@@ -440,6 +472,138 @@ int main(int argc, char **argv)
         check(file_size(c) == 4, "cache: written in place, as before");
         g_close(h);
         host_path("Z:\\", q);
+    }
+
+    /* 6. release review S1: the shadow cannot be reopened for its flush. The save still lands. */
+    {
+        WCHAR folder[MAX_PATH];
+        host_path("U:\\PROF", folder);
+        host_path("U:\\PROF\\MASave.sav", p);
+        /* a: normal close flushes through the title's own handle: a scanner holding the closed shadow (read access, read
+         *    sharing only: no write, no delete) cannot block it; the rename is refused, the copy in place writes it */
+        make_profile(a, 0x71); write_host(p, a, sizeof a);
+        make_profile(b, 0x72);
+        InterlockedExchange(&g_scanner_grab, 1);
+        check(g_open("U:\\PROF\\MASave.sav", XBOX_GENERIC_WRITE, 1, XBOX_FILE_OPEN_IF, &h, NULL) >= 0, "S1 scanner: open");
+        g_write(h, b, 0x134, 0);
+        g_close(h);
+        InterlockedExchange(&g_scanner_grab, 0);
+        check(g_scanner != INVALID_HANDLE_VALUE, "S1 scanner: the scanner held the shadow at the commit");
+        check(read_all(p, r, sizeof r, &n) && n == 0x134 && !memcmp(r, b, 0x134), "S1 scanner: the new save is in place");
+        if (g_scanner != INVALID_HANDLE_VALUE) CloseHandle(g_scanner);
+        g_scanner = INVALID_HANDLE_VALUE;
+        xbox_file_shadow_sweep();
+        check(count_suffix(folder, SHADOW_SUFFIX) == 0, "S1 scanner: the left shadow goes at the next sweep");
+
+        /* b: the title's handle cannot flush; the reopen is refused 3 times, then works: flushed and renamed */
+        make_profile(b, 0x73);
+        InterlockedExchange(&g_flush_fail, 1); InterlockedExchange(&g_reopen_fail, 3);
+        check(g_open("U:\\PROF\\MASave.sav", XBOX_GENERIC_WRITE, 0, XBOX_FILE_OPEN_IF, &h, NULL) >= 0, "S1 retry: open");
+        g_write(h, b, 0x134, 0);
+        g_close(h);
+        check(g_reopen_fail == 0 && read_all(p, r, sizeof r, &n) && n == 0x134 && !memcmp(r, b, 0x134),
+              "S1 retry: the reopen is retried and the save is written");
+        check(count_suffix(folder, SHADOW_SUFFIX) == 0, "S1 retry: no shadow left");
+
+        /* c: the reopen never works (all tries): replaced unflushed, not dropped (1.2.4 at 381fff2 dropped it) */
+        make_profile(b, 0x74);
+        InterlockedExchange(&g_reopen_fail, 1000);
+        check(g_open("U:\\PROF\\MASave.sav", XBOX_GENERIC_WRITE, 0, XBOX_FILE_OPEN_IF, &h, NULL) >= 0, "S1 no reopen: open");
+        g_write(h, b, 0x134, 0);
+        g_close(h);
+        InterlockedExchange(&g_reopen_fail, 0); InterlockedExchange(&g_flush_fail, 0);
+        check(read_all(p, r, sizeof r, &n) && n == 0x134 && !memcmp(r, b, 0x134), "S1 no reopen: the save is written anyway");
+        check(count_suffix(folder, SHADOW_SUFFIX) == 0, "S1 no reopen: no shadow left");
+
+        /* d: both: the handle cannot flush and a scanner holds the shadow without write sharing (the reopen is refused
+         *    for real), and without delete sharing (the rename is refused): written in place */
+        make_profile(b, 0x75);
+        InterlockedExchange(&g_flush_fail, 1); InterlockedExchange(&g_scanner_grab, 1);
+        check(g_open("U:\\PROF\\MASave.sav", XBOX_GENERIC_WRITE, 1, XBOX_FILE_OPEN_IF, &h, NULL) >= 0, "S1 held: open");
+        g_write(h, b, 0x134, 0);
+        g_close(h);
+        InterlockedExchange(&g_flush_fail, 0); InterlockedExchange(&g_scanner_grab, 0);
+        check(read_all(p, r, sizeof r, &n) && n == 0x134 && !memcmp(r, b, 0x134), "S1 held: the save is written in place");
+        if (g_scanner != INVALID_HANDLE_VALUE) CloseHandle(g_scanner);
+        g_scanner = INVALID_HANDLE_VALUE;
+        xbox_file_shadow_sweep();
+    }
+
+    /* 7. release review S2: a read that fails is not "damaged". A profile and GlobalSettings.dat in the layout 1.2.3
+     *    writes (in place, no .ma2bak beside them, or an older .ma2bak) are never rolled back or replaced. */
+    {
+        WCHAR bak[MAX_PATH], gs[MAX_PATH];
+        unsigned char older[0x134], g[0x48], g_old[0x48]; uint32_t v;
+        HANDLE lock; OVERLAPPED ov;
+        host_path("U:\\PROF\\MASave.sav", p);
+        _snwprintf_s(bak, MAX_PATH, _TRUNCATE, L"%s%s", p, SAVE_BAK_SUFFIX);
+        make_profile(a, 0x81);                                         /* the current save, written by 1.2.3 in place */
+        make_profile(older, 0x80);                                     /* an older good copy */
+        write_host(p, a, sizeof a);
+        write_host(bak, older, sizeof older);
+        /* injected: every read of the check fails */
+        InterlockedExchange(&g_read_fail, 1000);
+        check(g_open("U:\\PROF\\MASave.sav", XBOX_GENERIC_READ, 1, XBOX_FILE_OPEN, &h, NULL) >= 0, "S2 read error: read open");
+        g_close(h);
+        InterlockedExchange(&g_read_fail, 0);
+        check(read_all(p, r, sizeof r, &n) && n == 0x134 && !memcmp(r, a, 0x134), "S2 read error: the profile is not rolled back");
+        /* a read refused a few times, then working: still whole, nothing restored */
+        InterlockedExchange(&g_read_fail, 3);
+        check(g_open("U:\\PROF\\MASave.sav", XBOX_GENERIC_READ, 1, XBOX_FILE_OPEN, &h, NULL) >= 0 &&
+              g_read(h, r, 0x200, 0, &got) >= 0 && got == 0x134 && !memcmp(r, a, 0x134), "S2 retried read: the title reads its save");
+        g_close(h);
+        InterlockedExchange(&g_read_fail, 0);
+        /* real: another program holds a byte-range lock on the whole save while the title opens it */
+        lock = CreateFileW(p, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        memset(&ov, 0, sizeof ov);
+        check(lock != INVALID_HANDLE_VALUE && LockFileEx(lock, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 0x1000, 0, &ov),
+              "S2 lock: another handle locks the profile");
+        if (g_open("U:\\PROF\\MASave.sav", XBOX_GENERIC_READ, 3, XBOX_FILE_OPEN, &h, NULL) >= 0) g_close(h);
+        UnlockFileEx(lock, 0, 0x1000, 0, &ov); CloseHandle(lock);
+        check(read_all(p, r, sizeof r, &n) && n == 0x134 && !memcmp(r, a, 0x134), "S2 lock: the locked profile is left as it is");
+        /* a sharing violation on the check's own open: left alone too */
+        lock = CreateFileW(p, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+        g_open("U:\\PROF\\MASave.sav", XBOX_GENERIC_READ, 1, XBOX_FILE_OPEN, &h, NULL);
+        if (h) g_close(h);
+        if (lock != INVALID_HANDLE_VALUE) CloseHandle(lock);
+        check(read_all(p, r, sizeof r, &n) && n == 0x134 && !memcmp(r, a, 0x134), "S2 sharing violation: the profile is left as it is");
+        /* and real damage is still restored */
+        write_host(p, a, 100);
+        check(g_open("U:\\PROF\\MASave.sav", XBOX_GENERIC_READ, 1, XBOX_FILE_OPEN, &h, NULL) >= 0 &&
+              g_read(h, r, 0x200, 0, &got) >= 0 && got == 0x134 && !memcmp(r, older, 0x134), "S2 damage still restored");
+        g_close(h);
+        /* GlobalSettings.dat under a lock */
+        host_path("T:\\GlobalSettings.dat", gs);
+        _snwprintf_s(bak, MAX_PATH, _TRUNCATE, L"%s%s", gs, SAVE_BAK_SUFFIX);
+        memset(g, 0x91, sizeof g); v = 0x48; memcpy(g + 0x14, &v, 4); v = 0x108; memcpy(g + 0x18, &v, 4);
+        memcpy(g_old, g, sizeof g); g_old[0] = 0x90;
+        write_host(gs, g, sizeof g); write_host(bak, g_old, sizeof g_old);
+        lock = CreateFileW(gs, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        memset(&ov, 0, sizeof ov);
+        LockFileEx(lock, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 0x1000, 0, &ov);
+        if (g_open("T:\\GlobalSettings.dat", XBOX_GENERIC_READ, 3, XBOX_FILE_OPEN, &h, NULL) >= 0) g_close(h);
+        UnlockFileEx(lock, 0, 0x1000, 0, &ov); CloseHandle(lock);
+        check(read_all(gs, r, sizeof r, &n) && n == 0x48 && !memcmp(r, g, 0x48), "S2 lock: GlobalSettings.dat is left as it is");
+    }
+
+    /* 8. release review N5: the start-up sweep leaves a running game's shadow alone */
+    {
+        WCHAR live[MAX_PATH], dead[MAX_PATH], folder[MAX_PATH];
+        STARTUPINFOW si; PROCESS_INFORMATION pi; WCHAR cmd[MAX_PATH + 16];
+        host_path("U:\\PROF", folder);
+        memset(&si, 0, sizeof si); si.cb = sizeof si;
+        _snwprintf_s(cmd, MAX_PATH + 16, _TRUNCATE, L"\"%s\" sleep", exe);
+        check(CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi), "N5: a second process runs");
+        _snwprintf_s(live, MAX_PATH, _TRUNCATE, L"%s\\MASave.sav.%lu-1%s", folder, pi.dwProcessId, SHADOW_SUFFIX);
+        _snwprintf_s(dead, MAX_PATH, _TRUNCATE, L"%s\\MASave.sav.%lu-1%s", folder, 4000000000ul, SHADOW_SUFFIX);
+        write_host(live, "x", 1); write_host(dead, "y", 1);
+        xbox_file_shadow_sweep();
+        check(file_size(live) == 1, "N5: a running game's shadow is kept");
+        check(file_size(dead) < 0, "N5: an ended game's shadow is removed");
+        TerminateProcess(pi.hProcess, 0); WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+        xbox_file_shadow_sweep();
+        check(file_size(live) < 0, "N5: removed once that game has ended");
     }
 
     remove_tree(g_root);

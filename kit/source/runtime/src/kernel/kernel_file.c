@@ -379,7 +379,14 @@ static BOOL translate_obj_path(PXBOX_OBJECT_ATTRIBUTES ObjectAttributes,
  *   - Another open of the same save while the shadow is open (a read-back, a second writer) opens
  *     the shadow, so the title sees its own writes as on the console.
  *   - A write, end-of-file or allocation that fails (a full disk) marks the shadow failed: at close
- *     it is dropped and the previous save stays. The title still gets the error, as before.
+ *     it is dropped and the previous save stays. The title still gets the error, as before. One failed
+ *     write marks it for good, even if the title retried the write and the retry worked (MA2 does not
+ *     retry; a title that did would keep its previous save instead of the new one).
+ *   - The flush goes through the title's own last handle before it closes, so no reopen is needed (a
+ *     scanner holding the closed shadow cannot block it). When that handle cannot flush (no write
+ *     access), the shadow is reopened, retried while something holds it; if it still cannot be
+ *     reopened, the replace goes ahead unflushed (better than losing the save), with one log line.
+ *     A save that cannot be put in place at all is reported as NOT saved.
  *   - A handle opened with write access that never changed anything leaves the save untouched.
  *   - Whenever a shadow cannot be made (no slot, the copy fails, a path too long), the file is
  *     opened in place exactly as before. Nothing here can make an open fail that worked before.
@@ -396,6 +403,21 @@ static BOOL translate_obj_path(PXBOX_OBJECT_ATTRIBUTES ObjectAttributes,
 #define SHADOW_HANDLES  16
 #define SHADOW_SUFFIX   L".ma2tmp"
 #define SAVE_BAK_SUFFIX L".ma2bak"
+#define SHADOW_REOPEN_TRIES 10
+/* Test hooks (tests/game/save_atomic_test.c): the flush through the title's handle, the reopen, the save check's read. */
+#ifndef SAVE_READ
+#define SAVE_READ(h, buffer, size, got) ReadFile((h), (buffer), (size), (got), NULL)
+#endif
+#ifndef SHADOW_HANDLE_FLUSH
+#define SHADOW_HANDLE_FLUSH(h) FlushFileBuffers(h)
+#endif
+#ifndef SHADOW_BEFORE_FINISH
+#define SHADOW_BEFORE_FINISH(temp) ((void)0)
+#endif
+#ifndef SHADOW_REOPEN
+#define SHADOW_REOPEN(path) CreateFileW((path), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, \
+                                        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL)
+#endif
 #define SHADOW_WRITE_ACCESS (XBOX_FILE_WRITE_DATA | XBOX_FILE_APPEND_DATA | XBOX_GENERIC_WRITE | XBOX_GENERIC_ALL)
 
 typedef struct {
@@ -413,6 +435,8 @@ typedef struct {
     DWORD    share;           /* Win32 share mode of the first open */
     FILETIME creation;        /* the old save's creation time, kept across the replace */
     int      have_creation;
+    int      flushed;         /* flushed through the title's last handle before it closed */
+    LARGE_INTEGER size;       /* the shadow's size, read through that handle */
 } SaveShadow;
 
 static SaveShadow s_shadow[SHADOW_MAX];
@@ -482,8 +506,20 @@ static int save_file_whole(const WCHAR *path, int kind, DWORD *size_out)
     if (h == INVALID_HANDLE_VALUE) return -1;
     if (!GetFileSizeEx(h, &size)) { CloseHandle(h); return -1; }
     if (size_out) *size_out = size.QuadPart > 0xFFFFFFFFll ? 0xFFFFFFFFu : (DWORD)size.QuadPart;
-    if (size.QuadPart != (LONGLONG)want || !ReadFile(h, b, want, &got, NULL) || got != want) { CloseHandle(h); return 0; }
+    if (size.QuadPart != (LONGLONG)want) { CloseHandle(h); return 0; }
+    /* Only a read that worked can say "damaged" (release review S2): a read refused right now (another program's
+     * byte-range lock, a disk hiccup) is retried briefly, then counts as unreadable and nothing is restored. */
+    for (int attempt = 0; attempt < 10; attempt++) {
+        LARGE_INTEGER zero = {0};
+        if (attempt) Sleep(20);
+        SetFilePointerEx(h, zero, NULL, FILE_BEGIN);
+        got = 0;
+        if (SAVE_READ(h, b, want, &got)) break;
+        got = 0xFFFFFFFFu;
+    }
     CloseHandle(h);
+    if (got == 0xFFFFFFFFu) return -1;
+    if (got != want) return 0;
     memcpy(&size_field, b + (kind == 1 ? 0x00 : 0x14), 4);
     memcpy(&version, b + 0x18, 4);
     return size_field == want && version == (kind == 1 ? 6u : 0x108u);
@@ -544,6 +580,8 @@ static void save_check_on_read(const WCHAR *path)
     DWORD size = 0, bak_size = 0, error = 0;
     int kind = save_kind(path);
     if (!kind || save_file_whole(path, kind, &size) != 0) return;
+    Sleep(100);                                  /* damaged twice: not another program's write caught midway */
+    if (save_file_whole(path, kind, &size) != 0) return;
     if (_snwprintf_s(bak, MAX_PATH, _TRUNCATE, L"%s%s", path, SAVE_BAK_SUFFIX) < 0 ||
         _snwprintf_s(temp, MAX_PATH, _TRUNCATE, L"%s.r%s", path, SHADOW_SUFFIX) < 0) return;
     if (save_file_whole(bak, kind, &bak_size) == 1 && CopyFileW(bak, temp, FALSE)) {
@@ -723,6 +761,7 @@ static void shadow_finish(SaveShadow *s)
     LARGE_INTEGER t0, t1, frequency;
     QueryPerformanceCounter(&t0);
     if (s->detached) return;
+    SHADOW_BEFORE_FINISH(s->temp);
     if (s->delete_on_close) {
         DeleteFileW(s->temp);
         DeleteFileW(s->target);
@@ -735,26 +774,50 @@ static void shadow_finish(SaveShadow *s)
         return;
     }
     if (!s->modified) { DeleteFileW(s->temp); return; }
-    /* The data reaches the disk before the rename does (the rename itself is write-through). */
-    f = CreateFileW(s->temp, GENERIC_WRITE | FILE_WRITE_ATTRIBUTES,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (f != INVALID_HANDLE_VALUE) {
-        if (s->have_creation) SetFileTime(f, &s->creation, NULL, NULL);
-        GetFileSizeEx(f, &size);
-        flushed = FlushFileBuffers(f);
-        if (!flushed) error = GetLastError();
-        CloseHandle(f);
-    } else error = GetLastError();
+    /* The data reaches the disk before the rename does (the rename itself is write-through). Normally
+     * xbox_file_close flushed it through the title's last handle. The creation time needs only
+     * FILE_WRITE_ATTRIBUTES, which no other process's share mode can refuse. */
+    size = s->size;
+    flushed = s->flushed;
+    if (s->have_creation) {
+        f = CreateFileW(s->temp, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (f != INVALID_HANDLE_VALUE) { SetFileTime(f, &s->creation, NULL, NULL); CloseHandle(f); }
+    }
     if (!flushed) {
-        DeleteFileW(s->temp);
-        fprintf(stderr, "[SAVE] %ls: could not be flushed (Windows error %lu); the previous copy is kept\n",
-                name, (unsigned long)error);
-        return;
+        /* The title's handle could not flush (no write access): reopen, retried while a scanner, backup
+         * or sync tool holds the shadow (B4.2). */
+        f = INVALID_HANDLE_VALUE;
+        for (int attempt = 0; attempt < SHADOW_REOPEN_TRIES && f == INVALID_HANDLE_VALUE; attempt++) {
+            f = SHADOW_REOPEN(s->temp);
+            if (f == INVALID_HANDLE_VALUE) {
+                error = GetLastError();
+                if (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION && error != ERROR_ACCESS_DENIED) break;
+                Sleep(20);
+            }
+        }
+        if (f != INVALID_HANDLE_VALUE) {
+            GetFileSizeEx(f, &size);
+            flushed = FlushFileBuffers(f);
+            if (!flushed) error = GetLastError();
+            CloseHandle(f);
+            if (!flushed) {
+                /* The flush itself failed: a disk error under the new data. The previous save is safer. */
+                DeleteFileW(s->temp);
+                fprintf(stderr, "[SAVE] %ls: NOT saved: the new save could not be flushed to the disk (Windows error %lu); "
+                        "the previous copy is kept\n", name, (unsigned long)error);
+                return;
+            }
+        } else {
+            /* Cannot reopen it: replace unflushed. The rename is write-through, and the save is not lost. */
+            fprintf(stderr, "[SAVE] %ls: could not be reopened to flush it (Windows error %lu); replaced without the "
+                    "flush\n", name, (unsigned long)error);
+        }
     }
     if (!replace_file(s->temp, s->target, &error)) {
         DeleteFileW(s->temp);
-        fprintf(stderr, "[SAVE] %ls: could not be replaced (Windows error %lu); the previous copy is kept\n",
-                name, (unsigned long)error);
+        fprintf(stderr, "[SAVE] %ls: NOT saved: it could not be put in place (Windows error %lu); the previous copy "
+                "is kept\n", name, (unsigned long)error);
         return;
     }
     /* The good copy save_check_on_read falls back to: the save just written, when it is whole. A copy
@@ -796,8 +859,20 @@ BOOL xbox_file_close(HANDLE h)
         if (!s->handle_count) s->open = 0;   /* committing: opens of this save wait */
         else s = NULL;
     }
-    ok = CloseHandle(h);
-    ReleaseSRWLockExclusive(&s_shadow_lock);
+    if (!s) {
+        ok = CloseHandle(h);
+        ReleaseSRWLockExclusive(&s_shadow_lock);
+    } else {
+        /* The last handle: flush the shadow through it (outside the lock; no one else can reach the slot
+         * while it is committing), so shadow_finish need not reopen it. */
+        int flush = s->modified && !s->failed && !s->delete_on_close && !s->detached;
+        ReleaseSRWLockExclusive(&s_shadow_lock);
+        if (flush) {
+            s->flushed = SHADOW_HANDLE_FLUSH(h) != 0;
+            if (!GetFileSizeEx(h, &s->size)) s->size.QuadPart = 0;
+        }
+        ok = CloseHandle(h);
+    }
     if (s) {
         shadow_finish(s);
         AcquireSRWLockExclusive(&s_shadow_lock);
@@ -825,6 +900,29 @@ void xbox_file_handle_duplicated(HANDLE source, HANDLE dup, int closed_source)
     ReleaseSRWLockExclusive(&s_shadow_lock);
 }
 
+/* 1 = `name` (its first `stem` characters before .ma2tmp) is <save>.<pid>-<n> of another game still running on the
+ * same save folder (release review N5): its shadow may be between the last close and the rename. */
+static int shadow_of_live_process(const WCHAR *name, size_t stem)
+{
+    WCHAR part[32];
+    const WCHAR *dot = NULL;
+    WCHAR *end = NULL;
+    unsigned long pid;
+    HANDLE process;
+    int alive = 0;
+    for (size_t i = 0; i < stem; i++) if (name[i] == L'.') dot = name + i;
+    if (!dot || (size_t)(name + stem - dot) >= 32) return 0;
+    wmemcpy(part, dot + 1, name + stem - dot - 1);
+    part[name + stem - dot - 1] = 0;
+    pid = wcstoul(part, &end, 10);
+    if (!pid || !end || *end != L'-' || pid == GetCurrentProcessId()) return 0;
+    process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!process) return GetLastError() == ERROR_ACCESS_DENIED;
+    alive = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+    CloseHandle(process);
+    return alive;
+}
+
 static void shadow_sweep_folder(const WCHAR *folder, int depth, int *removed)
 {
     WIN32_FIND_DATAW entry;
@@ -840,7 +938,8 @@ static void shadow_sweep_folder(const WCHAR *folder, int depth, int *removed)
             (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
             _snwprintf_s(child, MAX_PATH, _TRUNCATE, L"%s\\%s", folder, entry.cFileName) < 0) continue;
         if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) shadow_sweep_folder(child, depth + 1, removed);
-        else if (n > suffix && !_wcsicmp(entry.cFileName + n - suffix, SHADOW_SUFFIX)) {
+        else if (n > suffix && !_wcsicmp(entry.cFileName + n - suffix, SHADOW_SUFFIX) &&
+                 !shadow_of_live_process(entry.cFileName, n - suffix)) {
             if (entry.dwFileAttributes & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(child, FILE_ATTRIBUTE_NORMAL);
             if (DeleteFileW(child)) (*removed)++;
         }

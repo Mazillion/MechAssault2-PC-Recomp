@@ -7013,7 +7013,7 @@
       "name": "RECOMP_CACHE_NAMESPACE",
       "files": [
         "kit/source/game/src/main.c:1118",
-        "kit/source/game/src/pc_storage.c:613",
+        "kit/source/game/src/pc_storage.c:635",
         "kit/source/runtime/src/kernel/kernel_path.c:489"
       ],
       "default": "1",
@@ -7025,7 +7025,7 @@
     {
       "name": "RECOMP_CACHE_PRUNE",
       "files": [
-        "kit/source/game/src/pc_storage.c:613"
+        "kit/source/game/src/pc_storage.c:635"
       ],
       "default": "1",
       "purpose": "Control cache prune in pc_storage.c.",
@@ -7147,7 +7147,7 @@
     {
       "name": "RECOMP_COVER_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2786"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2815"
       ],
       "default": "0",
       "purpose": "Control cover trace in nv2a_pb_exec.c.",
@@ -7463,7 +7463,7 @@
       "name": "RECOMP_EFFECT_TRACE",
       "files": [
         "kit/source/runtime/src/input/xinput_device.c:561",
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:738"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:767"
       ],
       "default": "0",
       "purpose": "Control effect trace in xinput_device.c.",
@@ -7519,7 +7519,7 @@
     {
       "name": "RECOMP_FB_DUMP",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1164",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1193",
         "kit/source/runtime/src/video/fb_present.c:830"
       ],
       "default": "unset",
@@ -7531,7 +7531,7 @@
     {
       "name": "RECOMP_FB_DUMP_FLIPS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4298"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4327"
       ],
       "default": "unknown",
       "purpose": "Control fb dump flips in nv2a_pb_exec.c.",
@@ -7542,7 +7542,7 @@
     {
       "name": "RECOMP_FB_DUMP_INTERVAL",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4303"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4332"
       ],
       "default": "unknown",
       "purpose": "Control fb dump interval in nv2a_pb_exec.c.",
@@ -7611,7 +7611,7 @@
     {
       "name": "RECOMP_FIND_NAN",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4590"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4619"
       ],
       "default": "0",
       "purpose": "Control find nan in nv2a_pb_exec.c.",
@@ -7622,7 +7622,7 @@
     {
       "name": "RECOMP_FIND_QUAD",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4596"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4625"
       ],
       "default": "0",
       "purpose": "Control find quad in nv2a_pb_exec.c.",
@@ -7633,7 +7633,7 @@
     {
       "name": "RECOMP_FIRSTRUN",
       "files": [
-        "kit/source/game/src/pc_storage.c:329"
+        "kit/source/game/src/pc_storage.c:351"
       ],
       "default": "1",
       "purpose": "Control firstrun in pc_storage.c.",
@@ -7644,7 +7644,7 @@
     {
       "name": "RECOMP_FIRSTRUN_HW",
       "files": [
-        "kit/source/game/src/pc_storage.c:329"
+        "kit/source/game/src/pc_storage.c:351"
       ],
       "default": "1",
       "purpose": "Control firstrun hw in pc_storage.c.",
@@ -7655,7 +7655,7 @@
     {
       "name": "RECOMP_FIRSTRUN_TEST",
       "files": [
-        "kit/source/game/src/pc_storage.c:465"
+        "kit/source/game/src/pc_storage.c:487"
       ],
       "default": "0",
       "purpose": "Control firstrun test in pc_storage.c.",
@@ -7770,7 +7770,7 @@
     {
       "name": "RECOMP_FRAME_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3210"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3239"
       ],
       "default": "unknown",
       "purpose": "Control frame trace in nv2a_pb_exec.c.",
@@ -7781,7 +7781,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_DEPTH",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3307"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3336"
       ],
       "default": "0",
       "purpose": "Control frame trace depth in nv2a_pb_exec.c.",
@@ -7792,7 +7792,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_METHODS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4013"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4042"
       ],
       "default": "0",
       "purpose": "Control frame trace methods in nv2a_pb_exec.c.",
@@ -7803,7 +7803,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_PIXEL",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3299"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3328"
       ],
       "default": "unknown",
       "purpose": "Control frame trace pixel in nv2a_pb_exec.c.",
@@ -7814,7 +7814,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_SURFACES",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3193"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3222"
       ],
       "default": "unknown",
       "purpose": "Control frame trace surfaces in nv2a_pb_exec.c.",
@@ -7825,7 +7825,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_TEXDUMP",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3365"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3394"
       ],
       "default": "unknown",
       "purpose": "Control frame trace texdump in nv2a_pb_exec.c.",
@@ -7836,7 +7836,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_TEXTURE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2711"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2740"
       ],
       "default": "unknown",
       "purpose": "Control frame trace texture in nv2a_pb_exec.c.",
@@ -7847,7 +7847,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_VERTICES",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2710"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2739"
       ],
       "default": "unknown",
       "purpose": "Control frame trace vertices in nv2a_pb_exec.c.",
@@ -7958,7 +7958,7 @@
     {
       "name": "RECOMP_GPU_READBACK_PRESENT",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2996"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:3004"
       ],
       "default": "0",
       "purpose": "Control gpu readback present in nv2a_gpu_d3d11.c.",
@@ -8118,7 +8118,7 @@
     {
       "name": "RECOMP_HIGH_RES_PACING",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2938"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2939"
       ],
       "default": "1",
       "purpose": "Control high res pacing in nv2a_gpu_d3d11.c.",
@@ -8164,7 +8164,7 @@
     {
       "name": "RECOMP_INLINE_VERIFY",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3551"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3580"
       ],
       "default": "0",
       "purpose": "Control inline verify in nv2a_pb_exec.c.",
@@ -8429,7 +8429,7 @@
     {
       "name": "RECOMP_LIGHTNING_UNITS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2832"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2861"
       ],
       "default": "1",
       "purpose": "Control lightning units in nv2a_pb_exec.c.",
@@ -8473,7 +8473,7 @@
     {
       "name": "RECOMP_LT_PAINT_FILE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2836"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2865"
       ],
       "default": "unset",
       "purpose": "Control lt paint file in nv2a_pb_exec.c.",
@@ -8626,7 +8626,7 @@
     {
       "name": "RECOMP_NO_COMBINERS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2468"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2497"
       ],
       "default": "0",
       "purpose": "Control no combiners in nv2a_pb_exec.c.",
@@ -8637,7 +8637,7 @@
     {
       "name": "RECOMP_NO_VSH",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3070"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3099"
       ],
       "default": "0",
       "purpose": "Control no vsh in nv2a_pb_exec.c.",
@@ -8714,7 +8714,7 @@
     {
       "name": "RECOMP_OVERLAY_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2770"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2799"
       ],
       "default": "unknown",
       "purpose": "Control overlay trace in nv2a_pb_exec.c.",
@@ -8725,7 +8725,7 @@
     {
       "name": "RECOMP_OVERLAY_TRACE_FILE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2772"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2801"
       ],
       "default": "unset",
       "purpose": "Control overlay trace file in nv2a_pb_exec.c.",
@@ -8846,7 +8846,7 @@
     {
       "name": "RECOMP_PB_BULK_VERIFY",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3895"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3924"
       ],
       "default": "0",
       "purpose": "Control pb bulk verify in nv2a_pb_exec.c.",
@@ -8857,7 +8857,7 @@
     {
       "name": "RECOMP_PB_CPU_CLEAR_RECT",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1299"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1328"
       ],
       "default": "1",
       "purpose": "Control pb cpu clear rect in nv2a_pb_exec.c.",
@@ -8882,9 +8882,9 @@
     {
       "name": "RECOMP_PB_EXEC_VERBOSE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3251",
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3896",
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3989"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3280",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3925",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4018"
       ],
       "default": "0",
       "purpose": "Control pb exec verbose in nv2a_pb_exec.c.",
@@ -8920,7 +8920,7 @@
     {
       "name": "RECOMP_PB_UNHANDLED_ALL",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4697"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4726"
       ],
       "default": "0",
       "purpose": "Control pb unhandled all in nv2a_pb_exec.c.",
@@ -8932,8 +8932,8 @@
       "name": "RECOMP_PC_SETTINGS_INI",
       "files": [
         "kit/source/game/src/bots/ma2_bots_core.c:1247",
-        "kit/source/game/src/pc_storage.c:448",
-        "kit/source/game/src/pc_storage.c:460"
+        "kit/source/game/src/pc_storage.c:470",
+        "kit/source/game/src/pc_storage.c:482"
       ],
       "default": "unknown",
       "purpose": "Control pc settings ini in ma2_bots_core.c.",
@@ -8992,7 +8992,7 @@
     {
       "name": "RECOMP_PEEK",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4521",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4550",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:1779"
       ],
       "default": "unknown",
@@ -9004,7 +9004,7 @@
     {
       "name": "RECOMP_PEEK_CHAIN",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4552"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4581"
       ],
       "default": "unknown",
       "purpose": "Control peek chain in nv2a_pb_exec.c.",
@@ -9020,7 +9020,7 @@
         "kit/source/runtime/src/apu/apu_vp.c:333",
         "kit/source/runtime/src/kernel/kernel_bridge.c:10288",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:38",
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:376",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:405",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:1089"
       ],
       "default": "0",
@@ -9066,7 +9066,7 @@
     {
       "name": "RECOMP_PRESENT_PACING",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2970"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2973"
       ],
       "default": "PRESENT_PACING_DEFAULT",
       "purpose": "FrameLimit wait order ([Render] PresentPacing, ini 0 or 1, no menu row; the environment wins): 0 = Present then wait (1.2.3, default), 1 = wait then Present (even Present cadence), 2 = test only (environment only), the two alternate every 10 s. Logged once as [PACING] wait=after|before|alternate (default|ini|env).",
@@ -9092,7 +9092,7 @@
     {
       "name": "RECOMP_PRIMITIVE_DIAG",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4167"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4196"
       ],
       "default": "0",
       "purpose": "Control primitive diag in nv2a_pb_exec.c.",
@@ -9149,7 +9149,7 @@
     {
       "name": "RECOMP_RASTER_TEST",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1365"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1394"
       ],
       "default": "0",
       "purpose": "Control raster test in nv2a_pb_exec.c.",
@@ -9160,7 +9160,7 @@
     {
       "name": "RECOMP_RASTER_THREADS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2395"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2424"
       ],
       "default": "unknown",
       "purpose": "Control raster threads in nv2a_pb_exec.c.",
@@ -9286,7 +9286,7 @@
     {
       "name": "RECOMP_SAVE_ATOMIC",
       "files": [
-        "kit/source/runtime/src/kernel/kernel_file.c:426"
+        "kit/source/runtime/src/kernel/kernel_file.c:450"
       ],
       "default": "1",
       "purpose": "Atomic guest saves: each write to UserData/TitleData goes to a shadow file that replaces the save in one flushed rename on close, with a .ma2bak last good copy for damaged profiles; 0 = saves written in place (up to 1.2.3).",
@@ -9304,7 +9304,7 @@
         "kit/source/game/src/main.c:613",
         "kit/source/game/src/main.c:986",
         "kit/source/game/src/pc_native_settings.cpp:846",
-        "kit/source/game/src/pc_storage.c:624",
+        "kit/source/game/src/pc_storage.c:646",
         "kit/source/game/src/pc_update_check.h:326",
         "kit/source/game/src/recomp_manual.c:1264",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:160",
@@ -9345,7 +9345,7 @@
     {
       "name": "RECOMP_SCANOUT_DIAG",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4233"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4262"
       ],
       "default": "0",
       "purpose": "Control scanout diag in nv2a_pb_exec.c.",
@@ -10657,7 +10657,7 @@
       "name": "RECOMP_TEXTURE_PACK_DIR",
       "files": [
         "kit/source/game/src/pc_native_settings.cpp:1429",
-        "kit/source/game/src/pc_storage.c:350",
+        "kit/source/game/src/pc_storage.c:372",
         "kit/source/runtime/src/kernel/nv2a_texture_pack.cpp:156"
       ],
       "default": "unset",
@@ -10693,7 +10693,7 @@
     {
       "name": "RECOMP_TEX_DUMP",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1537"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1566"
       ],
       "default": "unset",
       "purpose": "Control tex dump in nv2a_pb_exec.c.",
@@ -10704,7 +10704,7 @@
     {
       "name": "RECOMP_TEX_DUMP_EVERY",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:941"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:970"
       ],
       "default": "0",
       "purpose": "Control tex dump every in nv2a_pb_exec.c.",
@@ -10726,7 +10726,7 @@
     {
       "name": "RECOMP_TEX_STATE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4680"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4709"
       ],
       "default": "0",
       "purpose": "Control tex state in nv2a_pb_exec.c.",
@@ -11008,7 +11008,7 @@
     {
       "name": "RECOMP_VERTEX_PULL",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2897"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2926"
       ],
       "default": "0",
       "purpose": "Control vertex pull in nv2a_pb_exec.c.",
@@ -11030,7 +11030,7 @@
     {
       "name": "RECOMP_VSH_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2980"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3009"
       ],
       "default": "0",
       "purpose": "Control vsh trace in nv2a_pb_exec.c.",

@@ -23,7 +23,15 @@
 static int g_fault;                              /* atomic_file.h stage to fail: 1 write, 2 flush, 3 rename */
 static int g_ini_write_fail_at = -1;             /* WritePrivateProfileStringA call number that fails (disk full) */
 static int g_ini_writes;
-#define ATOMIC_FILE_FAULT(stage) (g_fault == (stage))
+static int g_fault2;                             /* a second stage to fail at the same time */
+static int g_read_fail;                          /* n: the next n reads of ma2_pc_ini_whole fail (ERROR_LOCK_VIOLATION) */
+#define ATOMIC_FILE_FAULT(stage) (g_fault == (stage) || g_fault2 == (stage))
+static BOOL test_ini_read(HANDLE f, void *buffer, DWORD size, DWORD *got)
+{
+    if (g_read_fail > 0) { g_read_fail--; SetLastError(ERROR_LOCK_VIOLATION); return FALSE; }
+    return ReadFile(f, buffer, size, got, NULL);
+}
+#define PC_INI_READ(f, buffer, size, got) test_ini_read((f), (buffer), (size), (got))
 static BOOL test_WritePrivateProfileStringA(LPCSTR section, LPCSTR key, LPCSTR value, LPCSTR file)
 {
     if (g_ini_writes++ == g_ini_write_fail_at) { SetLastError(ERROR_DISK_FULL); return FALSE; }
@@ -88,19 +96,75 @@ static void part_a(void)
           "A new file written");
     check(atomic_file_write(path, "second!", 7) && file_bytes(narrow, text, sizeof text) == 7 && !memcmp(text, "second!", 7),
           "A file replaced");
-    for (g_fault = 1; g_fault <= 3; g_fault++) {
-        char name[64];
+    /* write or flush failing, or the rename and the in-place fallback both refused: failure, old file intact */
+    for (int k = 0; k < 3; k++) {
+        char name[96];
+        int stage = k == 2 ? 3 : k + 1;
+        g_fault = stage; g_fault2 = k == 2 ? 5 : 0;
         SetLastError(0);
         int ok = atomic_file_write(path, "third-version", 13);
         DWORD error = GetLastError();
-        snprintf(name, sizeof name, "A fault %d: write reports failure with an error", g_fault);
+        snprintf(name, sizeof name, "A fault %d%s: write reports failure with an error", stage, g_fault2 ? "+5" : "");
         check(!ok && error != 0, name);
-        snprintf(name, sizeof name, "A fault %d: the old file is intact", g_fault);
+        snprintf(name, sizeof name, "A fault %d%s: the old file is intact", stage, g_fault2 ? "+5" : "");
         check(file_bytes(narrow, text, sizeof text) == 7 && !memcmp(text, "second!", 7), name);
-        snprintf(name, sizeof name, "A fault %d: no temporary file left", g_fault);
+        snprintf(name, sizeof name, "A fault %d%s: no temporary file left", stage, g_fault2 ? "+5" : "");
         check(temps_left() == 0, name);
     }
+    g_fault = g_fault2 = 0;
+    /* release review S1: the rename refused on every try (a program holds the file without delete sharing): written in
+     * place, as before atomic writes, instead of not at all */
+    g_fault = 3;
+    check(atomic_file_write(path, "in-place!", 9) && file_bytes(narrow, text, sizeof text) == 9 && !memcmp(text, "in-place!", 9),
+          "A S1 rename refused: written in place");
+    check(temps_left() == 0, "A S1 rename refused: no temporary file left");
     g_fault = 0;
+    {   /* release review S1: atomic_file_commit cannot reopen the temporary file to flush it: put in place unflushed */
+        wchar_t temp[MAX_PATH + 32];
+        atomic_file_temp_name(path, temp, MAX_PATH + 32);
+        {   FILE *t = _wfopen(temp, L"wb"); fwrite("reopen!", 1, 7, t); fclose(t); }
+        g_fault = 4;
+        check(atomic_file_commit(temp, path) && file_bytes(narrow, text, sizeof text) == 7 && !memcmp(text, "reopen!", 7),
+              "A S1 no reopen: replaced without the flush, not dropped");
+        g_fault = 0;
+        check(temps_left() == 0, "A S1 no reopen: no temporary file left");
+        /* a real holder: another handle on the temporary file with read sharing only (no write, no delete) */
+        {   FILE *t = _wfopen(temp, L"wb"); fwrite("holder!", 1, 7, t); fclose(t); }
+        {
+            HANDLE holder = CreateFileW(temp, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+            int ok = atomic_file_commit(temp, path);
+            CloseHandle(holder);
+            DeleteFileW(temp);
+            check(ok && file_bytes(narrow, text, sizeof text) == 7 && !memcmp(text, "holder!", 7),
+                  "A S1 held temporary file: the reopen and the rename are refused, the file is written in place");
+        }
+    }
+    {   /* release review N4: a read-only file fails at once (no 200 ms of retries), unchanged */
+        DWORD t0;
+        int ok;
+        SetFileAttributesW(path, FILE_ATTRIBUTE_READONLY);
+        t0 = GetTickCount();
+        ok = atomic_file_write(path, "nope", 4);
+        check(!ok && GetLastError() == ERROR_ACCESS_DENIED && GetTickCount() - t0 < 150, "A N4 read-only file: refused at once");
+        SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
+        check(file_bytes(narrow, text, sizeof text) == 7 && !memcmp(text, "holder!", 7) && temps_left() == 0,
+              "A N4 read-only file: unchanged, no temporary file");
+    }
+    {   /* release review N3: a crashed run's <path>.<pid>.tmp goes at the next write; a running program's stays */
+        wchar_t dead[MAX_PATH + 32], live[MAX_PATH + 32];
+        DWORD parent = 0;
+        _snwprintf_s(dead, MAX_PATH + 32, _TRUNCATE, L"%s.%lu.tmp", path, 4000000000ul);
+        {   /* a running process other than this one: the parent (the test runner) or, failing that, the shell */
+            HWND w = GetShellWindow(); if (w) GetWindowThreadProcessId(w, &parent);
+        }
+        _snwprintf_s(live, MAX_PATH + 32, _TRUNCATE, L"%s.%lu.tmp", path, (unsigned long)parent);
+        {   FILE *t = _wfopen(dead, L"wb"); fputs("x", t); fclose(t); }
+        if (parent) { FILE *t = _wfopen(live, L"wb"); fputs("x", t); fclose(t); }
+        check(atomic_file_write(path, "second!", 7), "A N3 write");
+        check(GetFileAttributesW(dead) == INVALID_FILE_ATTRIBUTES, "A N3 an ended process's temporary file is removed");
+        check(!parent || GetFileAttributesW(live) != INVALID_FILE_ATTRIBUTES, "A N3 a running process's temporary file is kept");
+        DeleteFileW(live);
+    }
     {   /* a 40 MB file goes through the multi-piece write */
         size_t big = 40u << 20; char *data = (char *)malloc(big); LARGE_INTEGER size; WIN32_FILE_ATTRIBUTE_DATA info;
         memset(data, 0x5A, big);
@@ -167,10 +231,18 @@ static void part_b(void)
 
     /* flush or rename failing: the file is unchanged */
     for (g_fault = 2; g_fault <= 3; g_fault++) {
+        g_fault2 = g_fault == 3 ? 5 : 0;                 /* the rename and the in-place fallback both refused */
         check(!ma2_pc_ini_put(ini, "Display", "WindowWidth", "333") && same_file(ini, before),
-              g_fault == 2 ? "B flush failure: file unchanged" : "B rename failure: file unchanged");
+              g_fault == 2 ? "B flush failure: file unchanged" : "B rename and in-place write refused: file unchanged");
     }
+    g_fault = g_fault2 = 0;
+    /* release review S1: the temporary copy cannot be reopened for its flush: the settings are still saved */
+    g_fault = 4;
+    check(ma2_pc_ini_put(ini, "Display", "WindowWidth", "444") && GetPrivateProfileIntA("Display", "WindowWidth", 0, ini) == 444,
+          "B S1 no reopen: the settings are saved");
     g_fault = 0;
+    ma2_pc_ini_put(ini, "Display", "WindowWidth", "1280");
+    put_text(before, "", 0); CopyFileA(ini, before, FALSE);
     check(temps_left() == 0, "B faults: no temporary file left");
 
     /* a new file (no ini yet) is created by the first batch */
@@ -278,6 +350,44 @@ static void part_d(void)
     put_text(ini, defaults_text, (long)strlen(defaults_text));
     check(ma2_pc_ini_whole(w) == 1 && !ma2_pc_ini_repair(ini) && GetPrivateProfileIntA("Display", "WindowWidth", 0, ini) == 1280,
           "D whole: left alone");
+    {   /* release review S2: a pc_settings.ini written by 1.2.3 (in place, no .ma2bak yet: the first 1.2.4 start) that
+         * cannot be read for a moment is left alone, never removed or replaced */
+        static const char v123[] =
+            "; MechAssault 2 first-launch settings.\r\n[Display]\r\nWindowWidth=2560\r\nWindowHeight=1440\r\nFullscreen=1\r\n"
+            "VSync=0\r\nFrameLimit=240\r\n\r\n[Input]\r\nKeyboard=1\r\nKeyboardLayout=pc\r\nMouseSensitivity=73\r\nInvertY=1\r\n\r\n"
+            "[Audio]\r\nEnabled=1\r\nVolume=64\r\n\r\n[Bindings]\r\nStart=13\r\nA=32\r\nMoveForward=87\r\n";
+        char copy[MAX_PATH];
+        HANDLE lock; OVERLAPPED ov;
+        snprintf(copy, sizeof copy, "%s\\d-123.ini", dir);
+        DeleteFileA(bak); DeleteFileA(aside);
+        put_text(ini, v123, (long)strlen(v123)); put_text(copy, v123, (long)strlen(v123));
+        g_read_fail = 1000;
+        check(ma2_pc_ini_whole(w) == 1, "D S2 read error: not damaged");
+        check(!ma2_pc_ini_repair(ini) && same_file(ini, copy), "D S2 read error: the 1.2.3 file is left as it is");
+        g_read_fail = 3;
+        check(ma2_pc_ini_whole(w) == 1 && g_read_fail == 0, "D S2 read refused 3 times, then read: whole");
+        g_read_fail = 0;
+        /* real: another program holds a byte-range lock while writing it (WritePrivateProfileString does) */
+        lock = CreateFileA(ini, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        memset(&ov, 0, sizeof ov);
+        check(lock != INVALID_HANDLE_VALUE && LockFileEx(lock, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 0x10000, 0, &ov),
+              "D S2 lock: another handle locks the ini");
+        check(ma2_pc_ini_whole(w) == 1 && !ma2_pc_ini_repair(ini), "D S2 lock: not damaged, not repaired");
+        UnlockFileEx(lock, 0, 0x10000, 0, &ov); CloseHandle(lock);
+        check(same_file(ini, copy) && GetFileAttributesA(aside) == INVALID_FILE_ATTRIBUTES, "D S2 lock: the 1.2.3 file is left as it is");
+        /* a sharing violation (opened with no sharing by another program) */
+        lock = CreateFileA(ini, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+        check(ma2_pc_ini_whole(w) == 1 && !ma2_pc_ini_repair(ini), "D S2 sharing violation: not damaged, not repaired");
+        CloseHandle(lock);
+        check(same_file(ini, copy), "D S2 sharing violation: the 1.2.3 file is left as it is");
+        /* damage that cannot be kept aside is not removed (the .damaged name is taken by a folder) */
+        put_text(ini, zeros, 100);
+        CreateDirectoryA(aside, NULL);
+        check(!ma2_pc_ini_repair(ini) && GetFileAttributesA(ini) != INVALID_FILE_ATTRIBUTES,
+              "D S2 a damaged file that cannot be kept aside is not removed");
+        RemoveDirectoryA(aside);
+        DeleteFileA(copy);
+    }
     put_text(ini, "\xEF\xBB\xBF[Display]\r\nVSync=1\r\n", 21);
     check(ma2_pc_ini_whole(w) == 1, "D UTF-8 BOM before the first section: whole");
     put_text(ini, "\xFF\xFE[\0D\0]\0", 8);

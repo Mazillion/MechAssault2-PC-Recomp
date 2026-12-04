@@ -204,6 +204,7 @@ int ma2_pc_ini_begin(const char *ini)
         return 1;
     }
     wcscpy_s(ini_target, MAX_PATH, target);
+    atomic_file_sweep(target);                                          /* <ini>.<pid>.tmp of a run that crashed */
     if (!CopyFileW(target, ini_temp, FALSE)) {
         DWORD error = GetLastError();
         if (error == ERROR_FILE_NOT_FOUND) DeleteFileW(ini_temp);       /* a new file: the first key creates the copy */
@@ -254,19 +255,33 @@ int ma2_pc_ini_end(const char *ini)
     return ok;
 }
 
+#ifndef PC_INI_READ                                      /* tests/game/atomic_file_test.c injects read failures */
+#define PC_INI_READ(f, buffer, size, got) ReadFile((f), (buffer), (size), (got), NULL)
+#endif
+
 /* 1 = the file reads as an ini (some text and a [section]; UTF-16 with a BOM counts as whole), 0 = damaged (empty,
- * zero-filled, NUL bytes, no section), -1 = absent. */
+ * zero-filled, NUL bytes, no section), -1 = absent. Only a read that worked can say "damaged": a file that cannot be
+ * opened or read right now (another program writing it holds a byte-range lock, a sharing violation, a disk hiccup)
+ * counts as whole and is left alone (release review S2); the read is retried briefly first. */
 int ma2_pc_ini_whole(const wchar_t *path)
 {
     static char buffer[65536];
     static SRWLOCK lock = SRWLOCK_INIT;
     DWORD got = 0;
-    int result = 0, section = 0;
+    int result = 0, section = 0, read = 0;
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                            FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND ? -1 : 1;
     AcquireSRWLockExclusive(&lock);
-    if (ReadFile(f, buffer, sizeof(buffer), &got, NULL) && got) {
+    for (int attempt = 0; attempt < 10 && !read; attempt++) {
+        LARGE_INTEGER zero = {0};
+        if (attempt) Sleep(20);
+        SetFilePointerEx(f, zero, NULL, FILE_BEGIN);
+        got = 0;
+        read = PC_INI_READ(f, buffer, sizeof(buffer), &got) != 0;
+    }
+    if (!read) result = 1;                               /* unreadable right now: not "damaged" */
+    else if (got) {
         if (got >= 2 && (unsigned char)buffer[0] == 0xFF && (unsigned char)buffer[1] == 0xFE) result = 1;
         else {
             result = 1;
@@ -292,10 +307,17 @@ int ma2_pc_ini_repair(const char *ini)
     wchar_t path[MAX_PATH], bak[MAX_PATH + 16], aside[MAX_PATH + 16], temp[MAX_PATH + 32];
     WIN32_FILE_ATTRIBUTE_DATA info;
     if (!atomic_file_widen(ini, path, MAX_PATH) || ma2_pc_ini_whole(path) != 0) return 0;
+    Sleep(100);                                          /* damaged twice: not a write of another program caught midway */
+    if (ma2_pc_ini_whole(path) != 0) return 0;
     if (!GetFileAttributesExW(path, GetFileExInfoStandard, &info)) info.nFileSizeLow = 0;
     if (_snwprintf_s(bak, MAX_PATH + 16, _TRUNCATE, L"%s.ma2bak", path) <= 0 ||
         _snwprintf_s(aside, MAX_PATH + 16, _TRUNCATE, L"%s.damaged", path) <= 0) return 0;
-    CopyFileW(path, aside, FALSE);
+    /* Nothing is replaced or removed unless the damaged file was kept aside first (release review S2). */
+    if (!CopyFileW(path, aside, FALSE)) {
+        fprintf(stderr, "[SETTINGS] pc_settings.ini looks damaged (%lu bytes) but could not be kept aside (Windows error %lu): "
+                "left as it is\n", (unsigned long)info.nFileSizeLow, GetLastError());
+        return 0;
+    }
     if (ma2_pc_ini_whole(bak) == 1 && atomic_file_temp_name(path, temp, MAX_PATH + 32) && CopyFileW(bak, temp, FALSE)) {
         SetFileAttributesW(temp, FILE_ATTRIBUTE_NORMAL);
         if (atomic_file_commit(temp, path)) {
