@@ -885,6 +885,7 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *info)
         args[sizeof args / sizeof *args - 1] = 0;
         if (!report_helper_start(args, NULL)) crash_message(written ? path : NULL);
     }
+    ma2_log_flush(2000);   /* 1.2.4: the [REPORT] lines too; the process ends without the exit drain */
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
