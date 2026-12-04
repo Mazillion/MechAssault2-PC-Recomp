@@ -87,6 +87,30 @@ uint32_t xbox_LastFileError(void)
     return g_xbox_last_file_error;
 }
 
+#ifndef STATUS_INFO_LENGTH_MISMATCH
+#define STATUS_INFO_LENGTH_MISMATCH ((NTSTATUS)0xC0000004L)
+#endif
+
+/* Bytes NtQueryInformationFile / NtQueryVolumeInformationFile write for a
+ * class, 0 for one they do not fill. The output is the guest's buffer of
+ * Length bytes: a shorter one fails the call, as on the console, instead of
+ * being written past. */
+static ULONG xbox_query_file_info_size(XBOX_FILE_INFORMATION_CLASS c)
+{
+    switch (c) {
+        case XboxFileBasicInformation:       return sizeof(XBOX_FILE_BASIC_INFORMATION);
+        case XboxFileStandardInformation:    return sizeof(XBOX_FILE_STANDARD_INFORMATION);
+        case XboxFilePositionInformation:    return sizeof(XBOX_FILE_POSITION_INFORMATION);
+        case XboxFileNetworkOpenInformation: return sizeof(XBOX_FILE_NETWORK_OPEN_INFORMATION);
+        default:                             return 0;
+    }
+}
+
+static ULONG xbox_query_fs_info_size(XBOX_FS_INFORMATION_CLASS c)
+{
+    return c == XboxFileFsSizeInformation ? sizeof(XBOX_FILE_FS_SIZE_INFORMATION) : 0;
+}
+
 #if defined(_WIN32)
 /* ====================  Win32 backend  =================================== */
 /* ======================================================================== */
@@ -625,9 +649,10 @@ NTSTATUS __stdcall xbox_NtQueryInformationFile(
     HANDLE FileHandle, PXBOX_IO_STATUS_BLOCK IoStatusBlock,
     PVOID FileInformation, ULONG Length, XBOX_FILE_INFORMATION_CLASS FileInformationClass)
 {
-    (void)Length;
     if (!IoStatusBlock || !FileInformation)
         return STATUS_INVALID_PARAMETER;
+    if (Length < xbox_query_file_info_size(FileInformationClass))
+        return STATUS_INFO_LENGTH_MISMATCH;
 
     switch (FileInformationClass) {
         case XboxFileBasicInformation: {
@@ -850,9 +875,10 @@ NTSTATUS __stdcall xbox_NtQueryVolumeInformationFile(
     HANDLE FileHandle, PXBOX_IO_STATUS_BLOCK IoStatusBlock,
     PVOID FsInformation, ULONG Length, XBOX_FS_INFORMATION_CLASS FsInformationClass)
 {
-    (void)Length;
     if (!IoStatusBlock || !FsInformation)
         return STATUS_INVALID_PARAMETER;
+    if (Length < xbox_query_fs_info_size(FsInformationClass))
+        return STATUS_INFO_LENGTH_MISMATCH;
 
     switch (FsInformationClass) {
         case XboxFileFsSizeInformation: {
@@ -1343,9 +1369,10 @@ NTSTATUS __stdcall xbox_NtQueryInformationFile(
     HANDLE FileHandle, PXBOX_IO_STATUS_BLOCK IoStatusBlock,
     PVOID FileInformation, ULONG Length, XBOX_FILE_INFORMATION_CLASS FileInformationClass)
 {
-    (void)Length;
     if (!IoStatusBlock || !FileInformation)
         return STATUS_INVALID_PARAMETER;
+    if (Length < xbox_query_file_info_size(FileInformationClass))
+        return STATUS_INFO_LENGTH_MISMATCH;
 
     int fd = w32_handle_fd(FileHandle);
     if (fd < 0)
@@ -1468,9 +1495,10 @@ NTSTATUS __stdcall xbox_NtQueryVolumeInformationFile(
     HANDLE FileHandle, PXBOX_IO_STATUS_BLOCK IoStatusBlock,
     PVOID FsInformation, ULONG Length, XBOX_FS_INFORMATION_CLASS FsInformationClass)
 {
-    (void)Length;
     if (!IoStatusBlock || !FsInformation)
         return STATUS_INVALID_PARAMETER;
+    if (Length < xbox_query_fs_info_size(FsInformationClass))
+        return STATUS_INFO_LENGTH_MISMATCH;
 
     switch (FsInformationClass) {
         case XboxFileFsSizeInformation: {
