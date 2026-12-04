@@ -40,7 +40,7 @@ commands at below-normal priority, for unattended runs; on a busy PC that can st
 | `py-installer` | `tools/run_suites.py`: every `tests/installer/test_*.py` in its own process, as the release tooling runs them (some suites patch installer modules for the whole process) | `kit/`, `installer-exe/`, `report-helper/`, `relay/`, `tools/`, `tests/installer/`, `VERSION` |
 | `py-release` | `unittest` over `tests/release/test_*.py` | `tools/release.py`, the version files, `kit/defaults/Docs/`, `.github/` |
 | `py-gate` | `tests/test_gate.py` (this tool's own tests) | `tests/test_gate.py` (and the tool itself, like every gate) |
-| `game-c` | `tests/game/run_tests.py`: the game-layer C unit tests | `tests/game/`, `kit/source/game/src/`, `kit/source/runtime/src/` |
+| `game-c` | `tests/game/run_tests.py`: the game-layer and runtime C unit tests (a test of code inside a large file, such as `kernel_bridge.c`, compiles a slice of the named functions copied out of the shipped file) | `tests/game/`, `kit/source/game/src/`, `kit/source/runtime/src/` |
 | `switch-registry` | `tools/switch_registry.py check`, when the file exists | everything but `docs/` |
 | `leak-scan` | `tools/leak_scan.py --private DIR`, when the file exists and `--private` is given | everything, plus the private tree's commit and status |
 | `features` | `tools/features.py --static`: every switch a 2.0 feature lane lists in `tools/features.json` is off by default in `tools/switches.json` (see [features](#features)) | `tools/features.py`, `tools/features.json`, `tools/switches.json` |
