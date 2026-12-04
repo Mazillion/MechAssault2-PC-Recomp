@@ -9066,10 +9066,10 @@
     {
       "name": "RECOMP_PRESENT_PACING",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2966"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2970"
       ],
       "default": "PRESENT_PACING_DEFAULT",
-      "purpose": "FrameLimit wait order: 0 = Present then wait (1.2.3, default), 1 = wait then Present (even Present cadence), 2 = test only, the two alternate every 10 s.",
+      "purpose": "FrameLimit wait order ([Render] PresentPacing, ini 0 or 1, no menu row; the environment wins): 0 = Present then wait (1.2.3, default), 1 = wait then Present (even Present cadence), 2 = test only (environment only), the two alternate every 10 s. Logged once as [PACING] wait=after|before|alternate (default|ini|env).",
       "area": "video",
       "kind": "setting",
       "review": true

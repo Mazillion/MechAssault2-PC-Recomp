@@ -2961,15 +2961,20 @@ static void frame_pace(void)
  * alternate every 10 s so both can be measured under the same load (RECOMP_PACE_TRACE records the
  * order on each P event). Measured 12-04 on a loaded machine: 1 evens out the Present intervals but
  * the game's clock step then drifts from the Present step (the game samples after Present returns),
- * so it stays off until it is measured on a machine that holds the cap. */
+ * so it stays off until it is measured on a machine that holds the cap.
+ * 1.2.4: also [Render] PresentPacing=0|1 in pc_settings.ini (no menu row), so a player can try 1 without
+ * an environment variable; the environment still wins when set, and the ini takes 0 or 1 only (2 is a
+ * test aid). The effective order and where it came from are logged once as a [PACING] line. */
 static int present_pacing_first(void)
 {
     static int mode=-1;
     if(mode<0) {
-        mode=gpu_option("RECOMP_PRESENT_PACING",PRESENT_PACING_DEFAULT);
-        if(mode<0 || mode>2)mode=PRESENT_PACING_DEFAULT;
-        fprintf(stderr,"[GPU-D3D11] frame pacing: %s\n",mode==2?"A/B test: the two orders alternate every 10 s":
-            mode?"wait before Present (even Present cadence)":"wait after Present");
+        int source=PC_SWITCH_DEFAULT;
+        mode=pc_switch_ex("RECOMP_PRESENT_PACING","Render","PresentPacing",PRESENT_PACING_DEFAULT,&source);
+        if(mode<0 || mode>(source==PC_SWITCH_ENV?2:1)){mode=PRESENT_PACING_DEFAULT;source=PC_SWITCH_DEFAULT;}
+        fprintf(stderr,"[PACING] wait=%s (%s): %s\n",mode==2?"alternate":mode?"before":"after",
+            pc_switch_source_name(source),mode==2?"A/B test, the two orders alternate every 10 s":
+            mode?"the FrameLimit wait comes just before Present":"the FrameLimit wait comes after Present (1.2.3 order)");
     }
     if(mode==2) {   /* test only: alternate the two orders every 10 s under the same load */
         static int current=-1;
