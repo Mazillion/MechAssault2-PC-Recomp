@@ -80,7 +80,10 @@ class UnderWine(unittest.TestCase):
             self.assertTrue(wine_host.is_wine()); self.assertTrue(wine_host.use_clang())
             self.assertIn('Wine 9.0', wine_host.describe()); self.assertTrue(precheck.wine_line().startswith('Running under: Wine 9.0'))
             with mock.patch.dict(os.environ, {'SteamAppId': '1', 'SteamDeck': '1'}):
-                self.assertIn('Proton', wine_host.describe()); self.assertIn('Steam Deck', wine_host.describe())
+                with mock.patch.object(wine_host, '_cpu_name', return_value='AMD Custom APU 0405'):
+                    self.assertIn('Proton', wine_host.describe()); self.assertIn('Steam Deck', wine_host.describe())
+                with mock.patch.object(wine_host, '_cpu_name', return_value='AMD Ryzen Z1 Extreme'):    # MA2-P4UNZT
+                    self.assertNotIn('Steam Deck', wine_host.describe()); self.assertIn('SteamDeck=1', wine_host.describe())
 
     def test_linux_paths(self):
         with Wine('9.0'):

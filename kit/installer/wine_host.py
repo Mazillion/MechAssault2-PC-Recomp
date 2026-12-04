@@ -71,9 +71,28 @@ def proton():
     return name
 
 
-def steam_deck():
-    """True when Steam says this is a Steam Deck (SteamDeck=1, set by Steam in Game Mode and for games it starts)."""
+DECK_APUS = ('AMD Custom APU 0405', 'AMD Custom APU 0932')       # Steam Deck LCD, Steam Deck OLED (the CPU brand string)
+
+
+def _cpu_name():
+    """ProcessorNameString (Wine fills it from the CPU), else ''. Never raises."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'HARDWARE\DESCRIPTION\System\CentralProcessor\0') as k:
+            return ' '.join(str(winreg.QueryValueEx(k, 'ProcessorNameString')[0]).split())
+    except Exception:
+        return ''
+
+
+def steam_deck_mode():
+    """True when Steam set SteamDeck=1 (its Steam Deck interface; also on other SteamOS handhelds)."""
     return is_wine() and os.environ.get('SteamDeck', '') == '1'
+
+
+def steam_deck():
+    """True on a Steam Deck: SteamDeck=1 and the Deck's own APU. Steam sets SteamDeck=1 on other SteamOS handhelds too
+    (MA2-P4UNZT, a Ryzen Z1 Extreme handheld, was reported as a Steam Deck)."""
+    return steam_deck_mode() and any(a in _cpu_name() for a in DECK_APUS)
 
 
 def describe():
@@ -85,6 +104,7 @@ def describe():
     h = host_system()
     if h and h[0]: s += ' on %s %s' % (h[0], h[1])
     if steam_deck(): s += ', Steam Deck'
+    elif steam_deck_mode(): s += ', SteamDeck=1 on another handheld'
     return s
 
 
