@@ -46,6 +46,7 @@ static int fuzz_one(const uint8_t *data, size_t size)
     Ma2Nav *nv = ma2_nav_load_text(text, size);
     free(text);
     if (!nv) return 0;
+    if ((double)nv->hw * nv->hh > 4.0 * nv->n + 4096.0) { fprintf(stderr, "hash grid %d x %d for %d nodes\n", nv->hw, nv->hh, nv->n); abort(); }
     Ma2Vec3 q[4] = {{0, 0, 0}, {1e7f, 0, -1e7f}, {123.f, 5.f, 456.f}, {-50.f, 0, 50.f}};
     for (int i = 0; i < 4; i++) {
         int k = ma2_nav_nearest(nv, q[i]);

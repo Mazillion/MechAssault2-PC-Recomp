@@ -1080,7 +1080,9 @@ static int nav_finalize(Ma2Nav *nv)
     for (;;) {
         double w = floor((maxx - minx) / nv->hcell) + 1.0;
         double h = floor((maxz - minz) / nv->hcell) + 1.0;
-        if (w * h <= (double)(1 << 20)) { nv->hw = (int)w; nv->hh = (int)h; break; }
+        /* at most ~4 cells a node: a sparse graph from a damaged file (two far-apart clusters) otherwise made every
+         * nearest-node query walk a million empty cells; retail and generated graphs stay well under this */
+        if (w * h <= (double)(1 << 20) && w * h <= 4.0 * n + 4096.0) { nv->hw = (int)w; nv->hh = (int)h; break; }
         nv->hcell *= 1.5f;
     }
     nv->hx0 = minx; nv->hz0 = minz;
