@@ -1130,6 +1130,34 @@ def _rmtree_owned(path):
     kw = {'onexc': clear} if sys.version_info >= (3, 12) else {'onerror': clear}
     shutil.rmtree(path, **kw)
 
+def clear_owned(path, log=lambda s: None):
+    """1.2.4: delete one of the installer's own folders before a step makes it again. Read-only files in it are deleted too (a
+    backup or sync tool, or a copy made from the disc, can set the flag; shutil.rmtree stopped on them with WinError 5) and a file
+    held for a moment (antivirus, the search indexer) is waited for and named (retry_io)."""
+    path = Path(path)
+    if path.exists(): retry_io(lambda: _rmtree_owned(path), 'remove %s' % path.name, log)
+
+DISK_FULL_CODES = (39, 112)        # ERROR_HANDLE_DISK_FULL, ERROR_DISK_FULL (errno 28 elsewhere)
+
+def os_stop(e, what):
+    """1.2.4: the Stop for an OSError that a step did not handle itself, from its code (the same on every Windows language): the
+    drive filled up -> disk_full (the window's "Free up space" screen), a file blocked or held -> access_denied. None for any other
+    error: the caller raises it unchanged (Something went wrong, as before)."""
+    code, no = getattr(e, 'winerror', None), getattr(e, 'errno', None)
+    why = e.strerror or str(e)
+    if code in DISK_FULL_CODES or no == 28:
+        return Stop('The drive ran out of space during "%s" (%s). Free up some space, then try again; finished steps are kept.'
+                    % (what, why), 'disk_full', code)
+    if code in BLOCKED_CODES:
+        return Stop('A file was blocked during "%s": %s. Allow the install folder in your antivirus (or turn Smart App Control off), '
+                    'then try again.' % (what, BLOCKED_CODES[code]), 'access_denied', code)
+    if code in LOCK_CODES or no == 13:
+        name = Path(e.filename).name if getattr(e, 'filename', None) else 'a file'
+        return Stop('Windows or another program (often antivirus) blocked %s during "%s" (%s). Close MechAssault 2 and the Scenario '
+                    'Editor, allow the install folder in your antivirus, then try again; finished steps are kept.' % (name, what, why),
+                    'access_denied', code)
+    return None
+
 def put_back(pairs, log=lambda s: None):
     """Rename each kept <file>.previous back over the new file: the previous version again. Returns the pairs that could NOT
     be put back (they stay recorded, so a later run tries again; their .previous file is never deleted)."""
@@ -1595,8 +1623,10 @@ class Installer:
 
     def save(self):
         self.work.mkdir(parents=True, exist_ok=True)
-        tmp = self.work / 'state.json.tmp'
-        tmp.write_text(json.dumps(self.state, indent=1), encoding='utf-8'); tmp.replace(self.work / 'state.json')
+        tmp, text = self.work / 'state.json.tmp', json.dumps(self.state, indent=1)
+        def write():                               # 1.2.4: antivirus scanning state.json a moment is waited for (retry_io)
+            tmp.write_text(text, encoding='utf-8'); tmp.replace(self.work / 'state.json')
+        retry_io(write, 'save the install progress', getattr(self, 'log', lambda s: None))
 
     def done(self, name):
         self.state.setdefault('done', [])
@@ -2197,7 +2227,14 @@ class Installer:
                 if skipped:
                     self.log('[%d/%d] %s: already done' % (index, len(steps), title)); continue
                 self.log('[%d/%d] %s' % (index, len(steps), title))
-                t0 = time.monotonic(); fn()
+                t0 = time.monotonic()
+                try:
+                    fn()
+                except OSError as e:               # 1.2.4: a full drive or a blocked file says so (os_stop), not "Something went wrong"
+                    stop = os_stop(e, title)
+                    if stop is None: raise
+                    self.log('  (%s: %s)' % (type(e).__name__, e))
+                    raise stop from e
                 self.state.pop('in_progress', None); self.state.pop('in_progress_at', None)     # (saved with the step's done mark)
                 self.log('    done in %s' % duration(time.monotonic() - t0))
                 if name not in ('check', 'finish'): self.done(name)
@@ -2360,7 +2397,7 @@ class Installer:
     def ensure_toolkit(self):
         tk = self.work / 'toolkit'
         if not (tk / 'tools').is_dir():
-            if tk.exists(): shutil.rmtree(tk)
+            clear_owned(tk, self.log)
             shutil.copytree(KIT / 'toolkit' / 'tools', tk / 'tools')
             shutil.copytree(KIT / 'toolkit' / 'templates', tk / 'templates')
         return tk
@@ -2386,6 +2423,10 @@ class Installer:
             try:
                 shutil.copyfile(p, target)
             except OSError as e:
+                # 1.2.4: a full drive, or the install folder's copy blocked, is not a problem with the disc folder
+                stop = os_stop(e, 'Extracting game files') if (getattr(e, 'winerror', None) in DISK_FULL_CODES or e.errno == 28 or
+                                                             getattr(e, 'filename', None) == str(target)) else None
+                if stop is not None: raise stop from e
                 raise Stop('Could not copy %s from the folder (%s). Is it a complete copy of the disc?' % (rel, e.strerror or e), 'disc')
             done += p.stat().st_size
             if done >= next_report:
@@ -2488,10 +2529,10 @@ class Installer:
         out = self.dest / 'game_files'
         if self.xiso.is_dir():
             if self.xiso.resolve() != out.resolve():
-                if out.exists(): shutil.rmtree(out)
+                clear_owned(out, self.log)
                 self.copy_folder(self.xiso, out)
         else:
-            if out.exists(): shutil.rmtree(out)
+            clear_owned(out, self.log)
             self.run_cmd([sys.executable, '-m', 'tools.xiso', 'unpack', self.xiso, '-o', out], cwd=tk,
                          env=self.toolkit_env(), title='unpack the disc image')
         if sha256(out / RELEASE['xbe']) != RELEASE['xbe_sha256']: raise Stop('Extracted ma2.xbe does not match.', 'disc')
@@ -2516,14 +2557,14 @@ class Installer:
     def recompile(self):
         tk = self.ensure_toolkit()
         gen = self.project() / 'src' / 'recomp' / 'gen'
-        if gen.exists(): shutil.rmtree(gen)
+        clear_owned(gen, self.log)
         self.run_cmd([sys.executable, '-m', 'tools.recomp', self.project() / 'game_files' / RELEASE['xbe'], '--all',
                       '--split', '250', '--game-name', 'MechAssault2', '--gen-dir', gen], cwd=tk, env=self.toolkit_env(),
                      title='recomp (a few minutes)', quiet_pattern=r'^\s+\d+\s+\w+\s+e\.g\.')
 
     def generate(self):
         bring = self.project() / 'bringup'
-        if bring.exists(): shutil.rmtree(bring)
+        clear_owned(bring, self.log)
         shutil.copytree(KIT / 'source' / 'game' / 'bringup', bring)
         (bring / 'originals').mkdir(); (bring / 'regression').mkdir()
         gen = self.project() / 'src' / 'recomp' / 'gen'
@@ -2846,7 +2887,7 @@ class Installer:
             shutil.copytree(KIT / 'source' / 'game', src / 'game', ignore=shutil.ignore_patterns('bringup'))
             if not (src / 'game' / 'vendor' / FFMPEG).is_dir(): shutil.copytree(ffmpeg, src / 'game' / 'vendor' / FFMPEG)
             gen = src / 'game' / 'src' / 'recomp' / 'gen'
-            if gen.exists(): shutil.rmtree(gen)       # (an empty folder: the packed kit has none)
+            clear_owned(gen, self.log)                # (an empty folder: the packed kit has none)
             shutil.copytree(self.project() / 'src' / 'recomp' / 'gen', gen)
             try: kept = self.lowmem_keep(build)        # 1.1.5: a Resume after a low-memory stop carries on with the files compiled before
             except Exception: kept = False             # (never worse than 1.1.4: a clean build)
@@ -2978,7 +3019,7 @@ class Installer:
         out = self.dest / 'pc_assets'
         if self.shaders: self.seed_aside()        # 1.2.2: an update keeps a seed that is still valid (the shaders step checks)
         if self.state.get('update'): self.keep_previous(out)
-        if out.exists(): shutil.rmtree(out)
+        clear_owned(out, self.log)
         try:
             pc_assets.build(self.dest, log=lambda s: self.log('  ' + s))
         except (SystemExit, ValueError) as e:
@@ -3043,7 +3084,7 @@ class Installer:
             self.log('  (no MSVC redistributable folder found; the Visual C++ runtime installed on this PC will be used)')
         lic = self.dest / 'Licenses'
         had_vulkan = (lic / 'Enhancer' / VULKAN_NOTICE).is_file()      # textures made through Vulkan earlier: their notice stays
-        if lic.exists(): shutil.rmtree(lic)
+        clear_owned(lic, self.log)
         shutil.copytree(KIT / 'defaults' / 'Licenses', lic)
         have_tex = any((self.dest / 'game_files' / 'texture_packs' / s / 'index.json').is_file() for s in ('2x', '4x'))
         have_vid = (self.dest / 'game_files' / 'Movie' / 'Enhanced' / '2x').is_dir()
@@ -3258,7 +3299,7 @@ class Installer:
         videos need) or 'vulkan' (textures through realesrgan-ncnn-vulkan: only NumPy, Pillow and DirectXTex)."""
         enh = self.work / 'enhancer'
         if not (enh / 'setup.py').is_file():
-            if enh.exists(): shutil.rmtree(enh)
+            clear_owned(enh, self.log)
             shutil.copytree(KIT / 'enhancer', enh)
         if not hasattr(self, 'epy'): self.epy = enhancer_python()
         venv = enh / '.venv' / 'Scripts' / 'python.exe'
@@ -3416,7 +3457,7 @@ class Installer:
         pack = enh / 'packs' / scale
         if not (pack / 'index.json').is_file(): raise Stop('The %s texture pack was not completed.' % scale)
         target = self.dest / 'game_files' / 'texture_packs' / scale
-        if target.exists(): shutil.rmtree(target)
+        clear_owned(target, self.log)
         target.mkdir(parents=True)
         shutil.move(str(pack / 'textures'), str(target / 'textures'))
         shutil.copy2(pack / 'index.json', target / 'index.json')
