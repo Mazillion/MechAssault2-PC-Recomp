@@ -82,6 +82,37 @@ def check_draft_unit():
     return 1
 
 
+def check_display_unit():
+    """1.2.4 (issue #5): the summary shows each log's display lines (rendering GPU, the screen's GPU, the cross-adapter note,
+    the presentation mode) once each, even when [HEALTH] lines fill the last notable lines."""
+    log = ["[GPU-D3D11] Hardware adapter: NVIDIA GeForce RTX 5070 Ti; feature level B100; Windows high performance",
+           "[GPU-D3D11] Native flip presentation: vsync=0, tearing=1",
+           "[GPU-D3D11] adapters: 0 NVIDIA GeForce RTX 5070 Ti (0 screens, renders) | 1 AMD Radeon(TM) Graphics (1 screen)",
+           "[GPU-D3D11] screen: \\\\.\\DISPLAY1 2560x1440 240 Hz on adapter 1 AMD Radeon(TM) Graphics",
+           "[GPU-D3D11] note: the screen is connected to AMD Radeon(TM) Graphics but NVIDIA GeForce RTX 5070 Ti renders: "
+           "each frame is copied between the GPUs, which can stutter at any frame cap",
+           "[GPU-D3D11] loaded vertex program 1 (3 instructions, native buffers)"]
+    log += ["[HEALTH] t=%d why=periodic fps=240.0" % (60 * i) for i in range(1, 30)]
+    log += log[1:3]                                     # a device reset logs them again: shown once
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_STORED) as z:
+        z.writestr("system.txt", "Version: 1.2.4\n")
+        z.writestr("logs/game-1.log", "\n".join(log) + "\n")
+        z.writestr("logs/game-0.log", "boot\n[HEALTH] t=60 fps=60\n")
+    out = triage.summarise_zip(b.getvalue())
+    text = "\n".join(out)
+    assert "  --- logs/game-1.log: display" in out, text
+    i = out.index("  --- logs/game-1.log: display")
+    block = out[i + 1:i + 6]
+    assert [l.split("] ")[1].split(":")[0] for l in block] == ["Hardware adapter", "Native flip presentation", "adapters",
+                                                                "screen", "note"], block
+    assert "each frame is copied between the GPUs" in block[4], block
+    assert text.count("copied between the GPUs") == 1 and "loaded vertex program" not in text, text
+    assert "logs/game-0.log: display" not in text, text
+    assert "logs/game-1.log: 29 notable lines" in text, text
+    return 1
+
+
 def check_key_handling():
     """--key > env > Credential Manager > prompt; paste works; whitespace trimmed; save offered after a prompt only;
     production relay by default. Credential Manager, clipboard and input are replaced by fakes."""
@@ -275,6 +306,7 @@ def main():
 
         # draft-issue: from the relay (no local copy), then from the local copy without the relay or key.
         checks += check_draft_unit()
+        checks += check_display_unit()
         st, b = post_report(PRIVATE_TEXT, kind="manual")
         assert st == 429, (st, b)       # over the 3/hour limit: use the first report, its text is plain
         with tempfile.TemporaryDirectory() as out:

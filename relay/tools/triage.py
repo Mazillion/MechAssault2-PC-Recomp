@@ -184,6 +184,9 @@ def offer_save(key, ask=None, write=None):
 
 INTERESTING = re.compile(r"\[(CRASH|HANG|HEALTH|XA2|STOP|ERROR|FATAL)\]|Traceback|Exception|error C\d+|out of memory", re.I)
 TEXT_EXT = (".txt", ".log", ".ini", ".json", ".csv", ".md")
+# 1.2.4: which GPU renders, which one drives the screen, and the cross-adapter note (issue #5); shown on their own, as the
+# notable lines above keep only the last few and the [HEALTH] lines push them out.
+DISPLAY = re.compile(r"\[GPU-D3D11\] (Hardware adapter|Diagnostic WARP adapter|adapters|screen|note|Native flip presentation)[:;]")
 
 
 class Relay:
@@ -294,6 +297,13 @@ def summarise_zip(data, max_lines=12):
             lines.append("  --- system.txt")
             lines += ["    " + l for l in text.splitlines()[:40]]
             continue
+        shown = []
+        for l in text.splitlines():
+            if DISPLAY.search(l) and l.strip() not in shown:
+                shown.append(l.strip())
+        if shown:
+            lines.append(f"  --- {i.filename}: display")
+            lines += ["    " + d[:300] for d in shown[:8]]
         hits = [l.strip() for l in text.splitlines() if INTERESTING.search(l)]
         if hits:
             lines.append(f"  --- {i.filename}: {len(hits)} notable lines, last {min(len(hits), max_lines)}")
