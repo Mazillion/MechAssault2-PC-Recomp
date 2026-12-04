@@ -3435,7 +3435,11 @@ static void body_teleport(uint32_t a, Ma2Vec3 p)
     for (int i = 0; i < 3; i++) { MEMF(comp + pos3[i]) = p.x; MEMF(comp + pos3[i] + 4) = p.y; MEMF(comp + pos3[i] + 8) = p.z; }
     MEMF(comp + 0x24) = p.y - 0.032f; MEMF(comp + 0x60) = p.y - 0.032f;
     MEMF(comp + 0x14) = 0.f; MEMF(comp + 0x1C) = 0.f; MEMF(comp + 0x20) = 0.f; MEMF(comp + 0x50) = 0.f; MEMF(comp + 0x58) = 0.f; MEMF(comp + 0x5C) = 0.f;
-    MEMF(a + 0x4C0) = p.x; MEMF(a + 0x4C4) = p.y; MEMF(a + 0x4C8) = p.z;
+    /* actor+0x4C0 is the physics position of the walkers only (pilot, 'Mech, BattleArmor). In a tank it is the inside of the
+     * MOPH physics component at +0x488: +0x4C8 is the vtable of its current transform (MOPH+0x40), and writing z there made
+     * the next call through it jump to a float (seed-harvest tour, tank set down: [ICALL] not code, AV in sub_002ADDE0). */
+    const int k = actor_kind(a);
+    if (k == MA2_KIND_PILOT || k == MA2_KIND_MECH || k == MA2_KIND_BATTLEARMOR) { MEMF(a + 0x4C0) = p.x; MEMF(a + 0x4C4) = p.y; MEMF(a + 0x4C8) = p.z; }
 }
 static int frozen_tele_pt(const BotCtrl *c, const Ma2PlayerView *me, Ma2Vec3 *out)
 {
