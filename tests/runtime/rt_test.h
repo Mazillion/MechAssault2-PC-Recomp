@@ -133,7 +133,13 @@ static uint32_t rt_call(void (*fn)(void), int n, const uint32_t *args)
     g_esp -= (uint32_t)n * 4u;
     for (int i = 0; i < n; i++)
         RT_MEM32(g_esp + (uint32_t)i * 4u) = args[i];
-    fn();
+    {
+        /* The thunk dispatcher pops the arguments; a bridge must leave esp
+         * exactly where it found it. */
+        uint32_t args_esp = g_esp;
+        fn();
+        CHECK(g_esp == args_esp, "bridge moved esp by %d", (int)(g_esp - args_esp));
+    }
     g_esp = saved;
     return g_eax;
 }
