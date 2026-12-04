@@ -544,12 +544,17 @@ def check_folder(text, need_bytes=0, enhanced=False, kit=None):
             r.existing = 'unfinished'; r.state = state
         elif holds_install(p):                                       # (1.2.4: a damaged install too: it is repaired)
             r.existing = 'install'; r.stamp = read_stamp(p)
-        elif any(not is_probe(c.name) for c in p.iterdir()):        # (another check's write test is not the player's file)
-            r.existing = 'other'
-            r.suggest = str(p / FOLDER_NAME)
-            add('error', 'notempty', 'This folder already has other files. Choose an empty folder or a new name.', r.suggest)
         else:
-            r.existing = 'empty'
+            try:
+                other = any(not is_probe(c.name) for c in p.iterdir())     # (another check's write test is not the player's file)
+            except OSError:                    # 1.2.4: a folder this account may not even list (1.2.3: PermissionError out of the check)
+                add('error', 'readonly', READONLY_TEXT); return r
+            if other:
+                r.existing = 'other'
+                r.suggest = str(p / FOLDER_NAME)
+                add('error', 'notempty', 'This folder already has other files. Choose an empty folder or a new name.', r.suggest)
+            else:
+                r.existing = 'empty'
     # writable?
     anchor = _nearest_existing(p)
     if not can_write(anchor):
