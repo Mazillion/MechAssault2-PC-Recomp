@@ -71,9 +71,31 @@ def plain_path(path):
     (link.exe splits options at commas), so the build then runs in a plain folder such as C:\\MA2RecompBuild-xxxx."""
     return all(c in PLAIN_CHARS for c in str(path))
 
+INSTALL_FILES = ('MechAssault 2.exe', 'game_files/ma2.xbe', 'pc_assets/common.mgf')
+
 def is_install(dest):
     dest = Path(dest)
-    return all((dest / p).is_file() for p in ('MechAssault 2.exe', 'game_files/ma2.xbe', 'pc_assets/common.mgf'))
+    return all((dest / p).is_file() for p in INSTALL_FILES)
+
+def damaged_install(dest):
+    """1.2.4: the files of a finished install that are gone (antivirus quarantined MechAssault 2.exe, a file deleted by hand) while
+    its own records (the install stamp or recomp-manifest.json) are still there: [] when `dest` is a complete install or not an
+    install at all. Such a folder is repaired (an update of itself) instead of being refused as "not empty"
+    (1.2.3: "This folder already has other files", and the command line's --update said there was no install to update)."""
+    try:
+        d = Path(dest)
+        if not d.is_dir(): return []
+        missing = [p for p in INSTALL_FILES if not (d / p).is_file()]
+        if not missing: return []
+        stamp = read_stamp(d)
+        ours = bool(stamp and stamp.get('kit_id')) or isinstance(read_json(d / 'recomp-manifest.json'), dict)
+        return missing if ours else []
+    except OSError:
+        return []
+
+def holds_install(dest):
+    """A finished install in `dest`, complete or damaged (damaged_install): Update / Repair, never a new install."""
+    return is_install(dest) or bool(damaged_install(dest))
 
 def read_json(path):
     try:
@@ -311,7 +333,7 @@ def old_default_install():
     for name in OLD_FOLDER_NAMES:
         for p in (Path(drive + '\\Games') / name, Path(base) / 'Programs' / name):
             try:
-                if p.is_dir() and (is_install(p) or read_state(p) is not None): return str(p)
+                if p.is_dir() and (holds_install(p) or read_state(p) is not None): return str(p)
             except OSError:
                 pass
     return None
@@ -423,7 +445,7 @@ def holds_game(dest):
     installs only: an install made before 1.2.4 in a longer folder keeps getting its updates and repairs."""
     try:
         if not Path(dest).is_dir(): return False
-        if is_install(dest): return True
+        if holds_install(dest): return True
         state = read_state(dest)
         return isinstance(state, dict) and bool(state.get('update'))
     except OSError:
@@ -487,7 +509,7 @@ def check_folder(text, need_bytes=0, enhanced=False, kit=None):
         state = read_state(p)
         if state is not None:
             r.existing = 'unfinished'; r.state = state
-        elif is_install(p):
+        elif holds_install(p):                                       # (1.2.4: a damaged install too: it is repaired)
             r.existing = 'install'; r.stamp = read_stamp(p)
         elif any(not is_probe(c.name) for c in p.iterdir()):        # (another check's write test is not the player's file)
             r.existing = 'other'

@@ -397,8 +397,9 @@ is_install = precheck.is_install
 
 def install_relation(dest):
     """How the installer in this exe relates to the install in `dest`: none, older (update available), same, newer.
-    An install made before the version stamp existed counts as older."""
-    if not is_install(dest): return 'none'
+    An install made before the version stamp existed counts as older. 1.2.4: so does a damaged one (precheck.damaged_install) by its
+    stamp, so the window offers Update / Repair for it."""
+    if not precheck.holds_install(dest): return 'none'
     stamp = precheck.read_stamp(dest)
     if not stamp: return 'older'
     if stamp.get('kit_id') == KIT_ID: return 'same'
@@ -925,7 +926,7 @@ def uninstall_plan(dest, delete_user_data=False):
     r"""What Uninstall would delete in `dest`, as {'dest', 'shortcuts', 'caches', 'user_data'} (paths; nothing is touched), or raises Stop if
     `dest` is not an install of ours or deleting it could take something that is not ours with it."""
     dest = Path(precheck.clean_path(str(dest))).resolve()
-    if not is_install(dest):
+    if not precheck.holds_install(dest):          # (1.2.4: a damaged install of ours too: its stamp or manifest is there)
         raise Stop('%s is not a MechAssault 2 Expanded install, so nothing was deleted.' % dest)
     local = precheck.local_dir()
     for keep, what in ((scenarios_dir(), 'your scenarios folder (Documents\\MechAssault 2\\Scenarios)'), (local, 'your settings and saves folder'),
@@ -2136,10 +2137,15 @@ class Installer:
             except OSError as e:
                 self.log('  the install folder could not be read: %s' % e)
                 raise Stop(precheck.READONLY_TEXT, 'folder', 'readonly')
-            if other and not is_install(self.dest):
+            damaged = precheck.damaged_install(self.dest) if not created else []
+            if other and not is_install(self.dest) and not damaged:
                 raise Stop('The install folder %s is not empty. Choose an empty folder (or an existing '
                            'MechAssault 2 Expanded install to add optional content).' % self.dest, 'folder', 'notempty')
-            existing = is_install(self.dest)
+            if damaged:                            # 1.2.4: files of the install are gone (antivirus, deleted): repaired as an update
+                self.log('  The install in %s is missing %s: it is repaired (the missing files are made again).'
+                         % (self.dest, ', '.join(damaged)))
+                self.update = True
+            existing = is_install(self.dest) or bool(damaged)
             if self.update and not existing:
                 raise Stop('There is no MechAssault 2 Expanded install in %s to update.' % self.dest)
             relation = install_relation(self.dest)
@@ -3798,6 +3804,7 @@ def launcher_plan(dest):
     dest = Path(precheck.clean_path(str(dest)))
     if precheck.read_state(dest) is not None: return 'resume'
     if is_install(dest): return 'built' if install_relation(dest) == 'same' else 'update'
+    if precheck.damaged_install(dest): return 'update'          # 1.2.4: files of the install are gone: repaired (never "built")
     return 'install'
 
 LAUNCHER_BUILD = 'Building the game'          # owner-approved (1.2.0): the prefix of every core stage under "Getting the extras"
