@@ -18,6 +18,9 @@ TESTS = {
     'ft_rt_test': ([RT / 'platform' / 'pc_frontend.c', GAME / 'pc_storage.c', SDLP],
                    'xinput.lib user32.lib gdi32.lib shell32.lib ole32.lib', '/O1'),
     'prune_dumps_test': ([], 'user32.lib', ''),
+    # 1.2.4: UTF-8 host paths; linked with the game's app.manifest (activeCodePage UTF-8), as the game is
+    'pc_path_test': ([GAME / 'pc_storage.c'], 'user32.lib shell32.lib ole32.lib', '/O1',
+                     '/MANIFEST:EMBED "/MANIFESTINPUT:%s"' % (GAME / 'app.manifest')),
     'xinput_slot_test': ([RT / 'platform' / 'pc_frontend.c', SDLP], 'xinput.lib user32.lib gdi32.lib', '/O1'),
     'translate_path_test': ([], 'user32.lib shell32.lib ole32.lib', '/O1'),   # static-fix: long paths fail instead of ending the process
 }
@@ -45,10 +48,12 @@ def main():
     # while a test process exits, an access violation in the CRT's shutdown); these tests are about XInput.
     env = dict(os.environ, TEMP=str(out), TMP=str(out), RECOMP_SDL_PADS='0')
     failed = []
-    for name, (extra, libs, opt) in TESTS.items():
+    for name, (extra, libs, opt, *link) in TESTS.items():
         src = [str(REPO / 'tests' / 'game' / (name + '.c'))] + [str(p) for p in extra]
         cl = 'cl /nologo %s /W3 /D_CRT_SECURE_NO_WARNINGS /I "%s" /I "%s" %s %s /Fo"%s\\\\" /Fe"%s"' % (
             opt, GAME, RT, ' '.join('"%s"' % s for s in src), libs, out, out / (name + '.exe'))
+        if link:
+            cl += ' /link ' + link[0]
         r = subprocess.run('call "%s" >nul && %s' % (bat, cl), shell=True, cwd=out, capture_output=True, text=True,
                            errors='replace', creationflags=NOWIN)
         if r.returncode:
