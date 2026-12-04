@@ -34,7 +34,15 @@ BELOW_NORMAL = 0x00004000 if WIN else 0                   # BELOW_NORMAL_PRIORIT
 CHILD_FLAGS = HIDDEN                                      # the flags of gate children (run_logged)
 IDENT = 'Mazillion <356046491+Mazillion@users.noreply.github.com>'
 TRAILER = re.compile(r'^\s*(Co-Authored-By:|Generated with)', re.I | re.M)
-INSTALLER = 'MechAssault 2 Recomp Installer.exe'
+INSTALLER = 'installer.exe'                                # the base installer's name in the gate's cache
+
+
+def dist_installer(tree):
+    """The installer build_release.py writes to <tree>/dist: kit/installer/selfupdate.py ASSET (1.2.0 renamed it to
+    'MechAssault 2 Expanded Installer.exe'); trees without that file used the old name."""
+    m = re.search(r"^ASSET\s*=\s*'([^']+)'", (Path(tree) / 'kit' / 'installer' / 'selfupdate.py').read_text(encoding='utf-8'),
+                  re.M) if (Path(tree) / 'kit' / 'installer' / 'selfupdate.py').is_file() else None
+    return Path(tree) / 'dist' / (m.group(1) if m else 'MechAssault 2 Recomp Installer.exe')
 EDITOR_EXE = 'MA2 Scenario Editor.exe'
 TAIL_LINES = 30
 
@@ -319,7 +327,7 @@ def base_build(ctx, base_sha, timeout):
             raise RuntimeError('base build of %s failed (%d):\n%s' % (base_sha[:10], rc, tail(text)))
         cache.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src / 'kit' / 'editor' / EDITOR_EXE, ed)
-        shutil.copy2(src / 'dist' / INSTALLER, exe)                  # last: its presence marks a complete cache
+        shutil.copy2(dist_installer(src), exe)                  # last: its presence marks a complete cache
     finally:
         git(repo, 'worktree', 'remove', '--force', str(src))
         shutil.rmtree(src, ignore_errors=True)
@@ -354,7 +362,7 @@ def gate_build(ctx):
     for old in task.glob('installer-*.exe'):
         old.unlink()
     head_exe = task / ('installer-%s.exe' % ctx['short'])
-    shutil.copy2(repo / 'dist' / INSTALLER, head_exe)
+    shutil.copy2(dist_installer(repo), head_exe)
     ctx['head_exe'], ctx['base_exe'] = head_exe, base_exe
     lines.append('installer %s (%d bytes)' % (head_exe, head_exe.stat().st_size))
     return True, '\n'.join(lines) + '\n' + tail(text, 12), 'full' if not skip else 'editor reused', [str(head_exe), str(base_exe)]

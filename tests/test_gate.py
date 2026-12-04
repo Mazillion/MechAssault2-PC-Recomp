@@ -198,6 +198,11 @@ class Profiles(unittest.TestCase):
         t = [g['name'] for g in gate.gates_for('task')]
         self.assertEqual(t[:len(q)], q); self.assertIn('build', t); self.assertNotIn('build', q)
 
+    def test_installer_name(self):
+        repo = Path(__file__).resolve().parents[1]
+        self.assertEqual(gate.dist_installer(repo).name, 'MechAssault 2 Expanded Installer.exe')
+        self.assertEqual(gate.dist_installer(Path(tempfile.mkdtemp())).name, 'MechAssault 2 Recomp Installer.exe')
+
     def test_rc_stub(self):
         self.assertEqual(gate.main(['rc']), 2)
 
