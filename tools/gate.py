@@ -302,9 +302,11 @@ def base_build(ctx, base_sha, timeout):
         shutil.rmtree(src, ignore_errors=True)
     git(repo, 'worktree', 'add', '--detach', str(src), base_sha, check=True)
     try:
-        cap = repo / 'kit' / 'toolkit' / 'vendor' / 'capstone'       # fetched dependency, git-ignored
-        if cap.is_dir():
-            shutil.copytree(cap, src / 'kit' / 'toolkit' / 'vendor' / 'capstone')
+        for rel in (('kit', 'toolkit', 'vendor', 'capstone'),        # fetched dependencies, git-ignored
+                    ('kit', 'defaults', 'SDL3')):                       # SDL3: the shipped line packs it since 1.2.2
+            dep = repo.joinpath(*rel)
+            if dep.is_dir():
+                shutil.copytree(dep, src.joinpath(*rel))
         rc, text = build_release(src, ctx['out'] / 'work' / 'build-base', ctx['out'] / 'logs' / 'build-base.log',
                                  timeout, skip_editor=False)
         if rc:
