@@ -10,6 +10,7 @@
 
 void xbox_log(int level, const char *subsystem, const char *fmt, ...) { (void)level; (void)subsystem; (void)fmt; }
 const char *xbox_LookupSymbolicLink(const char *link) { (void)link; return NULL; }
+void xbox_file_shadow_sweep(void) { }   /* kernel_file.c (atomic saves): nothing to sweep in this test */
 
 static int checks, failures;
 static void check(int ok, const char *what) { checks++; if (!ok) { failures++; printf("FAIL %s\n", what); } }
