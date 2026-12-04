@@ -13,11 +13,12 @@ REPO = Path(__file__).resolve().parents[2]
 GAME = REPO / 'kit' / 'source' / 'game' / 'src'
 RT = REPO / 'kit' / 'source' / 'runtime' / 'src'
 NOWIN = 0x08000000
+SDLP = RT / 'input' / 'sdl_pads.c'      # 1.2.2: xinput_device.c also reads SDL3 pads; without SDL3.dll beside the test it finds none
 TESTS = {
-    'ft_rt_test': ([RT / 'platform' / 'pc_frontend.c', GAME / 'pc_storage.c'],
+    'ft_rt_test': ([RT / 'platform' / 'pc_frontend.c', GAME / 'pc_storage.c', SDLP],
                    'xinput.lib user32.lib gdi32.lib shell32.lib ole32.lib', '/O1'),
     'prune_dumps_test': ([], 'user32.lib', ''),
-    'xinput_slot_test': ([RT / 'platform' / 'pc_frontend.c'], 'xinput.lib user32.lib gdi32.lib', '/O1'),
+    'xinput_slot_test': ([RT / 'platform' / 'pc_frontend.c', SDLP], 'xinput.lib user32.lib gdi32.lib', '/O1'),
 }
 
 
@@ -54,6 +55,9 @@ def main():
         tail = (r.stdout + r.stderr).strip().splitlines()[-1:] or ['']
         print('%s %s  %s' % ('PASS' if r.returncode == 0 else 'FAIL', name, tail[0][:160]))
         if r.returncode:
+            for line in (r.stdout + r.stderr).splitlines():
+                if line.startswith('FAIL') or 'checks,' in line:
+                    print('    ' + line[:200])
             failed.append(name)
     print('%d of %d passed' % (len(TESTS) - len(failed), len(TESTS)))
     return 1 if failed else 0
