@@ -1539,6 +1539,34 @@ int ma2_clone_guard(uint32_t self, uint32_t src, uint32_t sp)
     }
     return 1;
 }
+/* DeadThisGuard (RECOMP_DEAD_THIS_GUARD, default on; 0 = up to 1.2.3): the indirect-call macros (RECOMP_ICALL_SAFE*,
+ * recomp_types.h) refuse a virtual call made through a destroyed entity. MoeEntity_Dtor (sub_000B29C0) leaves vtable
+ * 0x004643A4 in it; that vtable has 10 slots and a call past them lands in MoeEntitySet's (0x004643D0): CloneProps (the
+ * Rush Hour freeze), a second delete, _purecall (R6025). The macro tests [ecx] == 0x004643A4 (one load of the line the
+ * caller just read the vtable from) and only then calls here; a refused call returns 0 and pops what the call would
+ * have, as a call to non-code does. Only targets read from that dead vtable are refused, so a plain function pointer
+ * called while ecx happens to hold a dead entity is left alone. Logs one [DEAD-THIS] line per refusal (the first 8,
+ * then every 256th) with the call site, the target and the entity's class. */
+static const uint32_t k_dead_vt_code[] = {   /* the code dwords at 0x004643A4..0x00464424 (MoeEntity, then MoeEntitySet) */
+    0x000B2790u, 0x00307F0Eu, 0x000B67A0u, 0x000B67D0u, 0x000B5A00u, 0x000B2870u, 0x000B6920u, 0x000B6C40u, 0x000B68A0u,
+    0x002B26D0u, 0x000B6ED0u, 0x000B6F10u, 0x00073660u, 0x000B27E0u, 0x000B61C0u, 0x00030440u, 0x000B6900u, 0x000B27F0u,
+    0x000B6F20u, 0x000B7000u, 0x000B2860u, 0x000B2A60u, 0x000B2A70u, 0x0005F0C0u, 0x000B6840u };
+int ma2_dead_this_call(uint32_t self, uint32_t va, uint32_t site)
+{
+    static int on = -1;
+    static long hits = 0;
+    size_t i, n = sizeof k_dead_vt_code / sizeof k_dead_vt_code[0];
+    if (on < 0) on = dot_env("RECOMP_DEAD_THIS_GUARD", 1);
+    if (!on) return 0;
+    for (i = 0; i < n && k_dead_vt_code[i] != va; i++) {}
+    if (i == n) return 0;
+    if (++hits <= 8 || !(hits & 255)) {
+        fprintf(stderr, "[DEAD-THIS] refused call #%ld at %08X to %08X on destroyed entity %08X (class %08X)\n",
+                hits, site, va, self, cg_ok(0, self + 0x28u, 4) ? cg_rd(0, self + 0x28u) : 0);
+        fflush(stderr);
+    }
+    return 1;
+}
 /* DeadUnitGuard (RECOMP_DEAD_UNIT_GUARD, default on; 0 = up to 1.2.3): sub_000C8E6A, the player's controlled-unit lookup,
  * stops at an attached entity that was destroyed (MoeEntity_Dtor left vtable 0x004643A4 in it) and reports no unit, so
  * the health read never calls past MoeEntity's vtable (ma2_clone_guard.h). Hooked in its walk: `if (ma2_dead_unit(edi))

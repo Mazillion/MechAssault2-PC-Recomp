@@ -7245,9 +7245,20 @@
       "review": true
     },
     {
+      "name": "RECOMP_DEAD_THIS_GUARD",
+      "files": [
+        "kit/source/game/src/recomp_manual.c:1559"
+      ],
+      "default": "1",
+      "purpose": "DeadThisGuard (default on): the indirect-call macros refuse a virtual call through a destroyed entity (vtable 0x004643A4, left by MoeEntity_Dtor) to a target read from that dead vtable; 0 = up to 1.2.3.",
+      "area": "debug",
+      "kind": "setting",
+      "review": true
+    },
+    {
       "name": "RECOMP_DEAD_UNIT_GUARD",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1552"
+        "kit/source/game/src/recomp_manual.c:1580"
       ],
       "default": "1",
       "purpose": "DeadUnitGuard (default on): the controlled-unit lookup skips a destroyed entity still attached to a player (its health read ran into MoeEntitySet_CloneProps and froze Rush Hour Base War); 0 = up to 1.2.3.",
@@ -7700,7 +7711,7 @@
     {
       "name": "RECOMP_FIX_CAM_SLOT_RESTORE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1794"
+        "kit/source/game/src/recomp_manual.c:1822"
       ],
       "default": "1",
       "purpose": "Control fix cam slot restore in recomp_manual.c.",
@@ -8430,7 +8441,7 @@
     {
       "name": "RECOMP_LENS_FREEZE_FIX",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1667"
+        "kit/source/game/src/recomp_manual.c:1695"
       ],
       "default": "1",
       "purpose": "Control lens freeze fix in recomp_manual.c.",
@@ -8441,7 +8452,7 @@
     {
       "name": "RECOMP_LENS_TRACE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1596"
+        "kit/source/game/src/recomp_manual.c:1624"
       ],
       "default": "0",
       "purpose": "Control lens trace in recomp_manual.c.",
@@ -9194,7 +9205,7 @@
     {
       "name": "RECOMP_RAY_SORT_GUARD",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1572"
+        "kit/source/game/src/recomp_manual.c:1600"
       ],
       "default": "1",
       "purpose": "Control ray sort guard in recomp_manual.c.",
@@ -10288,7 +10299,7 @@
     {
       "name": "RECOMP_TEST_LENS_FREEZE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1765"
+        "kit/source/game/src/recomp_manual.c:1793"
       ],
       "default": "0.0",
       "purpose": "Control test lens freeze in recomp_manual.c.",
@@ -10389,7 +10400,7 @@
     {
       "name": "RECOMP_TEST_RAY_SORT_NAN",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1571"
+        "kit/source/game/src/recomp_manual.c:1599"
       ],
       "default": "unknown",
       "purpose": "Control test ray sort nan in recomp_manual.c.",

@@ -40,6 +40,19 @@ class CloneGuard(unittest.TestCase):
         self.assertIn('dot_env("RECOMP_DEAD_UNIT_GUARD", 1)', src)
         self.assertIn('int ma2_dead_unit(uint32_t ent)', src)
 
+    def test_dead_this_in_every_call_macro(self):
+        ops = json.loads((KIT / 'patches' / 'diff' / 'recomp_types.h.json').read_text(encoding='utf-8'))
+        lines = [l for op in ops for l in op[2] if isinstance(l, str)]
+        self.assertTrue(any(l.startswith('#define MA2_DEAD_THIS(self)') and '0x004643A4u' in l for l in lines), lines)
+        guards = [l.strip() for l in lines if l.lstrip().startswith('if (MA2_DEAD_THIS(ecx) && ma2_dead_this_call(ecx, _va, ')]
+        self.assertEqual(len(guards), 4, guards)                   # SAFE, SAFE_CC, SAFE_AT, SAFE_AT_CC
+        self.assertEqual(sum('g_esp = (saved_esp);' in g for g in guards), 2)   # callee cleanup: as a call to non-code
+        self.assertEqual(sum('g_esp += 4;' in g for g in guards), 2)            # caller cleanup: only the return address
+        src = (SRC / 'recomp_manual.c').read_text(encoding='utf-8')
+        self.assertIn('dot_env("RECOMP_DEAD_THIS_GUARD", 1)', src)
+        self.assertIn('int ma2_dead_this_call(uint32_t self, uint32_t va, uint32_t site)', src)
+        self.assertIn('0x000B7000u', src[src.index('k_dead_vt_code'):][:900])   # CloneProps: the Rush Hour target
+
     def test_switch_and_helper(self):
         src = (SRC / 'recomp_manual.c').read_text(encoding='utf-8')
         self.assertIn('dot_env("RECOMP_CLONE_GUARD", 1)', src)

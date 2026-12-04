@@ -231,7 +231,7 @@
   "recomp_fastpaths.c": "3c72a27d334b338013c5438754d274bb46595c180f02c6830e893a39ccff2b3e",
   "recomp_funcs.h": "5b0d16a2c44d2242d3bc01fc3aed18bc19317f36302d1f62d6737ac1f18d42e1",
   "recomp_stubs_unresolved.c": "00914bec889bc9e3684cc6a59341d3deb27d6d6b26564a20c11808c5dfad8ca1",
-  "recomp_types.h": "87a48d2c219ede54715e855052386d5f445eb7d15fce0f925b793c523e06a644"
+  "recomp_types.h": "b8e83f07e9c42074fcb83d3646b0bb1509d0a350a6fb2fe20f22d076cfe06899"
  },
  "patched": [
   "recomp_0000.c",
