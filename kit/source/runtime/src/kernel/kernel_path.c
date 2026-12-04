@@ -467,7 +467,10 @@ translate:
     fflush(stderr);
     {
         WCHAR remainder_wide[MAX_PATH];
-        if (!MultiByteToWideChar(CP_ACP, 0, remainder, -1, remainder_wide, MAX_PATH)) { host_path_buf[0] = 0; return FALSE; }
+        if (!MultiByteToWideChar(CP_ACP, 0, remainder, -1, remainder_wide, MAX_PATH)) {
+            xbox_log(XBOX_LOG_WARN, XBOX_LOG_PATH, "Xbox path too long: %s", xbox_path);
+            host_path_buf[0] = 0; return FALSE;
+        }
 
         for (WCHAR* p = remainder_wide; *p; p++) {
             if (*p == L'/') *p = L'\\';
@@ -487,6 +490,7 @@ translate:
             }
             /* _TRUNCATE + check: swprintf_s ends the process when the joined path does not fit (a deep install folder). */
             if (_snwprintf_s(host_path_buf, buf_size, _TRUNCATE, L"%s%s\\%s", base_dir, sub_wide, remainder_wide) < 0) {
+                xbox_log(XBOX_LOG_WARN, XBOX_LOG_PATH, "host path too long for %s", xbox_path);
                 host_path_buf[0] = 0; return FALSE;
             }
 
@@ -496,6 +500,7 @@ translate:
             CreateDirectoryW(dir_path, NULL);
         } else {
             if (_snwprintf_s(host_path_buf, buf_size, _TRUNCATE, L"%s\\%s", base_dir, remainder_wide) < 0) {
+                xbox_log(XBOX_LOG_WARN, XBOX_LOG_PATH, "host path too long for %s", xbox_path);
                 host_path_buf[0] = 0; return FALSE;
             }
         }
