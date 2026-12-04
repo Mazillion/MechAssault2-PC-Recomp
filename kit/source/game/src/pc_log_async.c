@@ -44,8 +44,11 @@ static volatile LONG g_log_dropped_pending, g_log_dropped_total, g_log_marks;
 static volatile LONG g_log_reader_idle;    /* the reader's read is pending on an empty pipe */
 static OVERLAPPED g_log_ov;
 static char g_log_rbuf[65536];
+static volatile LONG g_log_rlen, g_log_rdone;   /* bytes in g_log_rbuf (-1: a read into it is under way) / taken */
+static OVERLAPPED g_log_rov;           /* that read (its Internal/InternalHigh say how many bytes it got) */
 static char g_log_line[MA2_LOG_LINE];
 static DWORD g_log_line_len;
+static HANDLE g_log_threads[2];        /* reader, writer */
 static char g_log_note[160];           /* why the writer thread is off (printed by the caller) */
 /* Tests (tests/game/log_async_test.c) only: hold the writer, or make start-up step N fail. */
 volatile LONG g_ma2_log_test_hold;
@@ -70,21 +73,61 @@ static int log_mark_text(char *out, size_t size, LONG lines)
     return snprintf(out, size, "[LOG] dropped %ld lines (the disk did not take the log fast enough)\r\n", (long)lines);
 }
 
-/* One line (or a piece of an overlong one) into the ring, or dropped and counted when it does not fit. */
-static void log_commit(const char *p, DWORD n)
+/* Each change the reader makes (bytes of g_log_rbuf into the open line g_log_line, a line into the ring or dropped)
+ * is one step. Before it changes anything it records the state before and after the step and how to tell whether
+ * the step's ring change happened; the exit drain uses the record when the reader ended inside a step, so no byte
+ * is lost or written twice. (A line can arrive in pieces: a write into a full pipe goes in as room frees up.) */
+typedef struct { int m, put; char mark[128]; } LogPlan;
+static volatile LONG g_log_txn;   /* 1 while a step runs */
+static struct {
+    int kind;                 /* 0 open line only, 1 put in the ring, 2 dropped */
+    LONG64 head, after;       /* ring head before / after the put */
+    LONG mark, drops;         /* drop note bytes in the put; g_log_dropped_total before a drop */
+    LONG done_before, done_after;
+    DWORD line_before, line_after;
+} g_log_step;
+
+static void log_plan(LogPlan *pl, DWORD n)
 {
-    char mark[128];
-    int m = 0;
     LONG64 room = (LONG64)MA2_LOG_RING - (g_log_head - g_log_tail);
+    pl->m = g_log_dropped_pending ? log_mark_text(pl->mark, sizeof pl->mark, g_log_dropped_pending) : 0;
+    pl->put = room >= (LONG64)pl->m + n;
+}
+
+static void log_step_begin(const LogPlan *pl, DWORD n, LONG done_after, DWORD line_after)
+{
+    g_log_step.kind = !pl ? 0 : pl->put ? 1 : 2;
+    g_log_step.head = g_log_head;
+    g_log_step.after = pl && pl->put ? g_log_head + pl->m + n : 0;
+    g_log_step.mark = pl && pl->put ? pl->m : 0;
+    g_log_step.drops = g_log_dropped_total;
+    g_log_step.done_before = g_log_rdone; g_log_step.done_after = done_after;
+    g_log_step.line_before = g_log_line_len; g_log_step.line_after = line_after;
+    InterlockedExchange(&g_log_txn, 1);
+}
+
+static void log_step_end(LONG done_after, DWORD line_after)
+{
+    g_log_line_len = line_after;
+    InterlockedExchange(&g_log_rdone, done_after);
+    InterlockedExchange(&g_log_txn, 0);
+}
+
+/* One line (or a piece of an overlong one) into the ring, or dropped and counted when it does not fit. */
+static void log_commit(const char *p, DWORD n, LONG done_after)
+{
+    LogPlan pl;
     if (!n) return;
-    if (g_log_dropped_pending) m = log_mark_text(mark, sizeof mark, g_log_dropped_pending);
-    if (room >= (LONG64)m + n) {
-        if (m) { log_ring_put(mark, (DWORD)m); InterlockedExchange(&g_log_dropped_pending, 0); InterlockedIncrement(&g_log_marks); }
+    log_plan(&pl, n);
+    log_step_begin(&pl, n, done_after, 0);
+    if (pl.put) {
+        if (pl.m) { log_ring_put(pl.mark, (DWORD)pl.m); InterlockedExchange(&g_log_dropped_pending, 0); InterlockedIncrement(&g_log_marks); }
         log_ring_put(p, n);
     } else {
-        InterlockedIncrement(&g_log_dropped_pending);
         InterlockedIncrement(&g_log_dropped_total);
+        InterlockedIncrement(&g_log_dropped_pending);
     }
+    log_step_end(done_after, 0);
 }
 
 /* Bytes from the pipe: split at '\n' so only whole lines are kept or dropped. */
@@ -93,32 +136,53 @@ static void log_take(const char *p, DWORD n)
     while (n) {
         const char *nl = (const char *)memchr(p, '\n', n);
         DWORD seg = nl ? (DWORD)(nl - p) + 1 : n;
-        if (!g_log_line_len && nl) log_commit(p, seg);
+        if (!g_log_line_len && nl) log_commit(p, seg, g_log_rdone + (LONG)seg);
         else {
             DWORD room = MA2_LOG_LINE - g_log_line_len, c = seg < room ? seg : room;
-            memcpy(g_log_line + g_log_line_len, p, c); g_log_line_len += c;
-            if (c < seg) { log_commit(g_log_line, g_log_line_len); g_log_line_len = 0; seg = c; }
-            else if (nl) { log_commit(g_log_line, g_log_line_len); g_log_line_len = 0; }
+            memcpy(g_log_line + g_log_line_len, p, c);   /* past the open line's end: the step record ignores it */
+            if (c < seg || nl) log_commit(g_log_line, g_log_line_len + c, g_log_rdone + (LONG)c);
+            else { log_step_begin(NULL, 0, g_log_rdone + (LONG)c, g_log_line_len + c); log_step_end(g_log_rdone + (LONG)c, g_log_line_len + c); }
+            seg = c;
         }
         p += seg; n -= seg;
     }
 }
 
+/* The reader waits for data with a zero-byte read and then reads only what PeekNamedPipe says is there, so a read
+ * never waits with bytes in it: at ExitProcess (the reader is gone) every byte is still in the ring, in
+ * g_log_rbuf past g_log_rdone, or in the pipe, and the exit drain finds it. */
 static DWORD WINAPI log_reader(LPVOID unused)
 {
     (void)unused;
     for (;;) {
-        DWORD n = 0;
-        ResetEvent(g_log_ov.hEvent);
-        if (!ReadFile(g_log_server, g_log_rbuf, sizeof g_log_rbuf, &n, &g_log_ov)) {
-            if (GetLastError() != ERROR_IO_PENDING) break;
-            /* the pipe is empty: a line without its '\n' yet goes in as it is, then wait */
-            if (g_log_line_len) { log_commit(g_log_line, g_log_line_len); g_log_line_len = 0; }
+        DWORD avail = 0, n = 0;
+        if (!PeekNamedPipe(g_log_server, NULL, 0, NULL, &avail, NULL)) break;
+        if (!avail) {
+            /* the pipe is empty: a line without its '\n' yet goes in as it is, then wait for data */
+            if (g_log_line_len) log_commit(g_log_line, g_log_line_len, g_log_rdone);
+            ResetEvent(g_log_ov.hEvent);
             InterlockedExchange(&g_log_reader_idle, 1);
-            if (!GetOverlappedResult(g_log_server, &g_log_ov, &n, TRUE)) break;
+            if (!ReadFile(g_log_server, g_log_rbuf, 0, &n, &g_log_ov)) {
+                if (GetLastError() != ERROR_IO_PENDING) break;
+                if (!GetOverlappedResult(g_log_server, &g_log_ov, &n, TRUE)) break;
+            }
             InterlockedExchange(&g_log_reader_idle, 0);
+            /* A zero-byte read that returns with nothing to read (seen nowhere yet; Wine may) must not spin. */
+            if (PeekNamedPipe(g_log_server, NULL, 0, NULL, &avail, NULL) && !avail) Sleep(4);
+            continue;
         }
+        if (avail > sizeof g_log_rbuf) avail = sizeof g_log_rbuf;
+        ResetEvent(g_log_rov.hEvent);
+        g_log_rov.Internal = (ULONG_PTR)STATUS_PENDING; g_log_rov.InternalHigh = 0;   /* not the last read's result */
+        InterlockedExchange(&g_log_rlen, -1);
+        if (!ReadFile(g_log_server, g_log_rbuf, avail, &n, &g_log_rov)) {   /* the bytes are there: completes at once */
+            if (GetLastError() != ERROR_IO_PENDING) break;
+            if (!GetOverlappedResult(g_log_server, &g_log_rov, &n, TRUE)) break;
+        }
+        InterlockedExchange(&g_log_rdone, 0);
+        InterlockedExchange(&g_log_rlen, (LONG)n);
         log_take(g_log_rbuf, n);
+        InterlockedExchange(&g_log_rlen, 0);
     }
     InterlockedExchange(&g_log_reader_idle, 0);
     return 0;
@@ -149,8 +213,10 @@ static DWORD WINAPI log_writer(LPVOID unused)
 /* 1 = everything written to stderr before the call is in the log. */
 static int log_drained(void)
 {
-    /* the reader is waiting on an empty pipe (its read has not completed) and has put every byte in the ring */
+    /* the reader is waiting on an empty pipe (its zero-byte read has not completed) and has put every byte in the ring */
+    DWORD avail = 1;
     if (!g_log_reader_idle || HasOverlappedIoCompleted(&g_log_ov)) return 0;
+    if (!PeekNamedPipe(g_log_server, NULL, 0, NULL, &avail, NULL) || avail) return 0;
     return g_log_head == g_log_tail && !g_log_inflight;
 }
 
@@ -191,30 +257,49 @@ int ma2_log_hang_lines(char *out, int cap)
 }
 
 /* Process exit: ExitProcess has ended every other thread, so write what is left here, in order: the ring
- * (from the end of a write that was in progress), the drop note, the reader's unprocessed read, the open line. */
+ * (from the end of a write that was in progress), the drop note, the open line, the rest of the reader's last read,
+ * then the pipe. */
 static void log_exit_drain(void)
 {
     LONG64 tail, head;
+    LONG rdone, dropped;
+    DWORD line_len;
     DWORD wrote;
     if (!g_log_on) return;
     g_log_on = 0;
+    /* ExitProcess has told the other threads to end, but one may still be running for a moment: wait until both log
+     * threads are gone (bounded: a writer inside a stalled disk write cannot end before the write does). */
+    WaitForMultipleObjects(2, g_log_threads, TRUE, 2000);
     tail = g_log_inflight ? g_log_inflight : g_log_tail;
     head = g_log_head;
+    rdone = g_log_rdone;
+    line_len = g_log_line_len;
+    dropped = g_log_dropped_pending;
+    if (g_log_txn) {   /* the reader ended inside a step (see log_step_begin): before or after it, by what changed */
+        int landed = g_log_step.kind == 1 ? head == g_log_step.after :
+                     g_log_step.kind == 2 ? g_log_dropped_total != g_log_step.drops : g_log_rdone == g_log_step.done_after;
+        rdone = landed ? g_log_step.done_after : g_log_step.done_before;
+        line_len = landed ? g_log_step.line_after : g_log_step.line_before;
+        if (g_log_step.mark && head >= g_log_step.head + g_log_step.mark) dropped = 0;   /* its drop note is in the ring */
+    }
     while (head > tail) {
         DWORD off = (DWORD)(tail & (MA2_LOG_RING - 1)), n = MA2_LOG_RING - off;
         if ((LONG64)n > head - tail) n = (DWORD)(head - tail);
         if (!WriteFile(g_log_sink, g_log_ring + off, n, &wrote, NULL) || !wrote) break;
         tail += wrote;
     }
-    if (g_log_dropped_pending) {
+    if (dropped) {
         char mark[128];
-        int m = log_mark_text(mark, sizeof mark, g_log_dropped_pending);
+        int m = log_mark_text(mark, sizeof mark, dropped);
         WriteFile(g_log_sink, mark, (DWORD)m, &wrote, NULL);
         g_log_dropped_pending = 0;
     }
-    if (g_log_line_len) WriteFile(g_log_sink, g_log_line, g_log_line_len, &wrote, NULL);
-    if (g_log_reader_idle && g_log_ov.hEvent && HasOverlappedIoCompleted(&g_log_ov) && g_log_ov.Internal == 0 && g_log_ov.InternalHigh)
-        WriteFile(g_log_sink, g_log_rbuf, (DWORD)g_log_ov.InternalHigh, &wrote, NULL);
+    if (line_len) WriteFile(g_log_sink, g_log_line, line_len, &wrote, NULL);
+    if (g_log_rlen < 0) {   /* the reader stopped right after a read: its bytes are in g_log_rbuf */
+        if (g_log_rov.Internal == 0 && g_log_rov.InternalHigh && g_log_rov.InternalHigh <= sizeof g_log_rbuf)
+            WriteFile(g_log_sink, g_log_rbuf, (DWORD)g_log_rov.InternalHigh, &wrote, NULL);
+    } else if (g_log_rlen > rdone)   /* the reader stopped part-way through a read */
+        WriteFile(g_log_sink, g_log_rbuf + rdone, (DWORD)(g_log_rlen - rdone), &wrote, NULL);
     {   /* what the reader never got to: a line written just before ExitProcess */
         OVERLAPPED ov;
         DWORD avail = 0, n = 0;
@@ -222,8 +307,13 @@ static void log_exit_drain(void)
         ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
         while (ov.hEvent && PeekNamedPipe(g_log_server, NULL, 0, NULL, &avail, NULL) && avail) {
             ResetEvent(ov.hEvent);
-            if (!ReadFile(g_log_server, g_log_rbuf, avail < sizeof g_log_rbuf ? avail : sizeof g_log_rbuf, &n, &ov) &&
-                (GetLastError() != ERROR_IO_PENDING || !GetOverlappedResult(g_log_server, &ov, &n, TRUE))) break;
+            if (!ReadFile(g_log_server, g_log_rbuf, avail < sizeof g_log_rbuf ? avail : sizeof g_log_rbuf, &n, &ov)) {
+                if (GetLastError() != ERROR_IO_PENDING) break;
+                if (WaitForSingleObject(ov.hEvent, 500) != WAIT_OBJECT_0) {   /* never hold the exit up */
+                    CancelIoEx(g_log_server, &ov); GetOverlappedResult(g_log_server, &ov, &n, TRUE); break;
+                }
+                if (!GetOverlappedResult(g_log_server, &ov, &n, FALSE)) break;
+            }
             if (!n || !WriteFile(g_log_sink, g_log_rbuf, n, &wrote, NULL)) break;
         }
         if (ov.hEvent) CloseHandle(ov.hEvent);
@@ -274,7 +364,8 @@ int ma2_log_async_start(void)
         client = CreateFileW(name, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
     g_log_data = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_log_ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-    if (g_log_server == INVALID_HANDLE_VALUE || client == INVALID_HANDLE_VALUE || !g_log_data || !g_log_ov.hEvent) {
+    g_log_rov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (g_log_server == INVALID_HANDLE_VALUE || client == INVALID_HANDLE_VALUE || !g_log_data || !g_log_ov.hEvent || !g_log_rov.hEvent) {
         snprintf(g_log_note, sizeof g_log_note, "could not make the log pipe (error %lu)", GetLastError());
         goto undo;
     }
@@ -301,7 +392,7 @@ int ma2_log_async_start(void)
     /* Code that writes to GetStdHandle(STD_ERROR_HANDLE) (bot debug lines) reached the log only when the launcher
      * gave stderr; that handle was just closed by _dup2, so point it at the pipe. Otherwise leave it alone. */
     if (GetStdHandle(STD_ERROR_HANDLE) == cur) SetStdHandle(STD_ERROR_HANDLE, (HANDLE)_get_osfhandle(_fileno(stderr)));
-    for (i = 0; i < 2; i++) CloseHandle(th[i]);
+    g_log_threads[0] = th[0]; g_log_threads[1] = th[1];   /* kept open: the exit drain waits for them */
     atexit(log_atexit);
     return 1;
 undo:
@@ -313,7 +404,8 @@ undo_threads:
         if (g_log_server != INVALID_HANDLE_VALUE && g_log_server) CloseHandle(g_log_server);
         if (g_log_data) CloseHandle(g_log_data);
         if (g_log_ov.hEvent) CloseHandle(g_log_ov.hEvent);
-        g_log_server = NULL; g_log_data = NULL; g_log_ov.hEvent = NULL;
+        if (g_log_rov.hEvent) CloseHandle(g_log_rov.hEvent);
+        g_log_server = NULL; g_log_data = NULL; g_log_ov.hEvent = NULL; g_log_rov.hEvent = NULL;
     }
     if (g_log_sink) CloseHandle(g_log_sink);
     g_log_sink = NULL;

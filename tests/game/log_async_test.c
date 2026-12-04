@@ -45,6 +45,15 @@ static int case_file(const char *path)
     WaitForMultipleObjects(4, t, TRUE, INFINITE);
     { DWORD w; HANDLE h = (HANDLE)_get_osfhandle(_fileno(stderr)); WriteFile(h, "[HANG] raw write\n", 17, &w, NULL); }
     check(ma2_log_flush(20000) == 1, "file: flush returns once drained");
+    {   /* idle, the log threads wait (zero-byte read, event): next to no CPU in a second */
+        FILETIME c0, e0, k0, u0, k1, u1; ULARGE_INTEGER a, b, x, y;
+        GetProcessTimes(GetCurrentProcess(), &c0, &e0, &k0, &u0); Sleep(1000);
+        GetProcessTimes(GetCurrentProcess(), &c0, &e0, &k1, &u1);
+        a.LowPart = k0.dwLowDateTime; a.HighPart = k0.dwHighDateTime; b.LowPart = k1.dwLowDateTime; b.HighPart = k1.dwHighDateTime;
+        x.LowPart = u0.dwLowDateTime; x.HighPart = u0.dwHighDateTime; y.LowPart = u1.dwLowDateTime; y.HighPart = u1.dwHighDateTime;
+        printf("file: idle CPU %.1f ms in 1 s\n", (double)((b.QuadPart - a.QuadPart) + (y.QuadPart - x.QuadPart)) / 10000.0);
+        check((b.QuadPart - a.QuadPart) + (y.QuadPart - x.QuadPart) < 50 * 10000ull, "file: the idle log threads use no CPU (< 50 ms in 1 s)");
+    }
     data = slurp(path, &size);
     for (p = data; p && *p; ) {
         char *e = strchr(p, '\n'); int id, n;
@@ -136,9 +145,15 @@ static void case_exit_check(const char *path)
     for (p = data; p && *p; ) {
         char *e = strchr(p, '\n');
         if (!e) { bad++; break; }
-        if (sscanf(p, "[EXIT] line %d", &v) == 1) { if (v != n) bad++; n++; }
-        else if (strncmp(p, "[EXIT] last line", 16)) bad++;
+        if (sscanf(p, "[EXIT] line %d", &v) == 1) { if (v != n && !bad++) printf("exit: line %d where %d was due\n", v, n); n = v + 1; }
+        else if (strncmp(p, "[EXIT] last line", 16) && !bad++) printf("exit: unexpected line %.40s\n", p);
         p = e + 1;
+    }
+    if (n != 3000 || bad || !data || !strstr(data, "[EXIT] last line, then ExitProcess\r\n")) {
+        char keep[MAX_PATH];
+        snprintf(keep, sizeof keep, "%s.fail.log", path);
+        printf("exit: next due %d, %u bytes; the file is kept as %s\n", n, (unsigned)size, keep);
+        CopyFileA(path, keep, FALSE);
     }
     check(n == 3000 && !bad && data && strstr(data, "[EXIT] last line, then ExitProcess\r\n"), "exit: every line written by the exit drain, in order");
     free(data);
