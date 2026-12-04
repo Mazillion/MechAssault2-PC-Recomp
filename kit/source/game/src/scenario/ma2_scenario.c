@@ -477,6 +477,11 @@ static int w_write(Writer *w, const wchar_t *host_path)
     /* Rows in DFS order so a parent always precedes its children. */
     int *order = (int *)malloc((size_t)nn * sizeof(int)), *row_of = (int *)malloc((size_t)nn * sizeof(int));
     int *stack = (int *)malloc((size_t)nn * sizeof(int));
+    int *file_index = (int *)malloc((size_t)nn * sizeof(int));
+    if (!order || !row_of || !stack || !file_index) {
+        free(order); free(row_of); free(stack); free(file_index); free(nodes);
+        return 0;
+    }
     int no = 0, sp = 0;
     stack[sp++] = 0;
     while (sp) {
@@ -506,7 +511,7 @@ static int w_write(Writer *w, const wchar_t *host_path)
     hdr[6] = (uint32_t)no; hdr[7] = (uint32_t)no * 24; hdr[8] = dir_off;
     hdr[9] = (uint32_t)strings.n; hdr[10] = str_off; hdr[11] = 1; hdr[12] = 0x10000;
     /* file index = order of appearance among rows */
-    int *file_index = (int *)malloc((size_t)nn * sizeof(int)); uint32_t next_file = 0;
+    uint32_t next_file = 0;
     for (int r = 0; r < no; r++) { int i = order[r]; file_index[i] = nodes[i].file >= 0 ? (int)next_file++ : -1; }
     uint32_t now = (uint32_t)time(NULL);
     for (int r = 0; r < no; r++) {
@@ -825,6 +830,7 @@ static int by_archive(const void *a, const void *b)
     return c ? c : (x < y ? -1 : x > y);   /* stable: [Assets] order within an archive */
 }
 
+static void scn_free(Scn *s);
 static Scn *load_scenario(const wchar_t *path)
 {
     uint32_t size = 0;
@@ -848,18 +854,18 @@ static Scn *load_scenario(const wchar_t *path)
     if (version == 1 && (!id_ok || !names_ok)) {
         logf_("%ls: Id '%s' is not 8 hex digits or an archive name is a path", path, s->id);
         skipped(path, L"is damaged");
-        for (int i = 0; i < s->nstrings; i++) free(s->strings[i].text);
-        free(s->strings); free(s->assets); mgf_free(&s->mgf); free(s); return NULL;
+        scn_free(s); return NULL;   /* the strings and assets parse_ini read too (rel-124: both rejection paths) */
     }
     if (version != 1 || strlen(s->id) != 8 || !s->base[0] || !s->name[0]) {
         logf_("%ls: unsupported (FormatVersion %d, Id '%s', Base '%s')", path, version, s->id, s->base);
         skipped(path, version > 1 ? L"was made by a newer editor" : version < 1 || strlen(s->id) != 8 ? L"is damaged" : L"has no name or base level");
-        mgf_free(&s->mgf); free(s); return NULL;
+        scn_free(s); return NULL;   /* also the strings and assets parse_ini read */
     }
     if (s->type == 0 && !s->ngt) snprintf(s->gametypes[s->ngt++], 32, "TeamDestruction");
     s->stamp = file_time(path); s->bytes = size;
     s->world_size = world->size;
-    s->world = (uint8_t *)malloc(world->size);
+    s->world = (uint8_t *)malloc(world->size ? world->size : 1);
+    if (!s->world) { logf_("%ls: out of memory", path); scn_free(s); return NULL; }
     memcpy(s->world, s->mgf.raw + world->offset, world->size);
     return s;
 }
