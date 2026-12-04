@@ -7,7 +7,8 @@ Stand-alone:  python mock_update.py --installer <exe> --latest 1.1.7-preview.2 [
 
 Modes (srv.mode): ok, mismatch (other bytes), evil (redirect to a host outside GitHub), plainhttp (redirect to http GitHub host),
 loop (endless redirects), long (more bytes than announced, no Content-Length), short (fewer bytes, no Content-Length), lenbad
-(a Content-Length other than the size), slow (one block per 0.2 s), 404, 500, nodirect (the file at once, no redirect).
+(a Content-Length other than the size), slow (one block per 0.2 s), 404, 500, nodirect (the file at once, no redirect),
+drop (the right Content-Length, then the connection is reset halfway: the network dropping).
 srv.relay: ok (the live relay's label, OLD_ASSET), newlabel (ASSET as the label), nolabel (no "asset" field), down (500), garbage,
 nohash, older, bigsize, wrongasset.
 srv.published (under which name the release asset is served; every other name answers 404, like GitHub):
@@ -112,6 +113,15 @@ class MockUpdate:
                     self.send_response(200); self.send_header('Connection', 'close'); self.end_headers()
                     self.wfile.write(data); self.close_connection = True; return
                 if m == 'lenbad': return self._lenbad(data)
+                if m == 'drop':                    # the network drops halfway: the full length announced, half sent, connection gone
+                    self.send_response(200); self.send_header('Content-Length', str(len(data))); self.send_header('Connection', 'close')
+                    self.end_headers(); self.wfile.write(data[:len(data) // 2]); self.wfile.flush()
+                    try:
+                        import socket, struct
+                        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('HH', 1, 0))   # RST, not FIN
+                    except OSError:
+                        pass
+                    self.close_connection = True; return
                 if m == 'slow':
                     self.send_response(200); self.send_header('Content-Length', str(len(data))); self.send_header('Connection', 'close')
                     self.end_headers()
