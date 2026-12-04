@@ -3812,8 +3812,10 @@ uint32_t xbox_ContiguousAlloc(uint32_t size, uint32_t alignment)
 
     if(!size || size>XBOX_CONTIG_SIZE || (alignment && (alignment&(alignment-1))))return 0;
     if (alignment < 4096) alignment = 4096;
+    /* Locked in both modes: the bump pointer alone, unlocked, gave two
+     * threads the same block. */
+    AcquireSRWLockExclusive(&g_contig_lock);
     if (reclaim) {
-        AcquireSRWLockExclusive(&g_contig_lock);
         size = (size + 4095u) & ~4095u;
         if (size == 0) size = 4096;
 
@@ -3849,8 +3851,7 @@ uint32_t xbox_ContiguousAlloc(uint32_t size, uint32_t alignment)
                     size, g_contig_next - XBOX_CONTIG_BASE,
                     (unsigned)XBOX_CONTIG_SIZE);
             fflush(stderr);
-            if (reclaim)
-                ReleaseSRWLockExclusive(&g_contig_lock);
+            ReleaseSRWLockExclusive(&g_contig_lock);
             return 0;
         }
         if (reclaim) {
@@ -3861,8 +3862,7 @@ uint32_t xbox_ContiguousAlloc(uint32_t size, uint32_t alignment)
         }
         g_contig_next = result + size;
     }
-    if (reclaim)
-        ReleaseSRWLockExclusive(&g_contig_lock);
+    ReleaseSRWLockExclusive(&g_contig_lock);
 
     /* MmFreeContiguousMemory releases page protection as well as ownership.
      * The physical view stays mapped in this runtime, so a former read-only
