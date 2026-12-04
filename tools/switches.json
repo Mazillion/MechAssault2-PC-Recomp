@@ -1098,7 +1098,7 @@
         "kit/source/game/src/bots/ma2_bot_ctrl.c:6685"
       ],
       "default": "1",
-      "purpose": "Toggle bot module 'pbomb' ([Bots] BombDetonate).",
+      "purpose": "Toggle bot module 'pbombdet' ([Bots] BombDetonate).",
       "area": "bots",
       "kind": "setting",
       "review": false
@@ -1131,7 +1131,7 @@
         "kit/source/game/src/bots/ma2_bot_brain_obj.c:780"
       ],
       "default": "1",
-      "purpose": "Toggle bot module 'pbomb' ([Bots] BombSpots).",
+      "purpose": "Toggle bot module 'bombspots' ([Bots] BombSpots).",
       "area": "bots",
       "kind": "setting",
       "review": false

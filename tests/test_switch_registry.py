@@ -106,6 +106,30 @@ class SwitchRegistryTests(unittest.TestCase):
         chk = run_cli("check", "--root", str(self.tmp), "--registry", str(self.reg_path))
         self.assertEqual(chk.returncode, 0, chk.stderr + chk.stdout)
 
+    def test_shared_c7_module_fails_check(self) -> None:
+        # Two switches on one c7_on module name: whichever is read first decides both, so the check must fail.
+        (self.src_dir / "bots.c").write_text(
+            'int a(void) { return c7_on("spots", "RECOMP_TEST_SPOTS_A", "SpotsA", 1); }\n'
+            'int b(void) { return c7_on("spots", "RECOMP_TEST_SPOTS_B", "SpotsB", 1); }\n'
+            'int c(void) { return c7_on("other", "RECOMP_TEST_OTHER", "Other", 1); }\n',
+            encoding="utf-8",
+        )
+        scan = run_cli("scan", "--root", str(self.tmp), "--registry", str(self.reg_path), "--write")
+        self.assertEqual(scan.returncode, 0, scan.stderr + scan.stdout)
+        chk = run_cli("check", "--root", str(self.tmp), "--registry", str(self.reg_path))
+        self.assertNotEqual(chk.returncode, 0, chk.stdout)
+        self.assertIn("SHARED bot module names (1)", chk.stderr)
+        self.assertIn("'spots': RECOMP_TEST_SPOTS_A, RECOMP_TEST_SPOTS_B", chk.stderr)
+
+        (self.src_dir / "bots.c").write_text(
+            'int a(void) { return c7_on("spots", "RECOMP_TEST_SPOTS_A", "SpotsA", 1); }\n'
+            'int b(void) { return c7_on("spotsb", "RECOMP_TEST_SPOTS_B", "SpotsB", 1); }\n'
+            'int c(void) { return c7_on("other", "RECOMP_TEST_OTHER", "Other", 1); }\n',
+            encoding="utf-8",
+        )
+        chk = run_cli("check", "--root", str(self.tmp), "--registry", str(self.reg_path))
+        self.assertEqual(chk.returncode, 0, chk.stderr + chk.stdout)
+
     def test_real_repo_passes_check(self) -> None:
         chk = run_cli("check", "--root", str(REPO), "--registry", str(REPO / "tools" / "switches.json"))
         self.assertEqual(chk.returncode, 0, chk.stderr + chk.stdout)

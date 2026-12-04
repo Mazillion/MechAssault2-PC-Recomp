@@ -6684,9 +6684,9 @@ static void ctrl_pilot_bomb(int index, Bot *b, const Ma2World *w, const Ma2Playe
     }
     /* Set it off by hand (fire again = sub_E6838, the human's second press): an enemy inside 20 m of our bomb,
      * no teammate inside its 25 m blast, and we are 30 m+ clear. The game's own trigger needs the enemy to
-     * stay 5 s inside 15 m; a walker crossing it does not. [C7] pbomb detonate / skip_det_team. */
+     * stay 5 s inside 15 m; a walker crossing it does not. [C7] pbombdet detonate / skip_det_team. */
     if (out && c->bomb_pack && w->time - c->bomb_t > 1.0 && w->time >= c->bomb_det_next && hdist2(me->pos, c->bomb_pos) > 30.f &&
-        c7_on("pbomb", "RECOMP_BOT_BOMB_DETONATE", "BombDetonate", 1)) {
+        c7_on("pbombdet", "RECOMP_BOT_BOMB_DETONATE", "BombDetonate", 1)) {
         const Ma2PlayerView *foe = NULL; int team = 0;
         for (int i = 0; i < w->nplayers; i++) {
             const Ma2PlayerView *p = &w->players[i];
@@ -6695,10 +6695,10 @@ static void ctrl_pilot_bomb(int index, Bot *b, const Ma2World *w, const Ma2Playe
             if (w->team_mode && p->nation == me->nation) { if (d < 25.f) team = 1; }
             else if (d < 20.f) foe = p;
         }
-        if (foe && team) { c7_add("pbomb", "skip_det_team", 1); c->bomb_det_next = w->time + 0.5; }
+        if (foe && team) { c7_add("pbombdet", "skip_det_team", 1); c->bomb_det_next = w->time + 0.5; }
         else if (foe) {
             ctrl_tap(c, 21, 2); c->bomb_det_next = w->time + 1.5;
-            c7_add("pbomb", "detonate", 1);
+            c7_add("pbombdet", "detonate", 1);
             if (diag) fprintf(stderr, "[BOT-BOMB] t=%.1f bot=%d DETONATE at %.0f,%.0f foe=%08X kind=%d d=%.1f me_d=%.0f%s", w->time, index, c->bomb_pos.x, c->bomb_pos.z,
                               foe->actor, foe->kind, hdist2(foe->pos, c->bomb_pos), hdist2(me->pos, c->bomb_pos), "\n");
         }

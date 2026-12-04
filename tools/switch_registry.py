@@ -905,6 +905,20 @@ def cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+C7_ON_RE = re.compile(r'\bc7_on\(\s*"([^"]+)"\s*,\s*"(RECOMP_[A-Z0-9_]+)"')
+
+
+def shared_c7_pieces(root: Path) -> dict[str, list[str]]:
+    """Bot module names (the first argument of c7_on) used by more than one RECOMP_* switch. c7_on caches one value per
+    module, so whichever of those switches is read first decides them all and the others are never consulted."""
+    envs: dict[str, set[str]] = {}
+    for path in iter_source_files(root):
+        code = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+        for m in C7_ON_RE.finditer(code):
+            envs.setdefault(m.group(1), set()).add(m.group(2))
+    return {piece: sorted(v) for piece, v in sorted(envs.items()) if len(v) > 1}
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     registry_path = Path(args.registry).resolve() if args.registry else (root / "tools" / "switches.json")
@@ -960,6 +974,13 @@ def cmd_check(args: argparse.Namespace) -> int:
         print(f"UNTRACKED unresolved dynamic switches ({len(missing_unresolved)}):", file=sys.stderr)
         for loc, pat in missing_unresolved:
             print(f"  ? {loc}: {pat}", file=sys.stderr)
+
+    shared = shared_c7_pieces(root)
+    if shared:
+        ok = False
+        print(f"SHARED bot module names ({len(shared)}): each c7_on switch needs its own module name", file=sys.stderr)
+        for piece, names in shared.items():
+            print(f"  = '{piece}': {', '.join(names)}", file=sys.stderr)
 
     if not ok:
         return 1
