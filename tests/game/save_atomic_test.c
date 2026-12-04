@@ -553,8 +553,9 @@ int main(int argc, char **argv)
               g_read(h, r, 0x200, 0, &got) >= 0 && got == 0x134 && !memcmp(r, a, 0x134), "S2 retried read: the title reads its save");
         g_close(h);
         InterlockedExchange(&g_read_fail, 0);
-        /* real: another program holds a byte-range lock on the whole save while the title opens it */
-        lock = CreateFileW(p, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        /* real: another program holds a byte-range lock on the whole save while the title opens it (with delete sharing,
+         * so a restore by rename would go through: 1.2.4 at 381fff2 rolled the profile back here) */
+        lock = CreateFileW(p, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
         memset(&ov, 0, sizeof ov);
         check(lock != INVALID_HANDLE_VALUE && LockFileEx(lock, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 0x1000, 0, &ov),
               "S2 lock: another handle locks the profile");
@@ -578,7 +579,7 @@ int main(int argc, char **argv)
         memset(g, 0x91, sizeof g); v = 0x48; memcpy(g + 0x14, &v, 4); v = 0x108; memcpy(g + 0x18, &v, 4);
         memcpy(g_old, g, sizeof g); g_old[0] = 0x90;
         write_host(gs, g, sizeof g); write_host(bak, g_old, sizeof g_old);
-        lock = CreateFileW(gs, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        lock = CreateFileW(gs, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
         memset(&ov, 0, sizeof ov);
         LockFileEx(lock, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 0x1000, 0, &ov);
         if (g_open("T:\\GlobalSettings.dat", XBOX_GENERIC_READ, 3, XBOX_FILE_OPEN, &h, NULL) >= 0) g_close(h);
