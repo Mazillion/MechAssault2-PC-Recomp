@@ -87,6 +87,61 @@ class IdentityRange(Base):
         self.assertTrue(gate.check_range(self.repo.root, 'no-such-ref')[0].startswith('git log'))
 
 
+
+class DiffCheck(Base):
+    """gate_diff_check: the CR of a CRLF line is not trailing whitespace in a file that is CRLF throughout (kept byte for byte by
+    .gitattributes '* -text'); everything else git diff --check finds still fails."""
+    def put(self, name, data, msg='change'):
+        p = self.repo.root / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+        self.repo.git('add', name)
+        self.repo.git('commit', '-q', '-m', msg)
+
+    def setUp(self):
+        super().setUp()
+        self.put('.gitattributes', b'* -text\n', 'attributes')
+        self.put('w.c', b'int a;\r\nint b;\r\n', 'a CRLF file')
+        self.put('u.c', b'int a;\nint b;\n', 'an LF file')
+        self.repo.git('branch', '-f', 'base')
+
+    def check(self):
+        return gate.gate_diff_check({'repo': self.repo.root, 'base': 'base'})
+
+    def test_a_line_added_to_a_crlf_file_in_its_own_endings_passes(self):
+        self.put('w.c', b'int a;\r\nint b;\r\nint c;\r\n')
+        ok, text = self.check()
+        self.assertTrue(ok, text)
+        self.assertIn('1 CRLF line(s) in CRLF files not counted', text)
+
+    def test_a_real_trailing_space_in_a_crlf_file_fails(self):
+        self.put('w.c', b'int a;\r\nint b;\r\nint c; \r\n')
+        ok, text = self.check()
+        self.assertFalse(ok)
+        self.assertIn('w.c:3: trailing whitespace', text)
+
+    def test_a_crlf_line_in_an_lf_file_fails(self):
+        self.put('u.c', b'int a;\nint b;\nint c;\r\n')
+        ok, text = self.check()
+        self.assertFalse(ok)
+        self.assertIn('u.c:3', text)
+
+    def test_a_new_crlf_file_fails(self):
+        self.put('n.h', b'int n;\r\n')
+        ok, text = self.check()
+        self.assertFalse(ok)
+        self.assertIn('n.h:1', text)
+
+    def test_uncommitted_changes_follow_the_same_rule(self):
+        (self.repo.root / 'w.c').write_bytes(b'int a;\r\nint b;\r\nint d;\r\n')
+        ok, text = self.check()
+        self.assertTrue(ok, text)
+        (self.repo.root / 'w.c').write_bytes(b'int a;\r\nint b;\r\nint d;\t\r\n')
+        ok, text = self.check()
+        self.assertFalse(ok)
+        self.assertIn('uncommitted changes:', text)
+
+
 class Globs(unittest.TestCase):
     def test_glob(self):
         rx = gate.glob_rx

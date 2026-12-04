@@ -272,16 +272,59 @@ def gate_versions(ctx):
     return ok, buf.getvalue()
 
 
+def crlf_throughout(data):
+    """Does every line of `data` end in CRLF (at least one line; a last line without a newline is ignored)?"""
+    if data is None or b'\n' not in data: return False
+    return all(line.endswith(b'\r') for line in data.split(b'\n')[:-1])
+
+
+def diff_check(repo, old_ref, new_ref, args):
+    """`git diff --check <args>` minus one false finding: git counts the CR of a CRLF line as trailing whitespace. A finding is
+    dropped only when the file is CRLF throughout both before (old_ref) and after (new_ref; None = the working tree) and the
+    line has nothing else at its end. So a CRLF file stays CRLF (.gitattributes keeps every file byte for byte), while a new
+    CRLF file, CRLF lines in an LF file and real trailing spaces still fail. Returns (ok, findings kept, findings dropped)."""
+    r = git(repo, 'diff', '--check', *args)
+    if not r.returncode: return True, '', 0
+    if not r.stdout.strip(): return False, r.stderr.strip(), 0
+    blobs = {}
+    def blob(ref, path):
+        if (ref, path) not in blobs:
+            if ref is None:
+                try: blobs[ref, path] = (Path(repo) / path).read_bytes()
+                except OSError: blobs[ref, path] = None
+            else:
+                b = subprocess.run(['git', 'show', '%s:%s' % (ref, path)], cwd=str(repo), capture_output=True,
+                                   stdin=subprocess.DEVNULL, creationflags=HIDDEN)
+                blobs[ref, path] = b.stdout if b.returncode == 0 else None
+        return blobs[ref, path]
+    kept, dropped, drop = [], 0, False
+    for line in r.stdout.splitlines():
+        m = re.match(r'^(.+?):(\d+): trailing whitespace\.$', line)
+        if m:
+            path, n = m.group(1), int(m.group(2))
+            new = blob(new_ref, path)
+            lines = new.split(b'\n') if new is not None else []
+            drop = (crlf_throughout(blob(old_ref, path)) and crlf_throughout(new) and 0 < n < len(lines)
+                    and not lines[n - 1][:-1].endswith((b' ', b'\t')))
+            dropped += drop
+        elif not line.startswith('+'):
+            drop = False
+        if not drop: kept.append(line)
+    return not kept, '\n'.join(kept), dropped
+
+
 def gate_diff_check(ctx):
     out, ok = [], True
-    for args, what in ((['diff', '--check', '%s...HEAD' % ctx['base']], 'commits since %s' % ctx['base']),
-                       (['diff', '--check', 'HEAD'], 'uncommitted changes')):
-        r = git(ctx['repo'], *args)
-        if r.returncode:
+    repo = ctx['repo']
+    mb = git(repo, 'merge-base', ctx['base'], 'HEAD').stdout.strip() or ctx['base']
+    for args, old_ref, new_ref, what in ((['%s...HEAD' % ctx['base']], mb, 'HEAD', 'commits since %s' % ctx['base']),
+                                         (['HEAD'], 'HEAD', None, 'uncommitted changes')):
+        good, text, dropped = diff_check(repo, old_ref, new_ref, args)
+        if not good:
             ok = False
-            out.append('%s:\n%s' % (what, r.stdout.strip() or r.stderr.strip()))
+            out.append('%s:\n%s' % (what, text))
         else:
-            out.append('%s: clean' % what)
+            out.append('%s: clean%s' % (what, ' (%d CRLF line(s) in CRLF files not counted)' % dropped if dropped else ''))
     return ok, '\n'.join(out)
 
 
