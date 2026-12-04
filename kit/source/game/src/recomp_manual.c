@@ -260,6 +260,8 @@ void ma2_cpuid_pin_note(uint32_t site, uint32_t stale_edx)
  * Switch: [Display] FrameClockCarry=1 (default); RECOMP_MS_CARRY=0/1 overrides.
  * RECOMP_MS_CARRY_STATS=1 logs truncated vs carried ms against wall time. */
 static double g_ma2_ms_rem;
+extern void nv2a_pace_trace(char kind, double value, unsigned aux);
+extern void nv2a_pace_game_step(double elapsed_s);
 static int ma2_ms_carry_enabled(void)
 {
     static int on = -1;
@@ -322,6 +324,7 @@ uint32_t ma2_ms_step_carry(uint32_t truncated)
         g_ma2_ms_rem = 0.0;
     }
     ma2_ms_stats(dt, truncated, carried);
+    nv2a_pace_trace('M', dt, ma2_ms_carry_enabled() ? carried : truncated);
     return ma2_ms_carry_enabled() ? carried : truncated;
 }
 
@@ -463,7 +466,9 @@ static void th2_hash(uint32_t frame)
 }
 double ma2_frame_elapsed(int producer, double elapsed)
 {
+    nv2a_pace_trace('S', elapsed, ((unsigned)producer << 28) | (GUEST32(0x004E2420u) & 0x0FFFFFFFu));
     if (th2_mode < 0) th2_init();
+    if (producer == 0 && GetCurrentThreadId() == th2_tid) nv2a_pace_game_step(elapsed);   /* [PACING] */
     if (!th2_mode) return elapsed;
     if (GetCurrentThreadId() != th2_tid) { th2_calls[3]++; return elapsed; }
     th2_calls[producer & 3]++;

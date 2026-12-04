@@ -7147,7 +7147,7 @@
     {
       "name": "RECOMP_COVER_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2708"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2786"
       ],
       "default": "0",
       "purpose": "Control cover trace in nv2a_pb_exec.c.",
@@ -7169,7 +7169,7 @@
     {
       "name": "RECOMP_CRT_SPECIAL_TEST",
       "files": [
-        "kit/source/game/src/recomp_manual.c:493"
+        "kit/source/game/src/recomp_manual.c:498"
       ],
       "default": "0",
       "purpose": "Control crt special test in recomp_manual.c.",
@@ -7349,7 +7349,7 @@
     {
       "name": "RECOMP_DOT_CARRY",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1419"
+        "kit/source/game/src/recomp_manual.c:1424"
       ],
       "default": "1",
       "purpose": "Control dot carry in recomp_manual.c.",
@@ -7360,7 +7360,7 @@
     {
       "name": "RECOMP_DOT_TRACE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1419"
+        "kit/source/game/src/recomp_manual.c:1424"
       ],
       "default": "0",
       "purpose": "Control dot trace in recomp_manual.c.",
@@ -7396,7 +7396,7 @@
     {
       "name": "RECOMP_DRAW_FAST",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:1510"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:1513"
       ],
       "default": "0",
       "purpose": "Override [Render] DrawFast pipeline switch.",
@@ -7407,7 +7407,7 @@
     {
       "name": "RECOMP_DRAW_FAST_VERIFY",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:1511"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:1514"
       ],
       "default": "0",
       "purpose": "Control draw fast verify in nv2a_gpu_d3d11.c.",
@@ -7463,7 +7463,7 @@
       "name": "RECOMP_EFFECT_TRACE",
       "files": [
         "kit/source/runtime/src/input/xinput_device.c:561",
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:660"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:738"
       ],
       "default": "0",
       "purpose": "Control effect trace in xinput_device.c.",
@@ -7519,7 +7519,7 @@
     {
       "name": "RECOMP_FB_DUMP",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1086",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1164",
         "kit/source/runtime/src/video/fb_present.c:829"
       ],
       "default": "unset",
@@ -7531,7 +7531,7 @@
     {
       "name": "RECOMP_FB_DUMP_FLIPS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4219"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4298"
       ],
       "default": "unknown",
       "purpose": "Control fb dump flips in nv2a_pb_exec.c.",
@@ -7542,7 +7542,7 @@
     {
       "name": "RECOMP_FB_DUMP_INTERVAL",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4224"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4303"
       ],
       "default": "unknown",
       "purpose": "Control fb dump interval in nv2a_pb_exec.c.",
@@ -7611,7 +7611,7 @@
     {
       "name": "RECOMP_FIND_NAN",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4511"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4590"
       ],
       "default": "0",
       "purpose": "Control find nan in nv2a_pb_exec.c.",
@@ -7622,7 +7622,7 @@
     {
       "name": "RECOMP_FIND_QUAD",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4517"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4596"
       ],
       "default": "0",
       "purpose": "Control find quad in nv2a_pb_exec.c.",
@@ -7666,7 +7666,7 @@
     {
       "name": "RECOMP_FIXED_DT",
       "files": [
-        "kit/source/game/src/recomp_manual.c:379"
+        "kit/source/game/src/recomp_manual.c:382"
       ],
       "default": "unknown",
       "purpose": "Control fixed dt in recomp_manual.c.",
@@ -7677,7 +7677,7 @@
     {
       "name": "RECOMP_FIX_CAM_SLOT_RESTORE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1735"
+        "kit/source/game/src/recomp_manual.c:1740"
       ],
       "default": "1",
       "purpose": "Control fix cam slot restore in recomp_manual.c.",
@@ -7770,7 +7770,7 @@
     {
       "name": "RECOMP_FRAME_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3132"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3210"
       ],
       "default": "unknown",
       "purpose": "Control frame trace in nv2a_pb_exec.c.",
@@ -7781,7 +7781,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_DEPTH",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3229"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3307"
       ],
       "default": "0",
       "purpose": "Control frame trace depth in nv2a_pb_exec.c.",
@@ -7792,7 +7792,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_METHODS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3935"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4013"
       ],
       "default": "0",
       "purpose": "Control frame trace methods in nv2a_pb_exec.c.",
@@ -7803,7 +7803,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_PIXEL",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3221"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3299"
       ],
       "default": "unknown",
       "purpose": "Control frame trace pixel in nv2a_pb_exec.c.",
@@ -7814,7 +7814,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_SURFACES",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3115"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3193"
       ],
       "default": "unknown",
       "purpose": "Control frame trace surfaces in nv2a_pb_exec.c.",
@@ -7825,7 +7825,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_TEXDUMP",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3287"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3365"
       ],
       "default": "unknown",
       "purpose": "Control frame trace texdump in nv2a_pb_exec.c.",
@@ -7836,7 +7836,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_TEXTURE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2633"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2711"
       ],
       "default": "unknown",
       "purpose": "Control frame trace texture in nv2a_pb_exec.c.",
@@ -7847,7 +7847,7 @@
     {
       "name": "RECOMP_FRAME_TRACE_VERTICES",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2632"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2710"
       ],
       "default": "unknown",
       "purpose": "Control frame trace vertices in nv2a_pb_exec.c.",
@@ -7890,7 +7890,7 @@
       "name": "RECOMP_GPU",
       "files": [
         "kit/source/game/src/main.c:222",
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:747"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:750"
       ],
       "default": "d3d11",
       "purpose": "Control gpu in main.c.",
@@ -7901,7 +7901,7 @@
     {
       "name": "RECOMP_GPU_CONSTANT_STREAMING",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:762"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:765"
       ],
       "default": "unknown",
       "purpose": "Control gpu constant streaming in nv2a_gpu_d3d11.c.",
@@ -7912,8 +7912,8 @@
     {
       "name": "RECOMP_GPU_DEBUG",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:604",
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:666"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:607",
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:669"
       ],
       "default": "0",
       "purpose": "Control gpu debug in nv2a_gpu_d3d11.c.",
@@ -7947,7 +7947,7 @@
     {
       "name": "RECOMP_GPU_LEGACY_ENUMERATION",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:685"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:688"
       ],
       "default": "unknown",
       "purpose": "Control gpu legacy enumeration in nv2a_gpu_d3d11.c.",
@@ -7958,7 +7958,7 @@
     {
       "name": "RECOMP_GPU_READBACK_PRESENT",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2936"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2996"
       ],
       "default": "0",
       "purpose": "Control gpu readback present in nv2a_gpu_d3d11.c.",
@@ -7969,7 +7969,7 @@
     {
       "name": "RECOMP_GPU_RECOVERY_FAIL_ATTEMPTS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2822"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2827"
       ],
       "default": "0",
       "purpose": "Control gpu recovery fail attempts in nv2a_gpu_d3d11.c.",
@@ -7980,7 +7980,7 @@
     {
       "name": "RECOMP_GPU_RECOVERY_FLAG",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2853"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2858"
       ],
       "default": "unknown",
       "purpose": "Control gpu recovery flag in nv2a_gpu_d3d11.c.",
@@ -7993,9 +7993,9 @@
       "files": [
         "kit/source/game/src/pc_native_settings.cpp:2043",
         "kit/source/game/src/pc_settings.cpp:152",
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2821",
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2854",
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:837"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2826",
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2859",
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:840"
       ],
       "default": "0",
       "purpose": "Control gpu recovery test in pc_native_settings.cpp.",
@@ -8028,7 +8028,7 @@
     {
       "name": "RECOMP_GPU_WARP",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:684"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:687"
       ],
       "default": "unknown",
       "purpose": "Control gpu warp in nv2a_gpu_d3d11.c.",
@@ -8118,7 +8118,7 @@
     {
       "name": "RECOMP_HIGH_RES_PACING",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:3037"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2938"
       ],
       "default": "1",
       "purpose": "Control high res pacing in nv2a_gpu_d3d11.c.",
@@ -8164,7 +8164,7 @@
     {
       "name": "RECOMP_INLINE_VERIFY",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3473"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3551"
       ],
       "default": "0",
       "purpose": "Control inline verify in nv2a_pb_exec.c.",
@@ -8407,7 +8407,7 @@
     {
       "name": "RECOMP_LENS_FREEZE_FIX",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1608"
+        "kit/source/game/src/recomp_manual.c:1613"
       ],
       "default": "1",
       "purpose": "Control lens freeze fix in recomp_manual.c.",
@@ -8418,7 +8418,7 @@
     {
       "name": "RECOMP_LENS_TRACE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1537"
+        "kit/source/game/src/recomp_manual.c:1542"
       ],
       "default": "0",
       "purpose": "Control lens trace in recomp_manual.c.",
@@ -8429,7 +8429,7 @@
     {
       "name": "RECOMP_LIGHTNING_UNITS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2754"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2832"
       ],
       "default": "1",
       "purpose": "Control lightning units in nv2a_pb_exec.c.",
@@ -8473,7 +8473,7 @@
     {
       "name": "RECOMP_LT_PAINT_FILE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2758"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2836"
       ],
       "default": "unset",
       "purpose": "Control lt paint file in nv2a_pb_exec.c.",
@@ -8526,8 +8526,8 @@
     {
       "name": "RECOMP_MISSION_DIAG",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1324",
-        "kit/source/game/src/recomp_manual.c:1356"
+        "kit/source/game/src/recomp_manual.c:1329",
+        "kit/source/game/src/recomp_manual.c:1361"
       ],
       "default": "0",
       "purpose": "Control mission diag in recomp_manual.c.",
@@ -8578,7 +8578,7 @@
     {
       "name": "RECOMP_MS_CARRY",
       "files": [
-        "kit/source/game/src/recomp_manual.c:267"
+        "kit/source/game/src/recomp_manual.c:269"
       ],
       "default": "0",
       "purpose": "Control ms carry in recomp_manual.c.",
@@ -8589,7 +8589,7 @@
     {
       "name": "RECOMP_MS_CARRY_STATS",
       "files": [
-        "kit/source/game/src/recomp_manual.c:284"
+        "kit/source/game/src/recomp_manual.c:286"
       ],
       "default": "0",
       "purpose": "Control ms carry stats in recomp_manual.c.",
@@ -8626,7 +8626,7 @@
     {
       "name": "RECOMP_NO_COMBINERS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2390"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2468"
       ],
       "default": "0",
       "purpose": "Control no combiners in nv2a_pb_exec.c.",
@@ -8637,7 +8637,7 @@
     {
       "name": "RECOMP_NO_VSH",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2992"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3070"
       ],
       "default": "0",
       "purpose": "Control no vsh in nv2a_pb_exec.c.",
@@ -8714,7 +8714,7 @@
     {
       "name": "RECOMP_OVERLAY_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2692"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2770"
       ],
       "default": "unknown",
       "purpose": "Control overlay trace in nv2a_pb_exec.c.",
@@ -8725,11 +8725,22 @@
     {
       "name": "RECOMP_OVERLAY_TRACE_FILE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2694"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2772"
       ],
       "default": "unset",
       "purpose": "Control overlay trace file in nv2a_pb_exec.c.",
       "area": "installer",
+      "kind": "debug",
+      "review": true
+    },
+    {
+      "name": "RECOMP_PACE_TRACE",
+      "files": [
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:299"
+      ],
+      "default": "unknown",
+      "purpose": "Diagnostic: write a CSV of frame-pacing events (game clock samples, flips, Presents, limiter waits) to this file.",
+      "area": "timing",
       "kind": "debug",
       "review": true
     },
@@ -8835,7 +8846,7 @@
     {
       "name": "RECOMP_PB_BULK_VERIFY",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3817"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3895"
       ],
       "default": "0",
       "purpose": "Control pb bulk verify in nv2a_pb_exec.c.",
@@ -8846,7 +8857,7 @@
     {
       "name": "RECOMP_PB_CPU_CLEAR_RECT",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1221"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1299"
       ],
       "default": "1",
       "purpose": "Control pb cpu clear rect in nv2a_pb_exec.c.",
@@ -8871,9 +8882,9 @@
     {
       "name": "RECOMP_PB_EXEC_VERBOSE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3173",
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3818",
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3911"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3251",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3896",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:3989"
       ],
       "default": "0",
       "purpose": "Control pb exec verbose in nv2a_pb_exec.c.",
@@ -8909,7 +8920,7 @@
     {
       "name": "RECOMP_PB_UNHANDLED_ALL",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4618"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4697"
       ],
       "default": "0",
       "purpose": "Control pb unhandled all in nv2a_pb_exec.c.",
@@ -8981,7 +8992,7 @@
     {
       "name": "RECOMP_PEEK",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4442",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4521",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:1776"
       ],
       "default": "unknown",
@@ -8993,7 +9004,7 @@
     {
       "name": "RECOMP_PEEK_CHAIN",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4473"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4552"
       ],
       "default": "unknown",
       "purpose": "Control peek chain in nv2a_pb_exec.c.",
@@ -9009,7 +9020,7 @@
         "kit/source/runtime/src/apu/apu_vp.c:333",
         "kit/source/runtime/src/kernel/kernel_bridge.c:10240",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:38",
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:298",
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:376",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:1086"
       ],
       "default": "0",
@@ -9021,7 +9032,7 @@
     {
       "name": "RECOMP_PERF_CPU",
       "files": [
-        "kit/source/game/src/recomp_manual.c:391",
+        "kit/source/game/src/recomp_manual.c:394",
         "kit/source/runtime/src/platform/pc_cpu_topo.c:605"
       ],
       "default": "0",
@@ -9033,7 +9044,7 @@
     {
       "name": "RECOMP_PIXEL_SPECIALIZE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:504"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:507"
       ],
       "default": "1",
       "purpose": "Control pixel specialize in nv2a_gpu_d3d11.c.",
@@ -9053,12 +9064,23 @@
       "review": true
     },
     {
+      "name": "RECOMP_PRESENT_PACING",
+      "files": [
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2966"
+      ],
+      "default": "PRESENT_PACING_DEFAULT",
+      "purpose": "FrameLimit wait order: 0 = Present then wait (1.2.3, default), 1 = wait then Present (even Present cadence), 2 = test only, the two alternate every 10 s.",
+      "area": "video",
+      "kind": "setting",
+      "review": true
+    },
+    {
       "name": "RECOMP_PRESERVE_ASPECT",
       "files": [
         "kit/source/game/src/main.c:287",
         "kit/source/game/src/pc_native_settings.cpp:2221",
         "kit/source/game/src/pc_settings.cpp:513",
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2739",
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2744",
         "kit/source/runtime/src/video/fb_present.c:828"
       ],
       "default": "1",
@@ -9070,7 +9092,7 @@
     {
       "name": "RECOMP_PRIMITIVE_DIAG",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4089"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4167"
       ],
       "default": "0",
       "purpose": "Control primitive diag in nv2a_pb_exec.c.",
@@ -9127,7 +9149,7 @@
     {
       "name": "RECOMP_RASTER_TEST",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1287"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1365"
       ],
       "default": "0",
       "purpose": "Control raster test in nv2a_pb_exec.c.",
@@ -9138,7 +9160,7 @@
     {
       "name": "RECOMP_RASTER_THREADS",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2317"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2395"
       ],
       "default": "unknown",
       "purpose": "Control raster threads in nv2a_pb_exec.c.",
@@ -9149,7 +9171,7 @@
     {
       "name": "RECOMP_RAY_SORT_GUARD",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1513"
+        "kit/source/game/src/recomp_manual.c:1518"
       ],
       "default": "1",
       "purpose": "Control ray sort guard in recomp_manual.c.",
@@ -9173,7 +9195,7 @@
     {
       "name": "RECOMP_RENDER_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:991"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:994"
       ],
       "default": "0",
       "purpose": "Control render trace in nv2a_gpu_d3d11.c.",
@@ -9218,7 +9240,7 @@
     {
       "name": "RECOMP_RT_SWIZZLE_FIX",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:445"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:448"
       ],
       "default": "1",
       "purpose": "Control rt swizzle fix in nv2a_gpu_d3d11.c.",
@@ -9229,7 +9251,7 @@
     {
       "name": "RECOMP_RT_SWIZZLE_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:451"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:454"
       ],
       "default": "0",
       "purpose": "Control rt swizzle trace in nv2a_gpu_d3d11.c.",
@@ -9272,7 +9294,7 @@
         "kit/source/game/src/pc_native_settings.cpp:839",
         "kit/source/game/src/pc_storage.c:473",
         "kit/source/game/src/pc_update_check.h:326",
-        "kit/source/game/src/recomp_manual.c:1259",
+        "kit/source/game/src/recomp_manual.c:1264",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:160",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:2105"
       ],
@@ -9299,7 +9321,7 @@
         "kit/source/game/src/main.c:288",
         "kit/source/game/src/pc_native_settings.cpp:2221",
         "kit/source/game/src/pc_settings.cpp:513",
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2774",
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2779",
         "kit/source/runtime/src/video/fb_present.c:803"
       ],
       "default": "1",
@@ -9311,7 +9333,7 @@
     {
       "name": "RECOMP_SCANOUT_DIAG",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4155"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4233"
       ],
       "default": "0",
       "purpose": "Control scanout diag in nv2a_pb_exec.c.",
@@ -9412,7 +9434,7 @@
     {
       "name": "RECOMP_SCISSOR_EXACT_EDGE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:427"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:430"
       ],
       "default": "1",
       "purpose": "Control scissor exact edge in nv2a_gpu_d3d11.c.",
@@ -9708,7 +9730,7 @@
     {
       "name": "RECOMP_STATE_HASH",
       "files": [
-        "kit/source/game/src/recomp_manual.c:386"
+        "kit/source/game/src/recomp_manual.c:389"
       ],
       "default": "unknown",
       "purpose": "Control state hash in recomp_manual.c.",
@@ -9719,7 +9741,7 @@
     {
       "name": "RECOMP_STATE_HASH_FILE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:410"
+        "kit/source/game/src/recomp_manual.c:413"
       ],
       "default": "unset",
       "purpose": "Control state hash file in recomp_manual.c.",
@@ -9730,7 +9752,7 @@
     {
       "name": "RECOMP_TANK_AIM_DIAG",
       "files": [
-        "kit/source/game/src/recomp_manual.c:920"
+        "kit/source/game/src/recomp_manual.c:925"
       ],
       "default": "0",
       "purpose": "Control tank aim diag in recomp_manual.c.",
@@ -9785,7 +9807,7 @@
     {
       "name": "RECOMP_TARGET_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:992"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:995"
       ],
       "default": "0",
       "purpose": "Control target trace in nv2a_gpu_d3d11.c.",
@@ -10231,7 +10253,7 @@
     {
       "name": "RECOMP_TEST_LENS_FREEZE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1706"
+        "kit/source/game/src/recomp_manual.c:1711"
       ],
       "default": "0.0",
       "purpose": "Control test lens freeze in recomp_manual.c.",
@@ -10253,8 +10275,8 @@
     {
       "name": "RECOMP_TEST_MISSION_INDEX",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1323",
-        "kit/source/game/src/recomp_manual.c:1355"
+        "kit/source/game/src/recomp_manual.c:1328",
+        "kit/source/game/src/recomp_manual.c:1360"
       ],
       "default": "unknown",
       "purpose": "Control test mission index in recomp_manual.c.",
@@ -10321,7 +10343,7 @@
     {
       "name": "RECOMP_TEST_PROFILE_FIX",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1340"
+        "kit/source/game/src/recomp_manual.c:1345"
       ],
       "default": "0",
       "purpose": "Test saves only: put campaign 0 back to a fully unlocked profile (all three difficulties, checkpoint 1).",
@@ -10332,7 +10354,7 @@
     {
       "name": "RECOMP_TEST_RAY_SORT_NAN",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1512"
+        "kit/source/game/src/recomp_manual.c:1517"
       ],
       "default": "unknown",
       "purpose": "Control test ray sort nan in recomp_manual.c.",
@@ -10659,7 +10681,7 @@
     {
       "name": "RECOMP_TEX_DUMP",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1459"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:1537"
       ],
       "default": "unset",
       "purpose": "Control tex dump in nv2a_pb_exec.c.",
@@ -10670,7 +10692,7 @@
     {
       "name": "RECOMP_TEX_DUMP_EVERY",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:863"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:941"
       ],
       "default": "0",
       "purpose": "Control tex dump every in nv2a_pb_exec.c.",
@@ -10681,7 +10703,7 @@
     {
       "name": "RECOMP_TEX_ROW_DECODE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:1475"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:1478"
       ],
       "default": "1",
       "purpose": "Override [Render] TexRowDecode pipeline switch.",
@@ -10692,7 +10714,7 @@
     {
       "name": "RECOMP_TEX_STATE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4601"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:4680"
       ],
       "default": "0",
       "purpose": "Control tex state in nv2a_pb_exec.c.",
@@ -10813,7 +10835,7 @@
     {
       "name": "RECOMP_UNIMPL_TRAP",
       "files": [
-        "kit/source/game/src/recomp_manual.c:802"
+        "kit/source/game/src/recomp_manual.c:807"
       ],
       "default": "0",
       "purpose": "Control unimpl trap in recomp_manual.c.",
@@ -10974,7 +10996,7 @@
     {
       "name": "RECOMP_VERTEX_PULL",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2819"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2897"
       ],
       "default": "0",
       "purpose": "Control vertex pull in nv2a_pb_exec.c.",
@@ -10996,7 +11018,7 @@
     {
       "name": "RECOMP_VSH_TRACE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2902"
+        "kit/source/runtime/src/kernel/nv2a_pb_exec.c:2980"
       ],
       "default": "0",
       "purpose": "Control vsh trace in nv2a_pb_exec.c.",
@@ -11007,8 +11029,8 @@
     {
       "name": "RECOMP_VSH_VERIFY",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2448",
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2480"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2451",
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2483"
       ],
       "default": "0",
       "purpose": "Created during loading (shader preloading); its layout must match the attribute mode.",
@@ -11019,7 +11041,7 @@
     {
       "name": "RECOMP_VSH_VERIFY_AFTER",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2157"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2160"
       ],
       "default": "0",
       "purpose": "Control vsh verify after in nv2a_gpu_d3d11.c.",
@@ -11030,7 +11052,7 @@
     {
       "name": "RECOMP_VSH_VERIFY_DUMP",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2228"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2231"
       ],
       "default": "unset",
       "purpose": "Control vsh verify dump in nv2a_gpu_d3d11.c.",
@@ -11044,7 +11066,7 @@
         "kit/source/game/src/main.c:289",
         "kit/source/game/src/pc_native_settings.cpp:2221",
         "kit/source/game/src/pc_settings.cpp:513",
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2738"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2743"
       ],
       "default": "0",
       "purpose": "Override [Display] VSync setting from environment.",
@@ -11055,7 +11077,7 @@
     {
       "name": "RECOMP_VTOL_SNAP_FIX",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1395"
+        "kit/source/game/src/recomp_manual.c:1400"
       ],
       "default": "1",
       "purpose": "Control vtol snap fix in recomp_manual.c.",
@@ -11077,7 +11099,7 @@
     {
       "name": "RECOMP_WATCHDOG_SECS",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1259",
+        "kit/source/game/src/recomp_manual.c:1264",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:1899"
       ],
       "default": "unknown",

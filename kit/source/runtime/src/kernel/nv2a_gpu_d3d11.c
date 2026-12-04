@@ -386,6 +386,9 @@ static void release_render_device(void)
     s.previous_filter=-1;
 }
 
+#ifndef PRESENT_PACING_DEFAULT
+#define PRESENT_PACING_DEFAULT 0
+#endif
 static void close_frame_pacer(void)
 {
     nv2a_frame_pacer_close(&s.frame_pacer);
@@ -2652,6 +2655,7 @@ int nv2a_gpu_clear(const Nv2aGpuState *g,uint32_t mask,uint32_t color,float dept
  * stutter at any frame cap or VSync setting while the frame times stay short.
  * Log only: the adapter list with screen counts, the screen's refresh rate,
  * and a note when the screen hangs off another GPU. */
+static DWORD g_screen_hz;   /* the window's screen refresh (Hz), for [PACING] */
 static void present_note_screen_adapter(HWND window)
 {
     IDXGIDevice *device=NULL;
@@ -2701,6 +2705,7 @@ static void present_note_screen_adapter(HWND window)
     DEVMODEW mode={0};
     mode.dmSize=sizeof(mode);
     const DWORD hz=EnumDisplaySettingsW(screen_name,ENUM_CURRENT_SETTINGS,&mode)?mode.dmDisplayFrequency:0;
+    g_screen_hz=hz;
     fprintf(stderr,"[GPU-D3D11] screen: %ls %lux%lu %lu Hz on adapter %d %ls%s\n",screen_name,
         (unsigned long)mode.dmPelsWidth,(unsigned long)mode.dmPelsHeight,(unsigned long)hz,found,screen_gpu,
         found_renders?" (the rendering GPU)":"");
@@ -2917,6 +2922,61 @@ static void overlay_probe(GpuTarget *target)
     frame[k]=nv2a_overlay_guest_frame();used[k]=1;head++;
 }
 
+/* The FrameLimit pacer: wait for the next point of an ideal cadence (period = 1/FrameLimit).
+ * Keep the ideal cadence instead of accumulating each sleep's overshoot. With VSync, leave a
+ * small scheduling margin so the next Present can reach its refresh rather than missing it. */
+static void frame_pace(void)
+{
+    static LARGE_INTEGER frequency;
+    static int high_res_pacing=-1;
+    int limit=pc_setting_get(PC_FRAME_LIMIT,0);
+    LARGE_INTEGER now;
+    if(!frequency.QuadPart)QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&now);
+    if(limit>0) {
+        if(high_res_pacing<0) {
+            high_res_pacing=gpu_option("RECOMP_HIGH_RES_PACING",1);
+            atexit(close_frame_pacer);
+        }
+        LONGLONG period=frequency.QuadPart/limit;
+        if(limit!=s.previous_limit || !s.present_deadline.QuadPart || now.QuadPart>s.present_deadline.QuadPart+period*4)
+            s.present_deadline=now;
+        LONGLONG cadence_target=s.present_deadline.QuadPart-(s.vsync?frequency.QuadPart/1000:0);
+        double wait_start=nv2a_gpu_cpu_begin();
+        nv2a_frame_pacer_wait(&s.frame_pacer,frequency.QuadPart,cadence_target,high_res_pacing);
+        nv2a_gpu_cpu_end(NV2A_CPU_PACER,wait_start,0);
+        s.present_deadline.QuadPart+=period;
+    }
+    else s.present_deadline.QuadPart=0;
+    s.previous_limit=limit;
+    nv2a_pace_trace('W',0.0,(unsigned)limit);   /* aux = the cap */
+}
+
+/* RECOMP_PRESENT_PACING (default 0, the 1.2.3 order): 0 = Present as soon as the frame is finished,
+ * then wait for the cadence point; 1 = wait for the cadence point just before Present, so Present
+ * itself lands on an even cadence (up to one frame more latency); 2 = test only, the two orders
+ * alternate every 10 s so both can be measured under the same load (RECOMP_PACE_TRACE records the
+ * order on each P event). Measured 12-04 on a loaded machine: 1 evens out the Present intervals but
+ * the game's clock step then drifts from the Present step (the game samples after Present returns),
+ * so it stays off until it is measured on a machine that holds the cap. */
+static int present_pacing_first(void)
+{
+    static int mode=-1;
+    if(mode<0) {
+        mode=gpu_option("RECOMP_PRESENT_PACING",PRESENT_PACING_DEFAULT);
+        if(mode<0 || mode>2)mode=PRESENT_PACING_DEFAULT;
+        fprintf(stderr,"[GPU-D3D11] frame pacing: %s\n",mode==2?"A/B test: the two orders alternate every 10 s":
+            mode?"wait before Present (even Present cadence)":"wait after Present");
+    }
+    if(mode==2) {   /* test only: alternate the two orders every 10 s under the same load */
+        static int current=-1;
+        int now=(int)((GetTickCount64()/10000)&1);
+        if(now!=current){current=now;fprintf(stderr,"[GPU-D3D11] frame pacing A/B: %s\n",now?"before":"after");}
+        return now;
+    }
+    return mode;
+}
+
 int nv2a_gpu_present(uint32_t va,void *window)
 {
     check_recovery_probe();
@@ -2957,6 +3017,7 @@ int nv2a_gpu_present(uint32_t va,void *window)
             RELEASE(s.present_sampler);s.present_sampler=replacement;s.previous_filter=filter;
         }
     }
+    int paced=0;
     if(hold)goto pace;
     RECT client;
     if(!GetClientRect((HWND)window,&client)){g_present_reason=7;return 0;}
@@ -3012,10 +3073,25 @@ int nv2a_gpu_present(uint32_t va,void *window)
     memset(s.bound_views,0,sizeof(s.bound_views));
     memset(s.bound_samplers,0,sizeof(s.bound_samplers));
     invalidate_pipeline();
+    if(present_pacing_first()){frame_pace();paced=1;}
+    nv2a_pace_trace('P',0.0,(unsigned)paced);
+    {   /* [PACING]: this Present against the cadence point the limiter last waited for */
+        static LARGE_INTEGER previous;
+        LARGE_INTEGER now,f;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&f);
+        int limit=pc_setting_get(PC_FRAME_LIMIT,0);
+        double offset=0,interval=previous.QuadPart?(double)(now.QuadPart-previous.QuadPart)*1000.0/f.QuadPart:0;
+        if(limit>0 && s.present_deadline.QuadPart) {
+            LONGLONG point=s.present_deadline.QuadPart-f.QuadPart/limit;   /* the point the last wait aimed at */
+            offset=(double)(now.QuadPart-point)*1000.0/f.QuadPart;
+        }
+        nv2a_pace_present(offset,interval,limit,s.vsync,paced,g_screen_hz);
+        previous=now;
+    }
     double present_start=nv2a_gpu_cpu_begin();
     HRESULT hr=IDXGISwapChain1_Present(s.swapchain,s.vsync?1:0,
         !s.vsync && s.present_flags?DXGI_PRESENT_ALLOW_TEARING:0);
     nv2a_gpu_cpu_end(NV2A_CPU_PRESENT,present_start,0);
+    nv2a_pace_trace('Q',0.0,(unsigned)hr);
     if(hr==S_OK)nv2a_gpu_cpu_count(NV2A_CPU_PRESENT_OK,1);
     if(FAILED(hr))return present_failure("Present",hr,window);
     s.occluded=hr==DXGI_STATUS_OCCLUDED;
@@ -3025,33 +3101,7 @@ int nv2a_gpu_present(uint32_t va,void *window)
         fprintf(stderr,"[GPU-RECOVERY] healthy generation=%llu after %u consecutive presentations\n",
             (unsigned long long)lifetime.generation,NV2A_GPU_RECOVERY_HEALTHY_FRAMES);
 pace:
-    {
-        static LARGE_INTEGER frequency;
-        static int high_res_pacing=-1;
-        int limit=pc_setting_get(PC_FRAME_LIMIT,0);
-        LARGE_INTEGER now;
-        if(!frequency.QuadPart)QueryPerformanceFrequency(&frequency);
-        QueryPerformanceCounter(&now);
-        if(limit>0) {
-            if(high_res_pacing<0) {
-                high_res_pacing=gpu_option("RECOMP_HIGH_RES_PACING",1);
-                atexit(close_frame_pacer);
-            }
-            LONGLONG period=frequency.QuadPart/limit;
-            if(limit!=s.previous_limit || !s.present_deadline.QuadPart || now.QuadPart>s.present_deadline.QuadPart+period*4)
-                s.present_deadline=now;
-            /* Keep the ideal cadence instead of accumulating each sleep's
-             * overshoot. With VSync, leave a small scheduling margin so the
-             * next Present can reach its refresh rather than missing it. */
-            LONGLONG cadence_target=s.present_deadline.QuadPart-(s.vsync?frequency.QuadPart/1000:0);
-            double wait_start=nv2a_gpu_cpu_begin();
-            nv2a_frame_pacer_wait(&s.frame_pacer,frequency.QuadPart,cadence_target,high_res_pacing);
-            nv2a_gpu_cpu_end(NV2A_CPU_PACER,wait_start,0);
-            s.present_deadline.QuadPart+=period;
-        }
-        else s.present_deadline.QuadPart=0;
-        s.previous_limit=limit;
-    }
+    if(!paced)frame_pace();
     return 1;
 }
 

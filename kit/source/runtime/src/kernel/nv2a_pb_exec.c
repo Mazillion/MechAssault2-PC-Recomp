@@ -289,6 +289,84 @@ static void frame_hist_flip(void)
     InterlockedIncrement64(&s_fh_flips);
 }
 
+/* RECOMP_PACE_TRACE=<file>: see nv2a_gpu_d3d11.h. Off unless the variable is set; one getenv. */
+void nv2a_pace_trace(char kind, double value, unsigned aux)
+{
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT; static int state; static FILE *f; static CRITICAL_SECTION cs;
+    BOOL pending = FALSE;
+    if (state < 0) return;
+    if (!state && InitOnceBeginInitialize(&once, 0, &pending, NULL) && pending) {
+        const char *path = getenv("RECOMP_PACE_TRACE");
+        int ok = path && *path && (f = fopen(path, "w")) != NULL;
+        if (ok) {
+            setvbuf(f, NULL, _IOFBF, 1 << 20);
+            InitializeCriticalSection(&cs);
+            LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
+            fprintf(f, "freq,%lld\n", (long long)fq.QuadPart);
+        }
+        state = ok ? 1 : -1;
+        InitOnceComplete(&once, 0, NULL);
+    }
+    if (state <= 0) return;
+    LARGE_INTEGER q; QueryPerformanceCounter(&q);
+    EnterCriticalSection(&cs);
+    fprintf(f, "%c,%lld,%.9f,%u\n", kind, (long long)q.QuadPart, value, aux);
+    static unsigned n; if (++n % 4096 == 0) fflush(f);
+    LeaveCriticalSection(&cs);
+}
+
+typedef struct { double n, sum, sq, jumps, prev; } PaceAcc;
+static void pace_acc_add(PaceAcc *a, double v)
+{
+    if (a->n > 0 && fabs(v - a->prev) > 0.5) a->jumps++;
+    a->n++; a->sum += v; a->sq += v * v; a->prev = v;
+}
+static double pace_acc_mean(const PaceAcc *a) { return a->n > 0 ? a->sum / a->n : 0; }
+static double pace_acc_sd(const PaceAcc *a)
+{
+    if (a->n < 2) return 0;
+    double m = a->sum / a->n, v = a->sq / a->n - m * m;
+    return v > 0 ? sqrt(v) : 0;
+}
+static double pace_acc_jump_pct(const PaceAcc *a) { return a->n > 1 ? 100.0 * a->jumps / (a->n - 1) : 0; }
+static SRWLOCK s_pace_lock = SRWLOCK_INIT;
+static PaceAcc s_pace_game;        /* game thread: real-clock step, ms */
+void nv2a_pace_game_step(double elapsed_s)
+{
+    double ms = elapsed_s * 1000.0;
+    if (!(ms > 0.0 && ms < 200.0)) return;      /* loads and pauses are not pacing */
+    AcquireSRWLockExclusive(&s_pace_lock);
+    pace_acc_add(&s_pace_game, ms);
+    ReleaseSRWLockExclusive(&s_pace_lock);
+}
+void nv2a_pace_present(double offset_ms, double interval_ms, int cap, int vsync, int wait_first, unsigned hz)
+{
+    static PaceAcc off, iv;
+    static LONG64 t0, start, freq;
+    static int noted;
+    LARGE_INTEGER q; QueryPerformanceCounter(&q);
+    if (!freq) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); freq = f.QuadPart; t0 = start = q.QuadPart; }
+    if (cap > 0 && interval_ms > 0.0 && interval_ms < 200.0) { pace_acc_add(&off, offset_ms); pace_acc_add(&iv, interval_ms); }
+    if (!noted && cap > 0 && !vsync && hz && cap >= (int)hz - 1 && cap <= (int)hz + 1) {
+        noted = 1;
+        fprintf(stderr, "[PACING] note: FrameLimit %d is the screen's refresh rate (%u Hz) with VSync off: each frame "
+                "has to reach the screen inside its own refresh, so any lateness shows as a repeated frame\n", cap, hz);
+    }
+    if (q.QuadPart - start < freq * 20) return;
+    PaceAcc g;
+    AcquireSRWLockExclusive(&s_pace_lock);
+    g = s_pace_game; memset(&s_pace_game, 0, sizeof s_pace_game);
+    ReleaseSRWLockExclusive(&s_pace_lock);
+    if (off.n >= 100)
+        fprintf(stderr, "[PACING] t=%lld cap=%d hz=%u vsync=%d wait=%s frames=%.0f present_iv=%.2f/%.2fms "
+                "late=%.2f/%.2fms late_jumps=%.1f%% game_step=%.2f/%.2fms game_jumps=%.1f%%\n",
+                (long long)((q.QuadPart - t0) / freq), cap, hz, vsync, wait_first ? "before" : "after", off.n,
+                pace_acc_mean(&iv), pace_acc_sd(&iv), pace_acc_mean(&off), pace_acc_sd(&off), pace_acc_jump_pct(&off),
+                pace_acc_mean(&g), pace_acc_sd(&g), pace_acc_jump_pct(&g));
+    memset(&off, 0, sizeof off); memset(&iv, 0, sizeof iv);
+    start = q.QuadPart;
+}
+
 static void perf_frame(void)
 {
     static double previous_flip;
@@ -4161,6 +4239,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
                 }
             }
         }
+        nv2a_pace_trace('F', 0.0, 0);
         perf_frame();
         nv2a_prof_flip();
         if (s_ftrace == 2)

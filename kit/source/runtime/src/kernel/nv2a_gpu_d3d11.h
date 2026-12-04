@@ -108,6 +108,15 @@ void nv2a_gpu_readback(uint32_t color_va);
 int nv2a_gpu_debug_pixel(uint32_t color_va,uint32_t x,uint32_t y,uint32_t *argb);
 int nv2a_gpu_debug_depth(uint32_t depth_va,uint32_t x,uint32_t y,uint32_t *packed);
 int nv2a_gpu_present(uint32_t color_va, void *window);
+/* RECOMP_PACE_TRACE=<file> (diagnostic, off by default): one CSV line per frame event, kind,qpc,value,aux.
+ * S game-clock sample (value = elapsed s), F flip reached by the executor, P/Q before/after Present, W after the pacer. */
+void nv2a_pace_trace(char kind, double value, unsigned aux);
+/* [PACING] (always on, one line every 20 s of presented frames): how evenly frames reach Present and how
+ * evenly the game clock steps. nv2a_pace_present: the GPU thread, once per Present (offset = ms after the
+ * frame limiter's cadence point, interval = ms since the previous Present). nv2a_pace_game_step: the game
+ * thread, once per frame (the real-clock step in seconds). */
+void nv2a_pace_present(double offset_ms, double interval_ms, int cap, int vsync, int wait_first, unsigned hz);
+void nv2a_pace_game_step(double elapsed_s);
 /* Full allocation dimensions, independent of a draw's temporary clip. */
 int nv2a_gpu_surface_info(uint32_t color_va, uint32_t *width, uint32_t *height,
                           uint32_t *pitch, uint32_t *bpp);
