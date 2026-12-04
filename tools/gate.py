@@ -681,7 +681,12 @@ def write_results(out, res):
 
 
 def run_profile(a, ctx, state, cache, cache_file, res):
-    """Every gate of the profile in order; the cache file gets each gate's entry as soon as it ends."""
+    """Every gate of the profile in order; the cache file gets each gate's entry as soon as it ends. The cache is read
+    again here, after the worktree lock: a run that waited picks up what the run before it passed."""
+    try:
+        cache.update(json.loads(Path(cache_file).read_text(encoding='utf-8')))
+    except (OSError, ValueError):
+        pass
     for g in gates_for(a.profile):
         rec = run_gate(g, ctx, state, cache, a.force)
         res['gates'].append(rec)
