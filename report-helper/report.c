@@ -558,19 +558,27 @@ static void zip_build(Bundle *b, Buf *z) {
 typedef BOOL (WINAPI *CreateCompFn)(DWORD, void *, void **);
 typedef BOOL (WINAPI *CompFn)(void *, const void *, SIZE_T, void *, SIZE_T, SIZE_T *);
 typedef BOOL (WINAPI *CloseFn)(void *);
+/* Wine/Proton: cabinet.dll there exports no Compression API (Wine 11.0 and earlier), or stubs that copy the data and
+   cannot unpack MSZIP (later Wine). The game there writes stored blocks only (bots/ma2_bot_rec.c keeps a block stored
+   unless it got smaller), so the recording is scrubbed and kept stored without the API. Windows unchanged. */
+static int under_wine(void) {
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    return nt && GetProcAddress(nt, "wine_get_version") != NULL;
+}
 static int botrec_scrub(const Buf *in, Buf *out, char *note, size_t note_n, size_t limit) {
     note[0] = 0;
     if (in->n < 8 || memcmp(in->p, "MA2BREC1", 8)) { snprintf(note, note_n, "not a bot recording"); return 0; }
-    HMODULE cab = LoadLibraryW(L"cabinet.dll");
+    HMODULE cab = under_wine() ? NULL : LoadLibraryW(L"cabinet.dll");
     CreateCompFn cc = cab ? (CreateCompFn)(void *)GetProcAddress(cab, "CreateCompressor") : NULL;
     CreateCompFn cd = cab ? (CreateCompFn)(void *)GetProcAddress(cab, "CreateDecompressor") : NULL;
     CompFn comp = cab ? (CompFn)(void *)GetProcAddress(cab, "Compress") : NULL;
     CompFn decomp = cab ? (CompFn)(void *)GetProcAddress(cab, "Decompress") : NULL;
     CloseFn ccl = cab ? (CloseFn)(void *)GetProcAddress(cab, "CloseCompressor") : NULL;
     CloseFn dcl = cab ? (CloseFn)(void *)GetProcAddress(cab, "CloseDecompressor") : NULL;
-    if (!cc || !cd || !comp || !decomp) { snprintf(note, note_n, "the Windows Compression API is missing"); return 0; }
+    int api = cc && cd && comp && decomp;   /* without it (Wine/Proton) stored blocks are kept stored */
+    if (!api && !under_wine()) { snprintf(note, note_n, "the Windows Compression API is missing"); return 0; }   /* Windows: as before */
     void *dec[8] = { 0 }, *enc = NULL;
-    if (!cc(2, NULL, &enc)) { snprintf(note, note_n, "no MSZIP compressor"); return 0; }
+    if (api && !cc(2, NULL, &enc)) { snprintf(note, note_n, "no MSZIP compressor"); return 0; }   /* as before */
     typedef struct { size_t off, n; } Blk;
     Blk *blocks = NULL; int nb = 0, cap = 0;
     Buf packed = { 0 }; int ok = 1;
@@ -585,6 +593,7 @@ static int botrec_scrub(const Buf *in, Buf *out, char *note, size_t note_n, size
         if (!raw) { ok = 0; break; }
         if (hdr[3]) {
             if (hdr[3] >= 8) { free(raw); ok = 0; snprintf(note, note_n, "unknown block packing %u", hdr[3]); break; }
+            if (!api) { free(raw); ok = 0; snprintf(note, note_n, "a packed block needs the Windows Compression API"); break; }
             if (!dec[hdr[3]] && !cd(hdr[3], NULL, &dec[hdr[3]])) { free(raw); ok = 0; snprintf(note, note_n, "no decompressor %u", hdr[3]); break; }
             SIZE_T got = 0;
             if (!decomp(dec[hdr[3]], data, hdr[2], raw, hdr[1], &got) || got != hdr[1]) { free(raw); ok = 0; snprintf(note, note_n, "a block could not be unpacked"); break; }
@@ -594,7 +603,7 @@ static int botrec_scrub(const Buf *in, Buf *out, char *note, size_t note_n, size
         unsigned char *o = (unsigned char *)malloc(need); SIZE_T got = 0;
         uint32_t nh[4] = { 0x31425242u, hdr[1], hdr[1], 0 };
         const unsigned char *body = raw;
-        if (o && comp(enc, raw, hdr[1], o, need, &got) && got > 0 && got < hdr[1]) { nh[2] = (uint32_t)got; nh[3] = 2; body = o; }
+        if (api && o && comp(enc, raw, hdr[1], o, need, &got) && got > 0 && got < hdr[1]) { nh[2] = (uint32_t)got; nh[3] = 2; body = o; }
         if (nb == cap) { cap = cap ? cap * 2 : 64; Blk *g = (Blk *)realloc(blocks, cap * sizeof *g); if (!g) { free(raw); free(o); ok = 0; break; } blocks = g; }
         blocks[nb].off = packed.n; blocks[nb].n = 16 + nh[2]; nb++;
         buf_add(&packed, nh, 16); buf_add(&packed, body, nh[2]);
