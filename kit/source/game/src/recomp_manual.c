@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <intrin.h>
 #include <xbox/xboxrecomp.h>
 #include "recomp/gen/recomp_bringup.h"
 #include "usb/usb_gamepad.h"
@@ -466,11 +467,37 @@ static void th2_hash(uint32_t frame)
             (unsigned long long)th2_calls[2], (unsigned long long)th2_calls[3],
             (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart);
 }
+/* Test only (RECOMP_TEST_FRAMECPU=<ms>, off by default): a game frame slower than <ms> logs its wall time and the
+ * game thread's own CPU time in it (QueryThreadCycleTime, TSC units), so a hitch reads as work (cpu ~ wall) or as
+ * the thread not running (blocked or pre-empted). */
+static void test_frame_cpu(void)
+{
+    static int ms = -1;
+    static LARGE_INTEGER f, prev_q;
+    static ULONG64 prev_c, prev_tsc;
+    static double tsc_per_ms;
+    LARGE_INTEGER q;
+    ULONG64 c, tsc;
+    if (ms < 0) { const char *e = getenv("RECOMP_TEST_FRAMECPU"); ms = e ? atoi(e) : 0; QueryPerformanceFrequency(&f); }
+    if (ms <= 0) return;
+    QueryPerformanceCounter(&q);
+    QueryThreadCycleTime(GetCurrentThread(), &c);
+    tsc = __rdtsc();
+    if (prev_q.QuadPart) {
+        double wall = (double)(q.QuadPart - prev_q.QuadPart) * 1000.0 / (double)f.QuadPart;
+        if (wall > 0.5) tsc_per_ms = tsc_per_ms ? tsc_per_ms * 0.99 + 0.01 * ((double)(tsc - prev_tsc) / wall) : (double)(tsc - prev_tsc) / wall;
+        if (wall > ms && tsc_per_ms > 0)
+            fprintf(stderr, "[TEST-FCPU] frame=%u wall=%.1fms cpu=%.1fms\n", GUEST32(0x004E2420u), wall,
+                    (double)(c - prev_c) / tsc_per_ms);
+    }
+    prev_q = q; prev_c = c; prev_tsc = tsc;
+}
 double ma2_frame_elapsed(int producer, double elapsed)
 {
     nv2a_pace_trace('S', elapsed, ((unsigned)producer << 28) | (GUEST32(0x004E2420u) & 0x0FFFFFFFu));
     if (th2_mode < 0) th2_init();
     if (producer == 0 && GetCurrentThreadId() == th2_tid) {
+        test_frame_cpu();
         elapsed = nv2a_pace_display_elapsed(elapsed);   /* RECOMP_PRESENT_PACING=3/4; unchanged otherwise */
         nv2a_pace_game_step(elapsed);                   /* [PACING] */
     }

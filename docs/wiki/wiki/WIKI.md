@@ -2,7 +2,7 @@
 
 One reference for the MA2 PC static recompilation: original machine code, generated C, and everything added since (hooks, PC port, renderer, audio, bots, scenarios, fixes). Machine-readable twin of this file: `wiki.json`.
 
-Facts: 3477 · documented addresses: 958 (958 with facts) · env vars: 146 · functions indexed: 26054
+Facts: 3479 · documented addresses: 959 (959 with facts) · env vars: 147 · functions indexed: 26054
 
 ## Topics
 
@@ -78,7 +78,7 @@ Facts: 3477 · documented addresses: 958 (958 with facts) · env vars: 146 · fu
 - [J4 follow-up: audio emulation held while the in-game editor is on screen](#t59_j4_apu_hold_1116) (1 facts)
 - [Reach overlay: per-unit movement facts ("Can it get here?")](#t60_reach_units_1116) (19 facts)
 - [Reach overlay: bot behaviour gaps (planner vs real limits)](#t61_reach_bot_gaps_1116) (17 facts)
-- [1.2.5 fixes: NeuroHack race, VTOL hits at high fps, launcher logs](#t62_rel125_1207) (5 facts)
+- [1.2.5 fixes: NeuroHack race, VTOL hits at high fps, launcher logs](#t62_rel125_1207) (7 facts)
 
 <a id="t01a_bots_docs"></a>
 
@@ -7324,6 +7324,8 @@ The "Can it get here?" overlay shows **Player** (real ability) and **Bots** (the
 - **1.2.2's keyboard/mouse QTE forgiveness made the AI win at the player's last cue (fixed 1.2.5)** `0018F27B`, `0018EF60` [verified-in-game] The x1.25 window for keyboard and mouse was applied to every QTE object, the AI's too, so every cue took 0.95 s instead of 0.76 s and the AI's time-based bar got 25% more time: the AI won about 80% of rounds, during the player's fifth or sixth cue (report QLCI35, 'fails on the last input'). 1.2.5 stretches only a local player's cue (+0xC4 set) and, on a right answer, takes the extra quarter off what is left (ma2_qte_answered at 0x18EF60), so the pace is the original and the extra time only helps a late answer. *How:* Before/after logs: D:/ma2/work/rel-125/runs/qte (cadence 0.95 -> 0.76 s). — ma2_qte_response.h:6
 - **Bot-flown VTOLs do not speed up when hit at 144 fps** `001922B8` [verified-in-game, open-question] CTF bot matches (map 0, 4v4) with RECOMP_TEST_VTOL_HITWATCH: the flight component's velocity (actor+0x8C, +0x50) after a hit peaked at 61.8 m/s at 30 fps (24 hits) and 62.5 m/s at 144 fps (32 hits); the mean speed over the 2 s after a hit was 32.6 and 34.3 m/s. One-frame position jumps of 200-1200 m/s seen in position deltas happen at both rates and are not flight. Report QLCI35's 'Osprey-style' craft were campaign AI flyers (Mission_06b/07), not checked. *How:* RECOMP_TEST_VTOL_HITWATCH=1 prints [TEST-VHIT] per hit (bot or human VTOLs only). — ma2_bots_core.c:6362
 - **A launcher's stderr redirect no longer replaces the game's own dated log (1.2.5)** [code-confirmed] RecompLauncher redirects stderr to mechassault2-pc-recomp.log in the Logs folder and rewrites it every launch, so on Windows a launcher run left no dated log (report 64G4GA). configure_logging now writes the dated log whenever output is redirected, unless RECOMP_SAVE_DIR is set (test harnesses) or RECOMP_WINE_LOG_FILE=0; the redirect gets one [LOG] line naming it. The [PACING] line also names where PresentPacing came from; the install folder's pc_settings.ini is read when the user's has no value. — main.c:142
+- **PresentPacing 3 and 4 in a real game: no clear gain over 0 at cap = refresh (144 Hz)** [verified-in-game] First in-game runs of modes 3 and 4 (earlier only replayed): TD 2v2 bot match, cap 144 on a 144 Hz screen, VSync off, RECOMP_PACE_TRACE + pace.py. Quiet machine, 40 s windows: mode 0 present-interval |dev|>0.5 ms 22.8%, steady-frame judder >0.5 ms 19.4%, simulated repeated refreshes 4.0/s; mode 3 7.0%, 10.8%, 5.6/s; mode 4 78%, 29%, 22.3/s (that run's game thread did ~2x the CPU work per frame, so it is confounded). Runs taken while the machine was busy had 20-35 presents over 2x the period per 20 s in every mode, and game frames that waited rather than worked; quiet runs had 1-3. Run-to-run spread is larger than the mode difference, so no default changed in 1.2.5 (B2 stays on hold). *How:* Compare modes only on a quiet machine, several runs each; RECOMP_TEST_FRAMECPU=15 tells a frame's work (game-thread CPU) from waiting. Logs: D:/ma2/work/rel-125/runs/pace. — nv2a_gpu_d3d11.c:2964
+- **[Display] FieldOfView (1.2.5): horizontal degrees for a 50 degree camera, gameplay cameras only** `00044CD3`, `001C494E` [verified-in-game] Every perspective view's lens passes ma2_cine_fov (hooked before the projection call at 0x44CD3). FieldOfView (60..130, 0 = original) multiplies the tangent of every gameplay lens by one factor so a 50 degree (4:3) lens shows FieldOfView degrees across the current screen; narrower lenses keep their ratio. Cinema shots (display-aspect caller 0x1C494E in the last 0.5 s), cinematic-only missions and views under a fifth of the screen keep the authored lens. Measured at 4:3: the default third-person camera is about 54 degrees across; FieldOfView=100 shrinks the pilot 2.36x (tan 50 / tan 27). *How:* RECOMP_FOV=<deg> overrides the ini; the log says [PC-FOV] once. — ma2_cinematic.c:280
 
 ## Address index (addresses with facts)
 
@@ -7384,6 +7386,7 @@ The "Can it get here?" overlay shows **Player** (real ability) and **Bots** (the
 | `00041E70` | 00041E70 recomp_0007.c |  | material_water parameters: offsets, ranges and retail values |
 | `00044AE0` | 00044AE0 recomp_0007.c | anon_0045DDD0#8 | Cinema shots letterbox through the camera viewport, only when the display aspect query says narrow |
 | `00044BE0` | 00044BE0 recomp_0007.c |  | Draw distance hooks: camera far plane, fog, lightmap and a constant; Far objects: frustum + far plane + model LOD, all automatic; no per-object cull data; Cinema shots letterbox through the camera viewport, only when the display aspect query says narrow; Cinematic Fill view re-renders the authored band at full output resolution |
+| `00044CD3` | 00044BE0 recomp_0007.c |  | [Display] FieldOfView (1.2.5): horizontal degrees for a 50 degree camera, gameplay cameras only |
 | `000464C0` | 000464C0 recomp_0007.c |  | Terrain normal provider chain: 17687C to F70FC to 2AAB80 (null terrain gives zero) |
 | `0004B930` | 0004B930 recomp_0007.c |  | material_water parameters: offsets, ranges and retail values |
 | `0004C080` | 0004C080 recomp_0007.c | ~detail#6 | material_detail is fixed-function: modulate / alphablend / colorblend set by texture stages with TFACTOR = level; no framebuffer blend |
@@ -7904,8 +7907,8 @@ The "Can it get here?" overlay shows **Player** (real ability) and **Bots** (the
 | `001B42E5` | 001B42E5 recomp_0046.c | MAMech(+sub)#6 | Campaign attack state shuffles 'Mechs; Native aim routines for 'Mech torso and tank turret; MADefend guards (caps chase radius); it does not walk the unit to its marker |
 | `001B44D9` | 001B42E5 recomp_0046.c | MAMech(+sub)#6 | Native aim routines for 'Mech torso and tank turret |
 | `001B8D08` | 001B8D08 recomp_0046.c | MATank(+sub)#5, anon_0047E5CC#5 | MADefend guards (caps chase radius); it does not walk the unit to its marker |
-| `001C4929` | 001C4929 recomp_0047.c | anon_0047E938#9 | Cinema shots letterbox through the camera viewport, only when the display aspect query says narrow; Cinematic Fill view re-renders the authored band at full output resolution |
-| `001C494E` | 001C4929 recomp_0047.c | anon_0047E938#9 | Cinema shots letterbox through the camera viewport, only when the display aspect query says narrow; Cinematic Fill view re-renders the authored band at full output resolution |
+| `001C4929` | 001C4929 recomp_0047.c | anon_0047E938#9 | Cinema shots letterbox through the camera viewport, only when the display aspect query says narrow; Cinematic Fill view re-renders the authored band at full output resolution; [Display] FieldOfView (1.2.5): horizontal degrees for a 50 degree camera, gameplay cameras only |
+| `001C494E` | 001C4929 recomp_0047.c | anon_0047E938#9 | Cinema shots letterbox through the camera viewport, only when the display aspect query says narrow; Cinematic Fill view re-renders the authored band at full output resolution; [Display] FieldOfView (1.2.5): horizontal degrees for a 50 degree camera, gameplay cameras only |
 | `001C9369` | 001C9369 recomp_0048.c | anon_0047F318#0 | Camera path timing fields |
 | `001CAA80` | 001CAA80 recomp_0048.c |  | Barrel widget ABI; New Game menu hook and barrel rows |
 | `001CAD40` | 001CAD40 recomp_0048.c |  | Autostart UI steps: multiplayer and custom scenario menu actions |
@@ -8397,6 +8400,7 @@ The "Can it get here?" overlay shows **Player** (real ability) and **Bots** (the
 - `RECOMP_PB_EXEC` — main.c turns on the renderer chain by default
 - `RECOMP_PEEK` — Pushbuffer inspection switches: peek, NaN and quad finders, texture state; RECOMP_PEEK and RECOMP_WATCH inspect globals and writers
 - `RECOMP_PERF` — APU timing line [APU-TIME] and RECOMP_PERF; RECOMP_PERF turns on CPU phase timing and interval reports; RECOMP_PERF=1 enables PERF logging
+- `RECOMP_PRESENT_PACING` — PresentPacing 3 and 4 in a real game: no clear gain over 0 at cap = refresh (144 Hz)
 - `RECOMP_QTE_TRACE` — RECOMP_QTE_TRACE (separate from capture flags)
 - `RECOMP_RENDER_SCALE` — RECOMP_RENDER_SCALE: legacy render-scale variable
 - `RECOMP_RENDER_TRACE` — Render and target trace switches

@@ -500,7 +500,7 @@
     {
       "name": "RECOMP_AUDIO_STATS",
       "files": [
-        "kit/source/game/src/recomp_manual.c:38",
+        "kit/source/game/src/recomp_manual.c:39",
         "kit/source/runtime/src/apu/apu_core.c:569",
         "kit/source/runtime/src/apu/apu_dsp.c:217",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:1500",
@@ -576,7 +576,7 @@
     {
       "name": "RECOMP_BINK_ARENA",
       "files": [
-        "kit/source/game/src/recomp_manual.c:640"
+        "kit/source/game/src/recomp_manual.c:667"
       ],
       "default": "1",
       "purpose": "Bink memory arena ([Memory] BinkArena): BinkOpen's blocks come from the runtime heap and are reused by size instead of the title's process heap, so Briefing Room rebuilds stop fragmenting it (soak Finding 1, freeze after 80-100 rounds). Default 1 (on); 0 = the 1.2.3 callbacks.",
@@ -1964,7 +1964,7 @@
         "kit/source/game/src/bots/ma2_bots_ui.c:329",
         "kit/source/game/src/bots/ma2_bots_ui.c:381",
         "kit/source/game/src/bots/ma2_bots_ui.c:397",
-        "kit/source/game/src/recomp_manual.c:38"
+        "kit/source/game/src/recomp_manual.c:39"
       ],
       "default": "0",
       "purpose": "diag: a ridered straight leg taken -- what it was judged on",
@@ -7160,7 +7160,7 @@
     {
       "name": "RECOMP_CLONE_GUARD",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1636"
+        "kit/source/game/src/recomp_manual.c:1663"
       ],
       "default": "1",
       "purpose": "CloneGuard (default on): an entity set never copies a member list whose end lies before its begin (Rush Hour Base War froze on HeapAlloc of -5064384 bytes); 0 = up to 1.2.3.",
@@ -7215,7 +7215,7 @@
     {
       "name": "RECOMP_CRT_SPECIAL_TEST",
       "files": [
-        "kit/source/game/src/recomp_manual.c:503"
+        "kit/source/game/src/recomp_manual.c:530"
       ],
       "default": "0",
       "purpose": "Control crt special test in recomp_manual.c.",
@@ -7283,7 +7283,7 @@
       "files": [
         "kit/source/game/src/bots/ma2_bots_core.c:155",
         "kit/source/game/src/bots/ma2_bots_core.c:175",
-        "kit/source/game/src/recomp_manual.c:1676"
+        "kit/source/game/src/recomp_manual.c:1703"
       ],
       "default": "1",
       "purpose": "DeadThisGuard (default on): the indirect-call macros refuse a virtual call through a destroyed entity (vtable 0x004643A4, left by MoeEntity_Dtor) to a target read from that dead vtable; 0 = up to 1.2.3.",
@@ -7294,7 +7294,7 @@
     {
       "name": "RECOMP_DEAD_UNIT_GUARD",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1698"
+        "kit/source/game/src/recomp_manual.c:1725"
       ],
       "default": "1",
       "purpose": "DeadUnitGuard (default on): the controlled-unit lookup skips a destroyed entity still attached to a player (its health read ran into MoeEntitySet_CloneProps and froze Rush Hour Base War); 0 = up to 1.2.3.",
@@ -7419,7 +7419,7 @@
     {
       "name": "RECOMP_DOT_CARRY",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1531"
+        "kit/source/game/src/recomp_manual.c:1558"
       ],
       "default": "1",
       "purpose": "Control dot carry in recomp_manual.c.",
@@ -7430,7 +7430,7 @@
     {
       "name": "RECOMP_DOT_TRACE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1531"
+        "kit/source/game/src/recomp_manual.c:1558"
       ],
       "default": "0",
       "purpose": "Control dot trace in recomp_manual.c.",
@@ -7736,7 +7736,7 @@
     {
       "name": "RECOMP_FIXED_DT",
       "files": [
-        "kit/source/game/src/recomp_manual.c:384"
+        "kit/source/game/src/recomp_manual.c:385"
       ],
       "default": "unknown",
       "purpose": "Control fixed dt in recomp_manual.c.",
@@ -7747,7 +7747,7 @@
     {
       "name": "RECOMP_FIX_CAM_SLOT_RESTORE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1940"
+        "kit/source/game/src/recomp_manual.c:1967"
       ],
       "default": "1",
       "purpose": "Control fix cam slot restore in recomp_manual.c.",
@@ -7827,7 +7827,7 @@
     {
       "name": "RECOMP_FOV",
       "files": [
-        "kit/source/game/src/ma2_cinematic.c:295"
+        "kit/source/game/src/ma2_cinematic.c:293"
       ],
       "default": "0",
       "purpose": "Field of view (1.2.5, issue #6): overrides [Display] FieldOfView. 0 = original (default); 60..130 = the horizontal degrees a 50-degree (4:3) camera shows across this screen; every gameplay camera is widened by the same factor (zoom and scopes keep their ratio), cinema shots keep the authored lens.",
@@ -8267,7 +8267,7 @@
     {
       "name": "RECOMP_INPUT_DIAG",
       "files": [
-        "kit/source/game/src/recomp_manual.c:38",
+        "kit/source/game/src/recomp_manual.c:39",
         "kit/source/runtime/src/usb/usb_gamepad.c:631"
       ],
       "default": "0",
@@ -8499,7 +8499,7 @@
     {
       "name": "RECOMP_LENS_FREEZE_FIX",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1813"
+        "kit/source/game/src/recomp_manual.c:1840"
       ],
       "default": "1",
       "purpose": "Control lens freeze fix in recomp_manual.c.",
@@ -8510,7 +8510,7 @@
     {
       "name": "RECOMP_LENS_TRACE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1742"
+        "kit/source/game/src/recomp_manual.c:1769"
       ],
       "default": "0",
       "purpose": "Control lens trace in recomp_manual.c.",
@@ -8554,7 +8554,7 @@
     {
       "name": "RECOMP_LOAD_TRACE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:38"
+        "kit/source/game/src/recomp_manual.c:39"
       ],
       "default": "unknown",
       "purpose": "Control load trace in recomp_manual.c.",
@@ -8629,8 +8629,8 @@
     {
       "name": "RECOMP_MISSION_DIAG",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1436",
-        "kit/source/game/src/recomp_manual.c:1468"
+        "kit/source/game/src/recomp_manual.c:1463",
+        "kit/source/game/src/recomp_manual.c:1495"
       ],
       "default": "0",
       "purpose": "Control mission diag in recomp_manual.c.",
@@ -8681,7 +8681,7 @@
     {
       "name": "RECOMP_MS_CARRY",
       "files": [
-        "kit/source/game/src/recomp_manual.c:271"
+        "kit/source/game/src/recomp_manual.c:272"
       ],
       "default": "0",
       "purpose": "Control ms carry in recomp_manual.c.",
@@ -8692,7 +8692,7 @@
     {
       "name": "RECOMP_MS_CARRY_STATS",
       "files": [
-        "kit/source/game/src/recomp_manual.c:288"
+        "kit/source/game/src/recomp_manual.c:289"
       ],
       "default": "0",
       "purpose": "Control ms carry stats in recomp_manual.c.",
@@ -9135,7 +9135,7 @@
     {
       "name": "RECOMP_PERF_CPU",
       "files": [
-        "kit/source/game/src/recomp_manual.c:396",
+        "kit/source/game/src/recomp_manual.c:397",
         "kit/source/runtime/src/platform/pc_cpu_topo.c:606"
       ],
       "default": "0",
@@ -9285,7 +9285,7 @@
     {
       "name": "RECOMP_RAY_SORT_GUARD",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1718"
+        "kit/source/game/src/recomp_manual.c:1745"
       ],
       "default": "1",
       "purpose": "Control ray sort guard in recomp_manual.c.",
@@ -9420,7 +9420,7 @@
         "kit/source/game/src/pc_native_settings.cpp:848",
         "kit/source/game/src/pc_storage.c:671",
         "kit/source/game/src/pc_update_check.h:326",
-        "kit/source/game/src/recomp_manual.c:1371",
+        "kit/source/game/src/recomp_manual.c:1398",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:160",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:2108"
       ],
@@ -9856,7 +9856,7 @@
     {
       "name": "RECOMP_STATE_HASH",
       "files": [
-        "kit/source/game/src/recomp_manual.c:391"
+        "kit/source/game/src/recomp_manual.c:392"
       ],
       "default": "unknown",
       "purpose": "Control state hash in recomp_manual.c.",
@@ -9867,7 +9867,7 @@
     {
       "name": "RECOMP_STATE_HASH_FILE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:415"
+        "kit/source/game/src/recomp_manual.c:416"
       ],
       "default": "unset",
       "purpose": "Control state hash file in recomp_manual.c.",
@@ -9878,7 +9878,7 @@
     {
       "name": "RECOMP_TANK_AIM_DIAG",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1032"
+        "kit/source/game/src/recomp_manual.c:1059"
       ],
       "default": "0",
       "purpose": "Control tank aim diag in recomp_manual.c.",
@@ -10127,6 +10127,17 @@
       "default": "unknown",
       "purpose": "Control test focus pause in fb_present.c.",
       "area": "video",
+      "kind": "test-hook",
+      "review": true
+    },
+    {
+      "name": "RECOMP_TEST_FRAMECPU",
+      "files": [
+        "kit/source/game/src/recomp_manual.c:481"
+      ],
+      "default": "0",
+      "purpose": "Test only: a game frame slower than this many ms logs its wall time and the game thread's CPU time in it ([TEST-FCPU]), to tell work from waiting.",
+      "area": "perf",
       "kind": "test-hook",
       "review": true
     },
@@ -10423,7 +10434,7 @@
     {
       "name": "RECOMP_TEST_LENS_FREEZE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1911"
+        "kit/source/game/src/recomp_manual.c:1938"
       ],
       "default": "0.0",
       "purpose": "Control test lens freeze in recomp_manual.c.",
@@ -10445,8 +10456,8 @@
     {
       "name": "RECOMP_TEST_MISSION_INDEX",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1435",
-        "kit/source/game/src/recomp_manual.c:1467"
+        "kit/source/game/src/recomp_manual.c:1462",
+        "kit/source/game/src/recomp_manual.c:1494"
       ],
       "default": "unknown",
       "purpose": "Control test mission index in recomp_manual.c.",
@@ -10513,7 +10524,7 @@
     {
       "name": "RECOMP_TEST_PROFILE_FIX",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1452"
+        "kit/source/game/src/recomp_manual.c:1479"
       ],
       "default": "0",
       "purpose": "Test saves only: put campaign 0 back to a fully unlocked profile (all three difficulties, checkpoint 1).",
@@ -10524,7 +10535,7 @@
     {
       "name": "RECOMP_TEST_RAY_SORT_NAN",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1717"
+        "kit/source/game/src/recomp_manual.c:1744"
       ],
       "default": "unknown",
       "purpose": "Control test ray sort nan in recomp_manual.c.",
@@ -11016,7 +11027,7 @@
     {
       "name": "RECOMP_UNIMPL_TRAP",
       "files": [
-        "kit/source/game/src/recomp_manual.c:914"
+        "kit/source/game/src/recomp_manual.c:941"
       ],
       "default": "0",
       "purpose": "Control unimpl trap in recomp_manual.c.",
@@ -11258,7 +11269,7 @@
     {
       "name": "RECOMP_VTOL_SNAP_FIX",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1507"
+        "kit/source/game/src/recomp_manual.c:1534"
       ],
       "default": "1",
       "purpose": "Control vtol snap fix in recomp_manual.c.",
@@ -11280,7 +11291,7 @@
     {
       "name": "RECOMP_WATCHDOG_SECS",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1371",
+        "kit/source/game/src/recomp_manual.c:1398",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:1902"
       ],
       "default": "unknown",
