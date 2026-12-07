@@ -4,6 +4,25 @@ MechAssault 2 PC recompilation - changes
 You have version {{VERSION}} (build {{BUILD}}).
 
 
+1.2.5
+-----
+- Fixed the NeuroHack hijack with keyboard and mouse failing at the last
+  input: the extra answer time now applies only to your own prompts, so
+  the round keeps its original pace.
+- New field of view setting: add FieldOfView=100 (60 to 130 degrees
+  across the screen) under [Display] in pc_settings.ini. 0 keeps the
+  original view. Story cutscenes keep their original framing.
+- When a launcher such as RecompLauncher starts the game, the game now
+  also keeps its own dated log in the Logs folder.
+- A PresentPacing line in the install folder's pc_settings.ini is now
+  used when your own settings file has none, and the log says which file
+  the setting came from.
+- The installer now says so when Microsoft's C++ Build Tools fail to
+  install, with advice for error 1603, and after a second failure offers
+  to let you install them yourself. Send report also adds Microsoft's
+  own setup logs from that run.
+
+
 1.2.4
 -----
 - Fixed a freeze in Base War on Rush Hour with bots, when a building was
