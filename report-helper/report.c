@@ -734,6 +734,16 @@ static int own_log(const wchar_t *name) {
     for (int i = 0; i < 5; i++) if (!_wcsnicmp(name, own[i], wcslen(own[i]))) return 1;
     return 0;
 }
+/* 1.2.5: a launcher's capture of the game's output (RecompLauncher's mechassault2-pc-recomp.log) that holds only the line
+   naming the game's own dated log. It is the newest file on every launch; it must not take one of the three game-log places. */
+#define POINTER_LOG "[LOG] this run's log is "
+static int pointer_log(const Found *f) {
+    if (f->size >= 256) return 0;
+    Buf d = { 0 };
+    int is = read_file(f->path, &d, 0, NULL) && d.n >= sizeof POINTER_LOG - 1 && !memcmp(d.p, POINTER_LOG, sizeof POINTER_LOG - 1);
+    buf_free(&d);
+    return is;
+}
 
 static void cpu_brand(char *out, size_t n) {
     int r[4]; char b[49] = { 0 };
@@ -930,7 +940,7 @@ static int collect(Bundle *b, Buf *summary) {
     }
     for (int i = 0; i < nf && taken < 3; i++) {
         const wchar_t *bn = base_name(f[i].path);
-        if (own_log(bn) || (g.log[0] && !_wcsicmp(f[i].path, g.log))) continue;
+        if (own_log(bn) || (g.log[0] && !_wcsicmp(f[i].path, g.log)) || pointer_log(&f[i])) continue;
         w2u(bn, name8, sizeof name8);
         snprintf(arc, sizeof arc, "logs/%s", name8);
         add_text_file(b, arc, f[i].path, LOG_LIMIT);

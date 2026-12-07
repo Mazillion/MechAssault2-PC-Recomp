@@ -315,6 +315,20 @@ class SetupLogs(unittest.TestCase):
         self.assertEqual(got, {}); self.assertIn('no Microsoft setup logs (dd_*.log)', system)
 
 
+    def test_launcher_pointer_log_does_not_take_a_game_log_place(self):
+        """Issue #5: RecompLauncher's own capture holds only the [LOG] line once the game keeps its dated log; the report takes the
+        three newest real runs instead."""
+        self.put('mechassault2-pc-recomp.log', "[LOG] this run's log is 20261207-101500-4242.log in the game's Logs folder\n",
+                 age=-10, folder=self.logs)
+        for i, name in enumerate(('20261207-101500-4242.log', '20261207-100000-11.log', '20261207-090000-12.log', '20261206-090000-13.log')):
+            self.put(name, '[LAUNCH] build version=1.2.5\n[PACING] t=20\n', age=i * 600, folder=self.logs)
+        res, got, system = self.collect()
+        logs = sorted(n for n in res['members'] if n.startswith('logs/'))
+        self.assertEqual(logs, ['logs/20261207-090000-12.log', 'logs/20261207-100000-11.log', 'logs/20261207-101500-4242.log'])
+        self.assertTrue(precheck.pointer_log(self.logs / 'mechassault2-pc-recomp.log'))
+        self.assertFalse(precheck.pointer_log(self.logs / '20261207-101500-4242.log'))
+
+
 class HelperSetupLogs(SetupLogs):
     """The same through Report.exe (report-helper/report.c), when it is built."""
     def setUp(self):

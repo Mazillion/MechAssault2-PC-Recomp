@@ -1372,6 +1372,16 @@ def read_log_tail(path, limit):
     if cut and '\n' in text: text = text.split('\n', 1)[1]
     return text, cut
 
+POINTER_LOG = b"[LOG] this run's log is "
+
+def pointer_log(f):
+    """1.2.5: a launcher's capture of the game's output (RecompLauncher's mechassault2-pc-recomp.log) that holds only the line naming the
+    game's own dated log. It is the newest file on every launch; it must not take one of the three game-log places (report.c pointer_log)."""
+    try:
+        return f.stat().st_size < 256 and f.read_bytes().startswith(POINTER_LOG)
+    except OSError:
+        return False
+
 def collect_diagnostics(dest, out_dir, version='', kit_id='', gpus=None, include_dump=False, include_botrec=False, stage='', failure='', log_lines=None,
                         scrub=True, dump_limit=DUMP_LIMIT, max_bytes=None, text='', name_prefix='MA2-diagnostics', installing=False):
     r"""Write MA2-diagnostics-<time>.zip into out_dir with what a developer needs and nothing else (the window saves it in
@@ -1398,7 +1408,7 @@ def collect_diagnostics(dest, out_dir, version='', kit_id='', gpus=None, include
     live = local_dir() / 'pc_settings.ini'
     if live.is_file(): add_text('pc_settings.ini', live)
     else: notes.append('no pc_settings.ini yet (the game has not been started)')
-    game_logs = newest([f for f in logs.glob('*.log') if not f.name.startswith(own)], 3) if logs.is_dir() else []
+    game_logs = newest([f for f in logs.glob('*.log') if not f.name.startswith(own) and not pointer_log(f)], 3) if logs.is_dir() else []
     for f in game_logs: add_text('logs/' + f.name, f)
     if not game_logs: notes.append('no game logs found in %s' % logs)
     for pattern in ('install-*.log', 'installer-ui-*.log', 'buildtools-*.log', 'stub-*.log'):   # buildtools: the Systems page; stub: the exe's own start log
