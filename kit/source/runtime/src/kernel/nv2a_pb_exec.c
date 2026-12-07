@@ -125,7 +125,7 @@ const char *xbox_log_path(const char *path, char *out, size_t size);
 const char *xbox_log_pathw(const wchar_t *path, char *out, size_t size);
 void xbox_log_redact(char *text, size_t size);
 static struct {
-    int on, inited; double thresh_ms; LARGE_INTEGER freq;
+    int on, inited, all; double thresh_ms; LARGE_INTEGER freq;
     volatile LONG64 last_flip_q; volatile LONG64 mark_q; LONG64 base_q;
     volatile LONG serial;
     unsigned frames, over33, over50, over25, lines; double worst, worst_at; int reported;
@@ -138,6 +138,9 @@ int nv2a_hitch_enabled(void)
         const char *e=getenv("RECOMP_HITCH");
         s_hitch.inited=1;QueryPerformanceFrequency(&s_hitch.freq);s_hitch.base_q=hitch_q();
         if(e&&*e){s_hitch.on=1;s_hitch.thresh_ms=atof(e);if(s_hitch.thresh_ms<5)s_hitch.thresh_ms=25;}
+        /* RECOMP_HITCH_ALL=1: sample stalls all run long, not only in the 40 s after a match-start mark
+         * (campaign missions never set the mark). */
+        {const char *a=getenv("RECOMP_HITCH_ALL");s_hitch.all=s_hitch.on&&a&&*a&&*a!='0';}
     }
     return s_hitch.on;
 }
@@ -173,10 +176,10 @@ static DWORD WINAPI hitch_sampler(LPVOID unused)
     for(;;){
         Sleep(3);
         LONG64 lf=s_hitch.last_flip_q,m=s_hitch.mark_q;
-        if(!lf||!m)continue;
+        if(!lf||(!m&&!s_hitch.all))continue;
         if(lf!=seen){seen=lf;samples=0;continue;}
-        double rel=hitch_ms_since(m)/1000.0;
-        if(rel<0||rel>40.0)continue;
+        double rel=m?hitch_ms_since(m)/1000.0:hitch_ms_since(s_hitch.base_q)/1000.0;
+        if(m&&!s_hitch.all&&(rel<0||rel>40.0))continue;
         double stalled=hitch_ms_since(lf);
         if(samples>=14||stalled<s_hitch.thresh_ms+samples*35.0)continue;
         int o=0;
@@ -247,7 +250,7 @@ static void hitch_flip(void)
         fprintf(stderr,"[HITCH-SUM] window=10s frames=%u worst=%.1fms at=%.2fs over25=%u over33=%u over50=%u\n",
                 s_hitch.frames,s_hitch.worst,s_hitch.worst_at,s_hitch.over25,s_hitch.over33,s_hitch.over50);
     }
-    if(dt>=s_hitch.thresh_ms&&s_hitch.lines<400&&(!m||rel<40.0)){
+    if(dt>=s_hitch.thresh_ms&&s_hitch.lines<400&&(!m||rel<40.0||s_hitch.all)){
         char line[1024];unsigned used=0;
         used+=snprintf(line+used,sizeof line-used,"[HITCH] abs=%.0fms t=%+.3fs dt=%.1fms frame=%llu",hitch_ms_since(s_hitch.base_q),rel,dt,frame_no);
         for(unsigned i=0;i<NV2A_CPU_PHASE_COUNT&&used<sizeof line-80;i++){
