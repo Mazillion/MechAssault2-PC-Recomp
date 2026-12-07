@@ -142,13 +142,34 @@ static char g_log_path[PC_PATH_BYTES]; /* this run's log file (W-06a crash box) 
  * writes its own log unless a harness started it (RECOMP_SAVE_DIR: tools/game_run.py, the ma2 MCP tools and the
  * installer's shader seed harvest set it and read the redirected stream). The redirected stream gets one line naming
  * the log file. RECOMP_WINE_LOG_FILE=0: follow the redirect.
- * 1.2.5 (issue #5): the same on Windows. RecompLauncher sends stderr to its own mechassault2-pc-recomp.log in the
- * Logs folder and rewrites it on every launch, so a player who started from it had no dated logs: report 64G4GA held
- * one 40 s run, and the runs the player was asked about were gone. */
+ * 1.2.5 (issue #5): on Windows too when stderr is a file in the game's own Logs folder. RecompLauncher sends stderr
+ * to its own mechassault2-pc-recomp.log there and rewrites it on every launch, so a player who started from it had no
+ * dated logs: report 64G4GA held one 40 s run, and the runs the player was asked about were gone. Any other redirect
+ * on Windows (a pipe, or a file elsewhere: release.py's audio check, scripts) is still followed. */
+static int stderr_in_own_logs(void)
+{
+    WCHAR dir[MAX_PATH + 32], err[1024], logs[1024];
+    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", dir, MAX_PATH);
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    if (!n || n >= MAX_PATH || !h || h == INVALID_HANDLE_VALUE || GetFileType(h) != FILE_TYPE_DISK) return 0;
+    wcscat(dir, L"\\MechAssault2\\Logs");
+    DWORD a = GetFinalPathNameByHandleW(h, err, 1024, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (!a || a >= 1024) return 0;
+    HANDLE d = CreateFileW(dir, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (d == INVALID_HANDLE_VALUE) return 0;
+    DWORD b = GetFinalPathNameByHandleW(d, logs, 1024, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    CloseHandle(d);
+    WCHAR *slash = wcsrchr(err, L'\\');
+    if (!b || b >= 1024 || !slash) return 0;
+    *slash = 0;
+    return _wcsicmp(err, logs) == 0;
+}
 static int own_log_when_redirected(void)
 {
     const char *e = getenv("RECOMP_WINE_LOG_FILE");
-    return !getenv("RECOMP_SAVE_DIR") && !(e && *e == '0');
+    if (getenv("RECOMP_SAVE_DIR") || (e && *e == '0')) return 0;
+    return pc_wine() || stderr_in_own_logs();
 }
 static void configure_logging(void)
 {

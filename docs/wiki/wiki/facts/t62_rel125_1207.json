@@ -140,14 +140,14 @@
    "related": [
     "RECOMP_SAVE_DIR"
    ],
-   "fact": "RecompLauncher redirects stderr to mechassault2-pc-recomp.log in the Logs folder and rewrites it every launch, so on Windows a launcher run left no dated log (report 64G4GA). configure_logging now writes the dated log whenever output is redirected, unless RECOMP_SAVE_DIR is set (test harnesses) or RECOMP_WINE_LOG_FILE=0; the redirect gets one [LOG] line naming it. The [PACING] line also names where PresentPacing came from; the install folder's pc_settings.ini is read when the user's has no value.",
+   "fact": "RecompLauncher redirects stderr to mechassault2-pc-recomp.log in the Logs folder and rewrites it every launch, so on Windows a launcher run left no dated log (report 64G4GA). configure_logging now also writes the dated log on Windows when stderr is a file directly in %LOCALAPPDATA%\\MechAssault2\\Logs (stderr_in_own_logs compares final paths), unless RECOMP_SAVE_DIR is set (test harnesses) or RECOMP_WINE_LOG_FILE=0; the redirect gets one [LOG] line naming it. Any other Windows redirect (a pipe, or a file elsewhere) is still followed: the first version took every redirect and release.py's audio_ab check, which reads the game's stderr from a file, saw only the [LOG] line (tests/game/own_log_test.c). The [PACING] line also names where PresentPacing came from; the install folder's pc_settings.ini is read when the user's has no value.",
    "how_to_use": "",
    "status": "current",
    "confidence": "code-confirmed",
    "source": [
     {
      "file": "kit/source/game/src/main.c",
-     "line": 142
+     "line": 148
     }
    ],
    "tags": [

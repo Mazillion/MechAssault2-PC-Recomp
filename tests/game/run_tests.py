@@ -42,6 +42,8 @@ TESTS = {
                           'NV2A_PCRTC_INTR_VBLANK', 'NV2A_VECTOR', 'kernel_vblank_tick'])]),
     'xc_crypto_test': ([RT / 'kernel' / 'kernel_crypto.c'], '', '/O1'),
     'draw_distance_test': ([GAME / 'pc_draw_distance.c'], '', '/O1'),
+    # 1.2.5: own dated log only when stderr is a file in our Logs folder (RecompLauncher), not for other redirects
+    'own_log_test': ([], 'user32.lib', '/O1', [(GAME / 'main.c', ['stderr_in_own_logs'])]),
 }
 
 
