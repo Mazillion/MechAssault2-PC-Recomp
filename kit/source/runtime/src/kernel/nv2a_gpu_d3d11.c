@@ -2991,9 +2991,28 @@ static int present_pacing_mode(void)
             "wait before Present, the game clock steps by display time",
             "wait before Present, the game clock steps by display time, cadence locked to the display"};
         int source=PC_SWITCH_DEFAULT;
+        const char *from=NULL;
         mode=pc_switch_ex("RECOMP_PRESENT_PACING","Render","PresentPacing",PRESENT_PACING_DEFAULT,&source);
         if(mode<0 || mode>4 || (mode==2 && source!=PC_SWITCH_ENV)){mode=PRESENT_PACING_DEFAULT;source=PC_SWITCH_DEFAULT;}
-        fprintf(stderr,"[PACING] wait=%s (%s): %s\n",names[mode],pc_switch_source_name(source),texts[mode]);
+        if(source==PC_SWITCH_DEFAULT) {
+            /* 1.2.5 (report 64G4GA): the player set PresentPacing, but the game's own settings file had no such line
+             * and the log said "(default)". The install folder's pc_settings.ini is only the first-launch template
+             * (the game reads and saves %LOCALAPPDATA%\MechAssault2\pc_settings.ini), so a line added there did
+             * nothing. A PresentPacing line there is now used when the game's own file has none, and the log says
+             * which file it came from. */
+            char path[MAX_PATH+32],value[32];
+            DWORD n=GetModuleFileNameA(NULL,path,MAX_PATH);
+            char *slash=n && n<MAX_PATH?strrchr(path,'\\'):NULL;
+            if(slash) {
+                int v;char *end;
+                strcpy(slash+1,"pc_settings.ini");
+                GetPrivateProfileStringA("Render","PresentPacing","",value,sizeof(value),path);
+                v=(int)strtol(value,&end,10);
+                if(value[0] && end!=value && (v==0 || v==1 || v==3 || v==4)){mode=v;from="the install folder's pc_settings.ini";}
+                else if(value[0])fprintf(stderr,"[PACING] the install folder's pc_settings.ini has PresentPacing=%s, which is not 0, 1, 3 or 4: not used\n",value);
+            }
+        }
+        fprintf(stderr,"[PACING] wait=%s (%s): %s\n",names[mode],from?from:pc_switch_source_name(source),texts[mode]);
     }
     return mode;
 }

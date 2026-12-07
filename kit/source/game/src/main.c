@@ -139,13 +139,16 @@ static char g_log_path[PC_PATH_BYTES]; /* this run's log file (W-06a crash box) 
  * programs too (dlls/ntdll/unix/env.c get_initial_console). Steam (the journal), Lutris, Heroic, umu, RecompLauncher
  * and PROTON_LOG=1 hand the game a pipe or a file there, which looked like a test harness redirect: the game wrote no
  * log of its own, so a crash, freeze or "Report a problem" report from Proton had no game log. Under Wine the game now
- * writes its own log unless a harness started it (RECOMP_SAVE_DIR: tools/game_run.py and the installer's shader seed
- * harvest set it and read the redirected stream). The redirected stream gets one line naming the log file.
- * RECOMP_WINE_LOG_FILE=0: follow the redirect as on Windows. Windows never takes this path. */
-static int wine_own_log(void)
+ * writes its own log unless a harness started it (RECOMP_SAVE_DIR: tools/game_run.py, the ma2 MCP tools and the
+ * installer's shader seed harvest set it and read the redirected stream). The redirected stream gets one line naming
+ * the log file. RECOMP_WINE_LOG_FILE=0: follow the redirect.
+ * 1.2.5 (issue #5): the same on Windows. RecompLauncher sends stderr to its own mechassault2-pc-recomp.log in the
+ * Logs folder and rewrites it on every launch, so a player who started from it had no dated logs: report 64G4GA held
+ * one 40 s run, and the runs the player was asked about were gone. */
+static int own_log_when_redirected(void)
 {
     const char *e = getenv("RECOMP_WINE_LOG_FILE");
-    return pc_wine() && !getenv("RECOMP_SAVE_DIR") && !(e && *e == '0');
+    return !getenv("RECOMP_SAVE_DIR") && !(e && *e == '0');
 }
 static void configure_logging(void)
 {
@@ -158,7 +161,7 @@ static void configure_logging(void)
         freopen("CONOUT$", "w", stderr);
         freopen("CONIN$", "r", stdin);
     } else if ((out_type != FILE_TYPE_DISK && out_type != FILE_TYPE_PIPE &&
-                err_type != FILE_TYPE_DISK && err_type != FILE_TYPE_PIPE) || wine_own_log()) {
+                err_type != FILE_TYPE_DISK && err_type != FILE_TYPE_PIPE) || own_log_when_redirected()) {
         char directory[PC_PATH_BYTES], path[PC_PATH_BYTES];
         DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", directory, sizeof(directory));
         if ((!n || n >= sizeof(directory)) && !pc_exe_directory(directory, sizeof(directory))) directory[0] = 0;
@@ -175,8 +178,8 @@ static void configure_logging(void)
             snprintf(path, sizeof(path), "%s\\%04u%02u%02u-%02u%02u%02u-%lu.log", directory,
                 now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
                 GetCurrentProcessId());
-            if (err_type == FILE_TYPE_DISK || err_type == FILE_TYPE_PIPE) {   /* Wine/Proton (wine_own_log) */
-                fprintf(stderr, "[LOG] Wine/Proton: this run's log is %s in the game's Logs folder\n", strrchr(path, '\\') + 1);
+            if (err_type == FILE_TYPE_DISK || err_type == FILE_TYPE_PIPE) {   /* a launcher's redirect (own_log_when_redirected) */
+                fprintf(stderr, "[LOG] this run's log is %s in the game's Logs folder\n", strrchr(path, '\\') + 1);
                 fflush(stderr);
             }
             freopen(path, "w", stderr);
