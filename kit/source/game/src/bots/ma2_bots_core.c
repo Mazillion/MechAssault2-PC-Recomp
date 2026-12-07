@@ -5545,6 +5545,10 @@ static void test_tap(int vk)
     HWND h = (HWND)xbox_FramebufferWindowHandle();
     if (h && (vk == PC_VK_WHEEL_UP || vk == PC_VK_WHEEL_DOWN))   /* 1.2.2: a wheel binding: one notch, as the mouse sends it */
         PostMessageA(h, WM_MOUSEWHEEL, MAKEWPARAM(0, vk == PC_VK_WHEEL_UP ? WHEEL_DELTA : -WHEEL_DELTA), 0);
+    else if (h && (vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON)) {   /* 1.2.5: a mouse button binding, as the mouse sends it */
+        UINT dn = vk == VK_LBUTTON ? WM_LBUTTONDOWN : vk == VK_RBUTTON ? WM_RBUTTONDOWN : WM_MBUTTONDOWN;
+        PostMessageA(h, dn, 0, 0); PostMessageA(h, dn + 1, 0, 0);
+    }
     else if (h && (vk == VK_XBUTTON1 || vk == VK_XBUTTON2)) {   /* Mouse 4 / 5: the button messages a mouse sends */
         WPARAM b = MAKEWPARAM(0, vk == VK_XBUTTON1 ? XBUTTON1 : XBUTTON2);
         PostMessageA(h, WM_XBUTTONDOWN, b, 0); PostMessageA(h, WM_XBUTTONUP, b, 0);
@@ -6309,14 +6313,33 @@ void ma2_bot_player_tick(uint32_t player)
                     static uint8_t last_req; static double cue_t, tap_t;
                     uint8_t req = (uint8_t)(p->qte_required & 0x7F), miss = (uint8_t)(req & ~p->qte_pressed & 0x7F);
                     if (req != last_req) { last_req = req; cue_t = w->time; }
+                    {   /* 1.2.5 (QLCI35 "fails on the last input"): every change of the human's minigame state, one line */
+                        uint32_t q = MEM32(p->actor + 0x274);
+                        static uint32_t lq; static uint8_t lr, lf, lp;
+                        if (gva_ok(q, 0xC8) && (q != lq || MEM8(q) != lr || MEM8(q + 1) != lf || MEM8(q + 0x20) != lp)) {
+                            lq = q; lr = MEM8(q); lf = MEM8(q + 1); lp = MEM8(q + 0x20);
+                            fprintf(stderr, "[TEST-QTE] t=%.3f q=%08X req=%02X flags=%02X pressed=%02X window=%.3f gap=%.3f stage=%u prog=%.3f/%.3f opp=%.3f\n",
+                                    w->time, q, lr, lf, lp, MEMF(q + 4), MEMF(q + 8), MEM32(q + 0xC), MEMF(q + 0x18), MEMF(q + 0xA8), p->qte_opp_progress);
+                        }
+                    }
                     {   /* test-only: the race is decided for the human (his bar +0x18 set to its target +0xA8, the
                          * clamped 'Mech's held at 0) so the game's own completion path runs every time */
                         uint32_t hq = MEM32(p->actor + 0x274), oa = p->clamped_to ? p->clamped_to : t->actor;
                         uint32_t tq = gva_ok(oa, 0x280) ? MEM32(oa + 0x274) : 0;
-                        if (gva_ok(tq, 0xC8)) MEMF(tq + 0x18) = 0.f;
+                        static int oppfree = -1; if (oppfree < 0) oppfree = env_on("RECOMP_TEST_HIJACK_OPPFREE");   /* 1.2.5: the opponent's bar as it plays */
+                        if (gva_ok(tq, 0xC8) && !oppfree) MEMF(tq + 0x18) = 0.f;
+                        if (oppfree && gva_ok(tq, 0xC8)) {   /* its bar and cue every change */
+                            static float lop = -1.f; static uint8_t lor, lof;
+                            if (MEMF(tq + 0x18) != lop || MEM8(tq) != lor || MEM8(tq + 1) != lof) {
+                                lop = MEMF(tq + 0x18); lor = MEM8(tq); lof = MEM8(tq + 1);
+                                fprintf(stderr, "[TEST-QTE] t=%.3f opp q=%08X req=%02X flags=%02X window=%.3f bar=%.3f/%.3f dt=%.4f\n",
+                                        w->time, tq, lor, lof, MEMF(tq + 4), lop, MEMF(tq + 0xA8), w->dt);
+                            }
+                        }
                         static double q0; static uint32_t q0_hq;   /* like a player: the bar fills after ~3 s of the round */
                         if (hq != q0_hq) { q0_hq = hq; q0 = w->time; }
-                        if (gva_ok(hq, 0xC8) && MEMF(hq + 0xA8) > 0.f && w->time - q0 >= 3.0) MEMF(hq + 0x18) = MEMF(hq + 0xA8);
+                        static int nofill = -1; if (nofill < 0) nofill = env_on("RECOMP_TEST_HIJACK_NOFILL");   /* 1.2.5: the round as it plays */
+                        if (!nofill && gva_ok(hq, 0xC8) && MEMF(hq + 0xA8) > 0.f && w->time - q0 >= 3.0) MEMF(hq + 0x18) = MEMF(hq + 0xA8);
                     }
                     static const struct { uint8_t bit; int act, def; } km[] = {
                         { 4, PC_A, VK_SPACE }, { 1, PC_X, 'R' }, { 2, PC_Y, 'Q' }, { 0x40, PC_B, 'F' },
@@ -6332,8 +6355,19 @@ void ma2_bot_player_tick(uint32_t player)
                             fprintf(stderr, "[TEST-HIJACK] t=%.1f wrong button %02X for cue %02X\n", w->time, km[k].bit, req); break;
                         }
                     }
-                    if (miss && w->time - cue_t >= 0.12 && w->time - tap_t >= 0.1 && w->time - wrong_t >= 0.8)
-                        for (int k = 0; k < 6; k++) if (miss & km[k].bit) { test_tap(pc_binding_get((enum PcBinding)km[k].act, km[k].def)); tap_t = w->time; break; }
+                    /* RECOMP_TEST_HIJACK_PROMPT=1 (1.2.5, QLCI35): a trigger cue is answered with the key its prompt shows
+                     * (alt fire / fire, pc_gui_bridge qte_sprite), not the trigger binding, and each cue only after
+                     * RECOMP_TEST_HIJACK_DELAY s (default 0.12), as a player reading the prompt would. */
+                    static int prompt = -1; static double delay = 0.12;
+                    if (prompt < 0) { const char *dv = getenv("RECOMP_TEST_HIJACK_DELAY"); prompt = env_on("RECOMP_TEST_HIJACK_PROMPT"); if (dv) delay = atof(dv); }
+                    if (miss && w->time - cue_t >= delay && w->time - tap_t >= 0.1 && w->time - wrong_t >= 0.8)
+                        for (int k = 0; k < 6; k++) if (miss & km[k].bit) {
+                            int vk = pc_binding_get((enum PcBinding)km[k].act, km[k].def);
+                            if (prompt && km[k].bit == 0x10) vk = pc_binding_get(PC_MOUSE_ALT_FIRE, VK_RBUTTON);
+                            if (prompt && km[k].bit == 0x20) vk = pc_binding_get(PC_MOUSE_FIRE, VK_LBUTTON);
+                            fprintf(stderr, "[TEST-QTE] t=%.3f tap %02X with key %d for cue %02X\n", w->time, km[k].bit, vk, req);
+                            test_tap(vk); tap_t = w->time; break;
+                        }
                 }
                 if (w->time - hlog > 1.0) { hlog = w->time; fprintf(stderr, "[TEST-HIJACK] t=%.1f step %d 'Mech %08X %.1f m qte=%d prog=%.2f opp=%.2f\n", w->time, st, t->actor, d, p->qte_active, p->qte_progress, p->qte_opp_progress); }
                 break;
@@ -6344,6 +6378,45 @@ void ma2_bot_player_tick(uint32_t player)
                 if (!p->is_bot || p->kind != MA2_KIND_VTOL || !gva_ok(p->actor, 0x190)) continue;
                 if ((int)MEM32(p->actor + 0x184) > 5) MEM32(p->actor + 0x184) = 5;
             }
+        /* RECOMP_TEST_VTOL_HITWATCH=1 (1.2.5, report QLCI35 "VTOLs speed away when shot"; env-only, default off): for
+         * every VTOL a player flies, each health drop starts a 2 s watch that prints [TEST-VHIT] with the speed just
+         * before the hit and the peak and end speeds after it, so runs at different FrameLimits can be compared. */
+        static int hitwatch = -1;
+        if (hitwatch < 0) hitwatch = env_on("RECOMP_TEST_VTOL_HITWATCH");
+        if (index == 0 && hitwatch) {
+            static struct { uint32_t actor; float hp, sp_before, peak, hp_before, cpeak, cbefore; Ma2Vec3 p0; double t0; int watching; } hw[16];
+            for (int i = 0; i < w->nplayers; i++) {
+                const Ma2PlayerView *p = &w->players[i];
+                int slot = -1;
+                if (p->kind != MA2_KIND_VTOL || !p->actor || !p->alive) continue;
+                for (int k = 0; k < 16; k++) if (hw[k].actor == p->actor) slot = k;
+                if (slot < 0) for (int k = 0; k < 16 && slot < 0; k++) if (!hw[k].actor) { slot = k; hw[k].actor = p->actor; hw[k].hp = p->hp; hw[k].watching = 0; }
+                if (slot < 0) continue;
+                {
+                    float sp = sqrtf(p->vel.x * p->vel.x + p->vel.y * p->vel.y + p->vel.z * p->vel.z), csp = -1.f;
+                    {   /* the flight component's own velocity (actor+0x8C, +0x50) */
+                        uint32_t comp = MEM32(p->actor + 0x8C);
+                        if (gva_ok(comp, 0x60)) csp = sqrtf(MEMF(comp + 0x50) * MEMF(comp + 0x50) + MEMF(comp + 0x54) * MEMF(comp + 0x54) + MEMF(comp + 0x58) * MEMF(comp + 0x58));
+                    }
+                    if (p->hp < hw[slot].hp - 0.5f && !hw[slot].watching) {
+                        hw[slot].watching = 1; hw[slot].t0 = w->time; hw[slot].hp_before = hw[slot].hp; hw[slot].peak = sp;
+                        hw[slot].cpeak = csp; hw[slot].p0 = p->pos;
+                    }
+                    if (hw[slot].watching) {
+                        if (sp > hw[slot].peak) hw[slot].peak = sp;
+                        if (csp > hw[slot].cpeak) hw[slot].cpeak = csp;
+                        if (w->time - hw[slot].t0 >= 2.0) {
+                            float dx = p->pos.x - hw[slot].p0.x, dy = p->pos.y - hw[slot].p0.y, dz = p->pos.z - hw[slot].p0.z;
+                            fprintf(stderr, "[TEST-VHIT] t=%.1f vtol=%08X bot=%d hp %.0f->%.0f of %.0f speed before %.1f peak %.1f after2s %.1f m/s moved %.1f m in %.2f s comp before %.1f peak %.1f dt=%.4f\n",
+                                    hw[slot].t0, p->actor, p->is_bot, hw[slot].hp_before, p->hp, p->hp_max, hw[slot].sp_before, hw[slot].peak, sp,
+                                    sqrtf(dx * dx + dy * dy + dz * dz), (float)(w->time - hw[slot].t0), hw[slot].cbefore, hw[slot].cpeak, w->dt);
+                            hw[slot].watching = 0;
+                        }
+                    } else { hw[slot].sp_before = sp; hw[slot].cbefore = csp; }
+                    hw[slot].hp = p->hp;
+                }
+            }
+        }
         /* RECOMP_TEST_VTOL_HURT="first:period:frac" (W6 push, env-only test hook, default off): from `first` s, and then
          * every `period` s per bot VTOL, its health is set to frac of its maximum (actor+0x184) -- it goes for the helipad
          * (heal_at is 0.20-0.45), so the pad run can be timed ([C7] vtpad) without waiting for a fight to wound it. */

@@ -3,8 +3,8 @@
     {
       "name": "RECOMP_AC97_READY",
       "files": [
-        "kit/source/game/src/main.c:1270",
-        "kit/source/game/src/main.c:342",
+        "kit/source/game/src/main.c:1273",
+        "kit/source/game/src/main.c:345",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:2906"
       ],
       "default": "1",
@@ -40,7 +40,7 @@
       "name": "RECOMP_ALLOW_MULTI",
       "files": [
         "kit/source/game/src/ma2_startup_policy.h:23",
-        "kit/source/game/src/main.c:623"
+        "kit/source/game/src/main.c:626"
       ],
       "default": "0",
       "purpose": "Control allow multi in ma2_startup_policy.h.",
@@ -106,7 +106,7 @@
     {
       "name": "RECOMP_APU_DSP_PARAMS",
       "files": [
-        "kit/source/game/src/main.c:1166",
+        "kit/source/game/src/main.c:1169",
         "kit/source/runtime/src/apu/native/dsp_native.c:56"
       ],
       "default": "0",
@@ -118,7 +118,7 @@
     {
       "name": "RECOMP_APU_DSP_THREAD",
       "files": [
-        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1410"
+        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1419"
       ],
       "default": "unknown",
       "purpose": "Control apu dsp thread in apu_dsp_runtime.c.",
@@ -140,7 +140,7 @@
     {
       "name": "RECOMP_APU_FRAME_CAPTURE",
       "files": [
-        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1411",
+        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1420",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:776",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:797"
       ],
@@ -264,7 +264,7 @@
     {
       "name": "RECOMP_APU_PIPELINE_CAPTURE",
       "files": [
-        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1410",
+        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1419",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:538",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:555"
       ],
@@ -354,7 +354,7 @@
     {
       "name": "RECOMP_APU_THREADS",
       "files": [
-        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1276"
+        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1285"
       ],
       "default": "3",
       "purpose": "Override [Audio] Threads pipeline switch.",
@@ -409,7 +409,7 @@
     {
       "name": "RECOMP_ASYNC_IO",
       "files": [
-        "kit/source/game/src/main.c:275",
+        "kit/source/game/src/main.c:278",
         "kit/source/runtime/src/kernel/kernel_bridge.c:3979"
       ],
       "default": "1",
@@ -432,7 +432,7 @@
     {
       "name": "RECOMP_AUDIO_CAPTURE",
       "files": [
-        "kit/source/runtime/src/apu/apu_core.c:431"
+        "kit/source/runtime/src/apu/apu_core.c:432"
       ],
       "default": "unknown",
       "purpose": "Control audio capture in apu_core.c.",
@@ -465,7 +465,7 @@
     {
       "name": "RECOMP_AUDIO_OUTPUT_CHECK",
       "files": [
-        "kit/source/runtime/src/apu/apu_core.c:592",
+        "kit/source/runtime/src/apu/apu_core.c:593",
         "kit/source/runtime/src/apu/apu_xaudio2.c:316"
       ],
       "default": "1",
@@ -489,7 +489,7 @@
       "name": "RECOMP_AUDIO_SILENT",
       "files": [
         "kit/source/game/src/scenario/ma2_scenario_audio.cpp:84",
-        "kit/source/runtime/src/apu/apu_core.c:430"
+        "kit/source/runtime/src/apu/apu_core.c:431"
       ],
       "default": "unknown",
       "purpose": "Control audio silent in ma2_scenario_audio.cpp.",
@@ -501,9 +501,9 @@
       "name": "RECOMP_AUDIO_STATS",
       "files": [
         "kit/source/game/src/recomp_manual.c:38",
-        "kit/source/runtime/src/apu/apu_core.c:568",
+        "kit/source/runtime/src/apu/apu_core.c:569",
         "kit/source/runtime/src/apu/apu_dsp.c:217",
-        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1491",
+        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1500",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:157",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:955",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:992",
@@ -540,10 +540,10 @@
     {
       "name": "RECOMP_AUDIO_VOLUME",
       "files": [
-        "kit/source/game/src/main.c:343",
+        "kit/source/game/src/main.c:346",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:513",
-        "kit/source/runtime/src/apu/apu_core.c:512"
+        "kit/source/runtime/src/apu/apu_core.c:513"
       ],
       "default": "100",
       "purpose": "Override [Audio] Volume setting from environment.",
@@ -565,7 +565,7 @@
     {
       "name": "RECOMP_AUDIO_WAIT_STATS",
       "files": [
-        "kit/source/runtime/src/apu/apu_core.c:1108"
+        "kit/source/runtime/src/apu/apu_core.c:1132"
       ],
       "default": "unknown",
       "purpose": "Control audio wait stats in apu_core.c.",
@@ -764,7 +764,7 @@
     {
       "name": "RECOMP_BOT_BA_ANIM_DIAG",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5979"
+        "kit/source/game/src/bots/ma2_bots_core.c:5983"
       ],
       "default": "0",
       "purpose": "Control bot ba anim diag in ma2_bots_core.c.",
@@ -775,7 +775,7 @@
     {
       "name": "RECOMP_BOT_BA_ANIM_DUMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5992"
+        "kit/source/game/src/bots/ma2_bots_core.c:5996"
       ],
       "default": "0",
       "purpose": "every live float of the body and its component",
@@ -1951,12 +1951,12 @@
         "kit/source/game/src/bots/ma2_bots_core.c:4912",
         "kit/source/game/src/bots/ma2_bots_core.c:5229",
         "kit/source/game/src/bots/ma2_bots_core.c:5513",
-        "kit/source/game/src/bots/ma2_bots_core.c:5631",
-        "kit/source/game/src/bots/ma2_bots_core.c:5637",
-        "kit/source/game/src/bots/ma2_bots_core.c:6375",
-        "kit/source/game/src/bots/ma2_bots_core.c:6399",
-        "kit/source/game/src/bots/ma2_bots_core.c:6480",
-        "kit/source/game/src/bots/ma2_bots_core.c:6483",
+        "kit/source/game/src/bots/ma2_bots_core.c:5635",
+        "kit/source/game/src/bots/ma2_bots_core.c:5641",
+        "kit/source/game/src/bots/ma2_bots_core.c:6448",
+        "kit/source/game/src/bots/ma2_bots_core.c:6472",
+        "kit/source/game/src/bots/ma2_bots_core.c:6553",
+        "kit/source/game/src/bots/ma2_bots_core.c:6556",
         "kit/source/game/src/bots/ma2_bots_core.c:812",
         "kit/source/game/src/bots/ma2_bots_core.c:903",
         "kit/source/game/src/bots/ma2_bots_core.c:922",
@@ -2953,7 +2953,7 @@
     {
       "name": "RECOMP_BOT_FPROBE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5738"
+        "kit/source/game/src/bots/ma2_bots_core.c:5742"
       ],
       "default": "unknown",
       "purpose": "Control bot fprobe in ma2_bots_core.c.",
@@ -4455,7 +4455,7 @@
     {
       "name": "RECOMP_BOT_PERF",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5599"
+        "kit/source/game/src/bots/ma2_bots_core.c:5603"
       ],
       "default": "0",
       "purpose": "Control bot perf in ma2_bots_core.c.",
@@ -5671,7 +5671,7 @@
     {
       "name": "RECOMP_BOT_STALLPROBE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5775"
+        "kit/source/game/src/bots/ma2_bots_core.c:5779"
       ],
       "default": "0",
       "purpose": "Control bot stallprobe in ma2_bots_core.c.",
@@ -5962,7 +5962,7 @@
     {
       "name": "RECOMP_BOT_TEST_FREEZE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5616"
+        "kit/source/game/src/bots/ma2_bots_core.c:5620"
       ],
       "default": "unknown",
       "purpose": "test hook RECOMP_BOT_TEST_FREEZE=\"at:ms\": hold the game thread once (freeze watchdog tests)",
@@ -5973,7 +5973,7 @@
     {
       "name": "RECOMP_BOT_TEST_JUMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5607"
+        "kit/source/game/src/bots/ma2_bots_core.c:5611"
       ],
       "default": "unknown",
       "purpose": "test hook RECOMP_BOT_TEST_JUMP=\"at:add\": advance the game clock once (match-end flow tests)",
@@ -5984,7 +5984,7 @@
     {
       "name": "RECOMP_BOT_TEST_KEEPALIVE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5804"
+        "kit/source/game/src/bots/ma2_bots_core.c:5808"
       ],
       "default": "0",
       "purpose": "Control bot test keepalive in ma2_bots_core.c.",
@@ -5995,7 +5995,7 @@
     {
       "name": "RECOMP_BOT_TEST_LOWHP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5727"
+        "kit/source/game/src/bots/ma2_bots_core.c:5731"
       ],
       "default": "unknown",
       "purpose": "Control bot test lowhp in ma2_bots_core.c.",
@@ -6006,7 +6006,7 @@
     {
       "name": "RECOMP_BOT_TEST_PARK",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6449"
+        "kit/source/game/src/bots/ma2_bots_core.c:6522"
       ],
       "default": "0",
       "purpose": "Control bot test park in ma2_bots_core.c.",
@@ -7023,7 +7023,7 @@
     {
       "name": "RECOMP_BUTTON_PROMPTS",
       "files": [
-        "kit/source/game/src/main.c:336",
+        "kit/source/game/src/main.c:339",
         "kit/source/game/src/pc_native_settings.cpp:2230"
       ],
       "default": "0",
@@ -7047,8 +7047,8 @@
     {
       "name": "RECOMP_CACHE_NAMESPACE",
       "files": [
-        "kit/source/game/src/main.c:1171",
-        "kit/source/game/src/pc_storage.c:651",
+        "kit/source/game/src/main.c:1174",
+        "kit/source/game/src/pc_storage.c:660",
         "kit/source/runtime/src/kernel/kernel_path.c:489"
       ],
       "default": "1",
@@ -7060,7 +7060,7 @@
     {
       "name": "RECOMP_CACHE_PRUNE",
       "files": [
-        "kit/source/game/src/pc_storage.c:651"
+        "kit/source/game/src/pc_storage.c:660"
       ],
       "default": "1",
       "purpose": "Control cache prune in pc_storage.c.",
@@ -7082,7 +7082,7 @@
     {
       "name": "RECOMP_CINEMATIC_FPS",
       "files": [
-        "kit/source/game/src/ma2_cinematic.c:97"
+        "kit/source/game/src/ma2_cinematic.c:98"
       ],
       "default": "60",
       "purpose": "Override [Display] CinematicFrameCap cinematic setting from environment.",
@@ -7093,7 +7093,7 @@
     {
       "name": "RECOMP_CINEMATIC_MODE",
       "files": [
-        "kit/source/game/src/ma2_cinematic.c:122"
+        "kit/source/game/src/ma2_cinematic.c:123"
       ],
       "default": "unknown",
       "purpose": "Control cinematic mode in ma2_cinematic.c.",
@@ -7104,7 +7104,7 @@
     {
       "name": "RECOMP_CINEMATIC_VIEW",
       "files": [
-        "kit/source/game/src/ma2_cinematic.c:96"
+        "kit/source/game/src/ma2_cinematic.c:97"
       ],
       "default": "PC_CINEMATIC_FILL",
       "purpose": "Override [Display] CinematicView cinematic setting from environment.",
@@ -7115,8 +7115,8 @@
     {
       "name": "RECOMP_CINE_TRACE",
       "files": [
-        "kit/source/game/src/ma2_cinematic.c:174",
-        "kit/source/game/src/ma2_cinematic.c:296"
+        "kit/source/game/src/ma2_cinematic.c:175",
+        "kit/source/game/src/ma2_cinematic.c:331"
       ],
       "default": "0",
       "purpose": "Control cine trace in ma2_cinematic.c.",
@@ -7127,7 +7127,7 @@
     {
       "name": "RECOMP_CINE_TRACE_STEP",
       "files": [
-        "kit/source/game/src/ma2_cinematic.c:174"
+        "kit/source/game/src/ma2_cinematic.c:175"
       ],
       "default": "unknown",
       "purpose": "Control cine trace step in ma2_cinematic.c.",
@@ -7138,7 +7138,7 @@
     {
       "name": "RECOMP_CINE_TRACE_SUB",
       "files": [
-        "kit/source/game/src/ma2_cinematic.c:199"
+        "kit/source/game/src/ma2_cinematic.c:200"
       ],
       "default": "unknown",
       "purpose": "Control cine trace sub in ma2_cinematic.c.",
@@ -7149,7 +7149,7 @@
     {
       "name": "RECOMP_CINE_TRACE_UID",
       "files": [
-        "kit/source/game/src/ma2_cinematic.c:199"
+        "kit/source/game/src/ma2_cinematic.c:200"
       ],
       "default": "unknown",
       "purpose": "Control cine trace uid in ma2_cinematic.c.",
@@ -7182,7 +7182,7 @@
     {
       "name": "RECOMP_CONSOLE",
       "files": [
-        "kit/source/game/src/main.c:154"
+        "kit/source/game/src/main.c:157"
       ],
       "default": "unknown",
       "purpose": "Control console in main.c.",
@@ -7204,7 +7204,7 @@
     {
       "name": "RECOMP_CRASH_DIR",
       "files": [
-        "kit/source/game/src/main.c:603"
+        "kit/source/game/src/main.c:606"
       ],
       "default": "unset",
       "purpose": "Control crash dir in main.c.",
@@ -7383,7 +7383,7 @@
     {
       "name": "RECOMP_DEFENSE_TEST_CMD",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6413"
+        "kit/source/game/src/bots/ma2_bots_core.c:6486"
       ],
       "default": "12",
       "purpose": "Control defense test cmd in ma2_bots_core.c.",
@@ -7441,7 +7441,7 @@
     {
       "name": "RECOMP_DRAW_DISTANCE",
       "files": [
-        "kit/source/game/src/main.c:327",
+        "kit/source/game/src/main.c:330",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
@@ -7555,7 +7555,7 @@
     {
       "name": "RECOMP_EXIT_ON_CLOSE",
       "files": [
-        "kit/source/game/src/main.c:301",
+        "kit/source/game/src/main.c:304",
         "kit/source/runtime/src/video/fb_present.c:375"
       ],
       "default": "0",
@@ -7578,7 +7578,7 @@
     {
       "name": "RECOMP_FASTCODE",
       "files": [
-        "kit/source/game/src/main.c:1340"
+        "kit/source/game/src/main.c:1343"
       ],
       "default": "1",
       "purpose": "Override [Cpu] FastCode pipeline switch.",
@@ -7647,7 +7647,7 @@
     {
       "name": "RECOMP_FB_WINDOW",
       "files": [
-        "kit/source/game/src/main.c:257",
+        "kit/source/game/src/main.c:260",
         "kit/source/runtime/src/video/fb_present.c:991"
       ],
       "default": "1",
@@ -7703,7 +7703,7 @@
     {
       "name": "RECOMP_FIRSTRUN",
       "files": [
-        "kit/source/game/src/pc_storage.c:367"
+        "kit/source/game/src/pc_storage.c:376"
       ],
       "default": "1",
       "purpose": "Control firstrun in pc_storage.c.",
@@ -7714,7 +7714,7 @@
     {
       "name": "RECOMP_FIRSTRUN_HW",
       "files": [
-        "kit/source/game/src/pc_storage.c:367"
+        "kit/source/game/src/pc_storage.c:376"
       ],
       "default": "1",
       "purpose": "Control firstrun hw in pc_storage.c.",
@@ -7725,7 +7725,7 @@
     {
       "name": "RECOMP_FIRSTRUN_TEST",
       "files": [
-        "kit/source/game/src/pc_storage.c:503"
+        "kit/source/game/src/pc_storage.c:512"
       ],
       "default": "0",
       "purpose": "Control firstrun test in pc_storage.c.",
@@ -7781,7 +7781,7 @@
     {
       "name": "RECOMP_FMV_QUALITY",
       "files": [
-        "kit/source/game/src/main.c:329",
+        "kit/source/game/src/main.c:332",
         "kit/source/game/src/pc_native_settings.cpp:2230"
       ],
       "default": "0",
@@ -7825,9 +7825,20 @@
       "review": true
     },
     {
+      "name": "RECOMP_FOV",
+      "files": [
+        "kit/source/game/src/ma2_cinematic.c:295"
+      ],
+      "default": "0",
+      "purpose": "Field of view (1.2.5, issue #6): overrides [Display] FieldOfView. 0 = original (default); 60..130 = the horizontal degrees a 50-degree (4:3) camera shows across this screen; every gameplay camera is widened by the same factor (zoom and scopes keep their ratio), cinema shots keep the authored lens.",
+      "area": "video",
+      "kind": "setting",
+      "review": false
+    },
+    {
       "name": "RECOMP_FRAME_LIMIT",
       "files": [
-        "kit/source/game/src/main.c:322",
+        "kit/source/game/src/main.c:325",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:513"
       ],
@@ -7928,8 +7939,8 @@
     {
       "name": "RECOMP_FULLSCREEN",
       "files": [
-        "kit/source/game/src/main.c:314",
-        "kit/source/game/src/main.c:318",
+        "kit/source/game/src/main.c:317",
+        "kit/source/game/src/main.c:321",
         "kit/source/game/src/pc_native_settings.cpp:2229",
         "kit/source/runtime/src/video/fb_present.c:803"
       ],
@@ -7942,10 +7953,10 @@
     {
       "name": "RECOMP_GAME_OVERLAY",
       "files": [
-        "kit/source/game/src/main.c:1163",
-        "kit/source/game/src/main.c:1164",
-        "kit/source/game/src/main.c:1168",
-        "kit/source/game/src/main.c:1173",
+        "kit/source/game/src/main.c:1166",
+        "kit/source/game/src/main.c:1167",
+        "kit/source/game/src/main.c:1171",
+        "kit/source/game/src/main.c:1176",
         "kit/source/runtime/src/kernel/kernel_path.c:535",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:66",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:707"
@@ -7959,7 +7970,7 @@
     {
       "name": "RECOMP_GPU",
       "files": [
-        "kit/source/game/src/main.c:254",
+        "kit/source/game/src/main.c:257",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:750"
       ],
       "default": "d3d11",
@@ -8028,7 +8039,7 @@
     {
       "name": "RECOMP_GPU_READBACK_PRESENT",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:3122"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:3141"
       ],
       "default": "0",
       "purpose": "Control gpu readback present in nv2a_gpu_d3d11.c.",
@@ -8120,7 +8131,7 @@
     {
       "name": "RECOMP_HANG_MONITOR",
       "files": [
-        "kit/source/game/src/main.c:1073"
+        "kit/source/game/src/main.c:1076"
       ],
       "default": "1",
       "purpose": "Control hang monitor in main.c.",
@@ -8153,7 +8164,7 @@
     {
       "name": "RECOMP_HEAP_RECLAIM",
       "files": [
-        "kit/source/game/src/main.c:258",
+        "kit/source/game/src/main.c:261",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:3443"
       ],
       "default": "1",
@@ -8165,7 +8176,7 @@
     {
       "name": "RECOMP_HEAP_SEGMENTS",
       "files": [
-        "kit/source/game/src/main.c:268"
+        "kit/source/game/src/main.c:271"
       ],
       "default": "unknown",
       "purpose": "Control heap segments in main.c.",
@@ -8176,7 +8187,7 @@
     {
       "name": "RECOMP_HEAP_SEGMENT_MARGIN_MB",
       "files": [
-        "kit/source/game/src/main.c:269"
+        "kit/source/game/src/main.c:272"
       ],
       "default": "1",
       "purpose": "test override, 0..48",
@@ -8234,7 +8245,7 @@
     {
       "name": "RECOMP_HUMAN_ACT",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5703"
+        "kit/source/game/src/bots/ma2_bots_core.c:5707"
       ],
       "default": "0",
       "purpose": "Control human act in ma2_bots_core.c.",
@@ -8268,7 +8279,7 @@
     {
       "name": "RECOMP_INPUT_LATCH",
       "files": [
-        "kit/source/game/src/main.c:299",
+        "kit/source/game/src/main.c:302",
         "kit/source/runtime/src/video/fb_present.c:297"
       ],
       "default": "0",
@@ -8280,7 +8291,7 @@
     {
       "name": "RECOMP_INVERT_FLIGHT",
       "files": [
-        "kit/source/game/src/main.c:335",
+        "kit/source/game/src/main.c:338",
         "kit/source/game/src/pc_native_settings.cpp:2230"
       ],
       "default": "0",
@@ -8292,7 +8303,7 @@
     {
       "name": "RECOMP_INVERT_Y",
       "files": [
-        "kit/source/game/src/main.c:334",
+        "kit/source/game/src/main.c:337",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
@@ -8393,7 +8404,7 @@
     {
       "name": "RECOMP_KEYBOARD",
       "files": [
-        "kit/source/game/src/main.c:331",
+        "kit/source/game/src/main.c:334",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514",
         "kit/source/runtime/src/input/xinput_device.c:692",
@@ -8408,7 +8419,7 @@
     {
       "name": "RECOMP_KEYBOARD_LAYOUT",
       "files": [
-        "kit/source/game/src/main.c:337",
+        "kit/source/game/src/main.c:340",
         "kit/source/runtime/src/input/xinput_device.c:850",
         "kit/source/runtime/src/input/xinput_device.c:936"
       ],
@@ -8630,7 +8641,7 @@
     {
       "name": "RECOMP_MOUSE_AIM",
       "files": [
-        "kit/source/game/src/main.c:332",
+        "kit/source/game/src/main.c:335",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514",
         "kit/source/runtime/src/video/fb_present.c:171"
@@ -8644,7 +8655,7 @@
     {
       "name": "RECOMP_MOUSE_GUEST_POLL",
       "files": [
-        "kit/source/game/src/main.c:300",
+        "kit/source/game/src/main.c:303",
         "kit/source/runtime/src/input/xinput_device.c:792"
       ],
       "default": "1",
@@ -8656,7 +8667,7 @@
     {
       "name": "RECOMP_MOUSE_SENSITIVITY",
       "files": [
-        "kit/source/game/src/main.c:333",
+        "kit/source/game/src/main.c:336",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514",
         "kit/source/runtime/src/input/xinput_device.c:774"
@@ -8960,7 +8971,7 @@
     {
       "name": "RECOMP_PB_EXEC",
       "files": [
-        "kit/source/game/src/main.c:253",
+        "kit/source/game/src/main.c:256",
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:246",
         "kit/source/runtime/src/kernel/nv2a_pb_scan.c:283",
         "kit/source/runtime/src/kernel/xbox_memory_layout.c:1124"
@@ -9024,8 +9035,8 @@
       "name": "RECOMP_PC_SETTINGS_INI",
       "files": [
         "kit/source/game/src/bots/ma2_bots_core.c:1320",
-        "kit/source/game/src/pc_storage.c:486",
-        "kit/source/game/src/pc_storage.c:498"
+        "kit/source/game/src/pc_storage.c:495",
+        "kit/source/game/src/pc_storage.c:507"
       ],
       "default": "unknown",
       "purpose": "Control pc settings ini in ma2_bots_core.c.",
@@ -9107,7 +9118,7 @@
     {
       "name": "RECOMP_PERF",
       "files": [
-        "kit/source/runtime/src/apu/apu_core.c:1111",
+        "kit/source/runtime/src/apu/apu_core.c:1135",
         "kit/source/runtime/src/apu/apu_dsp_runtime.c:992",
         "kit/source/runtime/src/apu/apu_vp.c:333",
         "kit/source/runtime/src/kernel/kernel_bridge.c:10288",
@@ -9158,7 +9169,7 @@
     {
       "name": "RECOMP_PRESENT_PACING",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2994"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2995"
       ],
       "default": "PRESENT_PACING_DEFAULT",
       "purpose": "FrameLimit pacing ([Render] PresentPacing, ini 0, 1, 3 or 4, no menu row; the environment wins): 0 = Present then wait (1.2.3, default), 1 = wait then Present (even Present cadence), 2 = test only, 0 and 1 alternate every 10 s, 3 = as 1 and the game clock steps by the frames' display times instead of wall time, 4 = as 3 and the cadence is locked to the display refresh when FrameLimit equals it.",
@@ -9169,7 +9180,7 @@
     {
       "name": "RECOMP_PRESENT_PHASE",
       "files": [
-        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:3065"
+        "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:3084"
       ],
       "default": "50",
       "purpose": "With RECOMP_PRESENT_PACING=4: where in the refresh Present is aimed, in percent of a refresh after the vblank (0-99, default 50).",
@@ -9180,7 +9191,7 @@
     {
       "name": "RECOMP_PRESERVE_ASPECT",
       "files": [
-        "kit/source/game/src/main.c:319",
+        "kit/source/game/src/main.c:322",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:513",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2744",
@@ -9208,7 +9219,7 @@
       "files": [
         "kit/source/game/src/bots/ma2_bots_core.c:2423",
         "kit/source/game/src/bots/ma2_bots_core.c:2504",
-        "kit/source/game/src/bots/ma2_bots_core.c:5599"
+        "kit/source/game/src/bots/ma2_bots_core.c:5603"
       ],
       "default": "0",
       "purpose": "Control profile in ma2_bots_core.c.",
@@ -9285,7 +9296,7 @@
     {
       "name": "RECOMP_RENDER_SCALE",
       "files": [
-        "kit/source/game/src/main.c:325",
+        "kit/source/game/src/main.c:328",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
@@ -9320,7 +9331,7 @@
     {
       "name": "RECOMP_REPORT_HELPER",
       "files": [
-        "kit/source/game/src/main.c:628"
+        "kit/source/game/src/main.c:631"
       ],
       "default": "unknown",
       "purpose": "Control report helper in main.c.",
@@ -9401,13 +9412,13 @@
       "name": "RECOMP_SAVE_DIR",
       "files": [
         "kit/source/game/src/ma2_startup_policy.h:23",
-        "kit/source/game/src/main.c:1039",
-        "kit/source/game/src/main.c:1213",
-        "kit/source/game/src/main.c:1233",
-        "kit/source/game/src/main.c:148",
-        "kit/source/game/src/main.c:623",
+        "kit/source/game/src/main.c:1042",
+        "kit/source/game/src/main.c:1216",
+        "kit/source/game/src/main.c:1236",
+        "kit/source/game/src/main.c:151",
+        "kit/source/game/src/main.c:626",
         "kit/source/game/src/pc_native_settings.cpp:848",
-        "kit/source/game/src/pc_storage.c:662",
+        "kit/source/game/src/pc_storage.c:671",
         "kit/source/game/src/pc_update_check.h:326",
         "kit/source/game/src/recomp_manual.c:1371",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:160",
@@ -9433,7 +9444,7 @@
     {
       "name": "RECOMP_SCALE_FILTER",
       "files": [
-        "kit/source/game/src/main.c:320",
+        "kit/source/game/src/main.c:323",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:513",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2779",
@@ -9694,7 +9705,7 @@
     {
       "name": "RECOMP_SHADER_PRELOAD",
       "files": [
-        "kit/source/game/src/main.c:330",
+        "kit/source/game/src/main.c:333",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/runtime/src/kernel/nv2a_shader_cache.c:726"
       ],
@@ -9751,7 +9762,7 @@
     {
       "name": "RECOMP_SHOW_FPS",
       "files": [
-        "kit/source/game/src/main.c:326",
+        "kit/source/game/src/main.c:329",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514",
         "kit/source/runtime/src/video/fb_present.c:958"
@@ -9765,8 +9776,8 @@
     {
       "name": "RECOMP_SPLITSCREEN",
       "files": [
-        "kit/source/game/src/main.c:284",
-        "kit/source/game/src/main.c:286",
+        "kit/source/game/src/main.c:287",
+        "kit/source/game/src/main.c:289",
         "kit/source/runtime/src/input/xinput_device.c:127"
       ],
       "default": "1",
@@ -9779,7 +9790,7 @@
       "name": "RECOMP_SPLITSCREEN_MENUS",
       "files": [
         "kit/source/game/src/bots/ma2_bots_ui.c:1163",
-        "kit/source/game/src/main.c:288"
+        "kit/source/game/src/main.c:291"
       ],
       "default": "0",
       "purpose": "Control splitscreen menus in ma2_bots_ui.c.",
@@ -9823,7 +9834,7 @@
     {
       "name": "RECOMP_STALL_PROFILE",
       "files": [
-        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1457"
+        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1466"
       ],
       "default": "0",
       "purpose": "Control stall profile in apu_dsp_runtime.c.",
@@ -10011,7 +10022,7 @@
     {
       "name": "RECOMP_TEST_CLOAK",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6418"
+        "kit/source/game/src/bots/ma2_bots_core.c:6491"
       ],
       "default": "0",
       "purpose": "Control test cloak in ma2_bots_core.c.",
@@ -10022,7 +10033,7 @@
     {
       "name": "RECOMP_TEST_CLOAK_CLOSE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6428"
+        "kit/source/game/src/bots/ma2_bots_core.c:6501"
       ],
       "default": "0",
       "purpose": "Control test cloak close in ma2_bots_core.c.",
@@ -10044,8 +10055,8 @@
     {
       "name": "RECOMP_TEST_CRASH",
       "files": [
-        "kit/source/game/src/main.c:1197",
-        "kit/source/game/src/main.c:1198"
+        "kit/source/game/src/main.c:1200",
+        "kit/source/game/src/main.c:1201"
       ],
       "default": "0",
       "purpose": "Control test crash in main.c.",
@@ -10056,7 +10067,7 @@
     {
       "name": "RECOMP_TEST_CRASH2",
       "files": [
-        "kit/source/game/src/main.c:1201"
+        "kit/source/game/src/main.c:1204"
       ],
       "default": "0",
       "purpose": "Control test crash2 in main.c.",
@@ -10067,7 +10078,7 @@
     {
       "name": "RECOMP_TEST_DSP_STALL",
       "files": [
-        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1345"
+        "kit/source/runtime/src/apu/apu_dsp_runtime.c:1354"
       ],
       "default": "unknown",
       "purpose": "Control test dsp stall in apu_dsp_runtime.c.",
@@ -10100,7 +10111,7 @@
     {
       "name": "RECOMP_TEST_FERRY_HURT",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6086"
+        "kit/source/game/src/bots/ma2_bots_core.c:6090"
       ],
       "default": "unknown",
       "purpose": "Control test ferry hurt in ma2_bots_core.c.",
@@ -10122,7 +10133,7 @@
     {
       "name": "RECOMP_TEST_HACK_HOLD",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6387"
+        "kit/source/game/src/bots/ma2_bots_core.c:6460"
       ],
       "default": "0",
       "purpose": "Control test hack hold in ma2_bots_core.c.",
@@ -10133,8 +10144,8 @@
     {
       "name": "RECOMP_TEST_HANG",
       "files": [
-        "kit/source/game/src/main.c:1085",
-        "kit/source/game/src/main.c:1370"
+        "kit/source/game/src/main.c:1088",
+        "kit/source/game/src/main.c:1373"
       ],
       "default": "0",
       "purpose": "Control test hang in main.c.",
@@ -10145,7 +10156,7 @@
     {
       "name": "RECOMP_TEST_HANG_ASK_S",
       "files": [
-        "kit/source/game/src/main.c:935"
+        "kit/source/game/src/main.c:938"
       ],
       "default": "0",
       "purpose": "The freeze question comes 90 s after the [HANG] report; RECOMP_TEST_HANG_ASK_S shortens it (tests only).",
@@ -10156,7 +10167,7 @@
     {
       "name": "RECOMP_TEST_HBA_WALK",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6099"
+        "kit/source/game/src/bots/ma2_bots_core.c:6103"
       ],
       "default": "0",
       "purpose": "RECOMP_TEST_HBA_WALK=1 (diag, with HUMAN_FERRY): once in a BattleArmor he just walks forward on W (no lift)",
@@ -10167,7 +10178,7 @@
     {
       "name": "RECOMP_TEST_HCLIMB_DUMP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6054"
+        "kit/source/game/src/bots/ma2_bots_core.c:6058"
       ],
       "default": "0",
       "purpose": "the craft's state: which field the climb input moves",
@@ -10178,8 +10189,8 @@
     {
       "name": "RECOMP_TEST_HCLIMB_FOOT",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6016",
-        "kit/source/game/src/bots/ma2_bots_core.c:6038"
+        "kit/source/game/src/bots/ma2_bots_core.c:6020",
+        "kit/source/game/src/bots/ma2_bots_core.c:6042"
       ],
       "default": "0",
       "purpose": "Control test hclimb foot in ma2_bots_core.c.",
@@ -10190,7 +10201,7 @@
     {
       "name": "RECOMP_TEST_HCLIMB_SCRIPT",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6046"
+        "kit/source/game/src/bots/ma2_bots_core.c:6050"
       ],
       "default": "unknown",
       "purpose": "Control test hclimb script in ma2_bots_core.c.",
@@ -10201,7 +10212,7 @@
     {
       "name": "RECOMP_TEST_HFERRY_NOPOST",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6131"
+        "kit/source/game/src/bots/ma2_bots_core.c:6135"
       ],
       "default": "0",
       "purpose": "Control test hferry nopost in ma2_bots_core.c.",
@@ -10212,8 +10223,8 @@
     {
       "name": "RECOMP_TEST_HFERRY_REACH",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6082",
-        "kit/source/game/src/bots/ma2_bots_core.c:6135"
+        "kit/source/game/src/bots/ma2_bots_core.c:6086",
+        "kit/source/game/src/bots/ma2_bots_core.c:6139"
       ],
       "default": "0",
       "purpose": "on by the game's own claw: his lift request is done",
@@ -10224,7 +10235,7 @@
     {
       "name": "RECOMP_TEST_HIJACK",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6189"
+        "kit/source/game/src/bots/ma2_bots_core.c:6193"
       ],
       "default": "unknown",
       "purpose": "Control test hijack in ma2_bots_core.c.",
@@ -10233,9 +10244,20 @@
       "review": true
     },
     {
+      "name": "RECOMP_TEST_HIJACK_DELAY",
+      "files": [
+        "kit/source/game/src/bots/ma2_bots_core.c:6362"
+      ],
+      "default": "0",
+      "purpose": "Test only: with RECOMP_TEST_HIJACK, seconds before a cue is answered (default 0.12).",
+      "area": "bots",
+      "kind": "test-hook",
+      "review": true
+    },
+    {
       "name": "RECOMP_TEST_HIJACK_FREES",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6226"
+        "kit/source/game/src/bots/ma2_bots_core.c:6230"
       ],
       "default": "0",
       "purpose": "[HEAP-FREE] for 8 s",
@@ -10244,9 +10266,42 @@
       "review": false
     },
     {
+      "name": "RECOMP_TEST_HIJACK_NOFILL",
+      "files": [
+        "kit/source/game/src/bots/ma2_bots_core.c:6341"
+      ],
+      "default": "0",
+      "purpose": "Test hook (with RECOMP_TEST_HIJACK): the human's hack bar is not filled by the test, so the minigame plays out on the answers alone; [TEST-QTE] lines trace every cue.",
+      "area": "bots",
+      "kind": "test-hook",
+      "review": false
+    },
+    {
+      "name": "RECOMP_TEST_HIJACK_OPPFREE",
+      "files": [
+        "kit/source/game/src/bots/ma2_bots_core.c:6329"
+      ],
+      "default": "0",
+      "purpose": "Test only: with RECOMP_TEST_HIJACK, leave the opponent's NeuroHack bar to the game and log both sides every change.",
+      "area": "bots",
+      "kind": "test-hook",
+      "review": false
+    },
+    {
+      "name": "RECOMP_TEST_HIJACK_PROMPT",
+      "files": [
+        "kit/source/game/src/bots/ma2_bots_core.c:6362"
+      ],
+      "default": "0",
+      "purpose": "Test only: with RECOMP_TEST_HIJACK, answer a trigger cue with the key its prompt shows (fire / alt fire).",
+      "area": "bots",
+      "kind": "test-hook",
+      "review": true
+    },
+    {
       "name": "RECOMP_TEST_HIJACK_WRONG",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6327"
+        "kit/source/game/src/bots/ma2_bots_core.c:6350"
       ],
       "default": "0",
       "purpose": "Control test hijack wrong in ma2_bots_core.c.",
@@ -10268,7 +10323,7 @@
     {
       "name": "RECOMP_TEST_HUMAN_BOARD",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5906"
+        "kit/source/game/src/bots/ma2_bots_core.c:5910"
       ],
       "default": "unknown",
       "purpose": "Control test human board in ma2_bots_core.c.",
@@ -10279,7 +10334,7 @@
     {
       "name": "RECOMP_TEST_HUMAN_BOARD_KIND",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5920"
+        "kit/source/game/src/bots/ma2_bots_core.c:5924"
       ],
       "default": "MA2_KIND_VTOL",
       "purpose": "Control test human board kind in ma2_bots_core.c.",
@@ -10291,7 +10346,7 @@
       "name": "RECOMP_TEST_HUMAN_FERRY",
       "files": [
         "kit/source/game/src/bots/ma2_bot_brain_obj.c:353",
-        "kit/source/game/src/bots/ma2_bots_core.c:6064"
+        "kit/source/game/src/bots/ma2_bots_core.c:6068"
       ],
       "default": "0",
       "purpose": "test hook (push-y): with the player ferry test running, his team's bots leave their flag to him",
@@ -10313,7 +10368,7 @@
     {
       "name": "RECOMP_TEST_HUMAN_VTOL_CLIMB",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6010"
+        "kit/source/game/src/bots/ma2_bots_core.c:6014"
       ],
       "default": "unknown",
       "purpose": "Control test human vtol climb in ma2_bots_core.c.",
@@ -10480,7 +10535,7 @@
     {
       "name": "RECOMP_TEST_REPORT_BOX_YES",
       "files": [
-        "kit/source/game/src/main.c:689"
+        "kit/source/game/src/main.c:692"
       ],
       "default": "0",
       "purpose": "Control test report box yes in main.c.",
@@ -10491,7 +10546,7 @@
     {
       "name": "RECOMP_TEST_REPORT_UI",
       "files": [
-        "kit/source/game/src/main.c:622"
+        "kit/source/game/src/main.c:625"
       ],
       "default": "0",
       "purpose": "Control test report ui in main.c.",
@@ -10559,7 +10614,7 @@
     {
       "name": "RECOMP_TEST_TURRET_DRIVE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6365"
+        "kit/source/game/src/bots/ma2_bots_core.c:6438"
       ],
       "default": "0",
       "purpose": "the old tank_repair on the gun this bot sits in: it drives it",
@@ -10581,7 +10636,7 @@
     {
       "name": "RECOMP_TEST_VTOL_ABANDON",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5658"
+        "kit/source/game/src/bots/ma2_bots_core.c:5662"
       ],
       "default": "unknown",
       "purpose": "Control test vtol abandon in ma2_bots_core.c.",
@@ -10627,7 +10682,7 @@
     {
       "name": "RECOMP_TEST_VTOL_FRAGILE",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5906"
+        "kit/source/game/src/bots/ma2_bots_core.c:5910"
       ],
       "default": "unknown",
       "purpose": "Control test vtol fragile in ma2_bots_core.c.",
@@ -10636,9 +10691,20 @@
       "review": true
     },
     {
+      "name": "RECOMP_TEST_VTOL_HITWATCH",
+      "files": [
+        "kit/source/game/src/bots/ma2_bots_core.c:6385"
+      ],
+      "default": "0",
+      "purpose": "Test hook (1.2.5, report QLCI35): [TEST-VHIT] line per hit on a VTOL with its speed before, the peak in the next 2 s and the speed 2 s after, to compare frame limits.",
+      "area": "bots",
+      "kind": "test-hook",
+      "review": false
+    },
+    {
       "name": "RECOMP_TEST_VTOL_HURT",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:6350"
+        "kit/source/game/src/bots/ma2_bots_core.c:6423"
       ],
       "default": "unknown",
       "purpose": "Control test vtol hurt in ma2_bots_core.c.",
@@ -10649,7 +10715,7 @@
     {
       "name": "RECOMP_TEST_VTOL_LOWHP",
       "files": [
-        "kit/source/game/src/bots/ma2_bots_core.c:5658"
+        "kit/source/game/src/bots/ma2_bots_core.c:5662"
       ],
       "default": "unknown",
       "purpose": "Control test vtol lowhp in ma2_bots_core.c.",
@@ -10693,7 +10759,7 @@
     {
       "name": "RECOMP_TEST_WAVEOUT_STALL_S",
       "files": [
-        "kit/source/runtime/src/apu/apu_core.c:628"
+        "kit/source/runtime/src/apu/apu_core.c:629"
       ],
       "default": "unknown",
       "purpose": "Control test waveout stall s in apu_core.c.",
@@ -10760,7 +10826,7 @@
       "name": "RECOMP_TEXTURE_PACK_DIR",
       "files": [
         "kit/source/game/src/pc_native_settings.cpp:1431",
-        "kit/source/game/src/pc_storage.c:388",
+        "kit/source/game/src/pc_storage.c:397",
         "kit/source/runtime/src/kernel/nv2a_texture_pack.cpp:156"
       ],
       "default": "unset",
@@ -10783,7 +10849,7 @@
     {
       "name": "RECOMP_TEXTURE_QUALITY",
       "files": [
-        "kit/source/game/src/main.c:328",
+        "kit/source/game/src/main.c:331",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:514"
       ],
@@ -10840,7 +10906,7 @@
     {
       "name": "RECOMP_TITLE_KEVENTS",
       "files": [
-        "kit/source/game/src/main.c:255",
+        "kit/source/game/src/main.c:258",
         "kit/source/runtime/src/kernel/kernel_bridge.c:7036"
       ],
       "default": "1",
@@ -10995,7 +11061,7 @@
     {
       "name": "RECOMP_USB",
       "files": [
-        "kit/source/game/src/main.c:276",
+        "kit/source/game/src/main.c:279",
         "kit/source/runtime/src/usb/ohci.c:1296"
       ],
       "default": "1",
@@ -11040,7 +11106,7 @@
     {
       "name": "RECOMP_USB_NDP",
       "files": [
-        "kit/source/game/src/main.c:294",
+        "kit/source/game/src/main.c:297",
         "kit/source/runtime/src/usb/ohci.c:1303"
       ],
       "default": "unknown",
@@ -11052,8 +11118,8 @@
     {
       "name": "RECOMP_USB_PADS",
       "files": [
-        "kit/source/game/src/main.c:289",
-        "kit/source/game/src/main.c:296",
+        "kit/source/game/src/main.c:292",
+        "kit/source/game/src/main.c:299",
         "kit/source/runtime/src/usb/ohci.c:1305"
       ],
       "default": "unknown",
@@ -11065,7 +11131,7 @@
     {
       "name": "RECOMP_USB_PORT",
       "files": [
-        "kit/source/game/src/main.c:295",
+        "kit/source/game/src/main.c:298",
         "kit/source/runtime/src/usb/ohci.c:1131"
       ],
       "default": "unknown",
@@ -11099,7 +11165,7 @@
     {
       "name": "RECOMP_VBLANK",
       "files": [
-        "kit/source/game/src/main.c:256",
+        "kit/source/game/src/main.c:259",
         "kit/source/runtime/src/kernel/kernel_bridge.c:2669"
       ],
       "default": "1",
@@ -11178,7 +11244,7 @@
     {
       "name": "RECOMP_VSYNC",
       "files": [
-        "kit/source/game/src/main.c:321",
+        "kit/source/game/src/main.c:324",
         "kit/source/game/src/pc_native_settings.cpp:2230",
         "kit/source/game/src/pc_settings.cpp:513",
         "kit/source/runtime/src/kernel/nv2a_gpu_d3d11.c:2743"
@@ -11237,7 +11303,7 @@
     {
       "name": "RECOMP_WINDOW_HEIGHT",
       "files": [
-        "kit/source/game/src/main.c:304",
+        "kit/source/game/src/main.c:307",
         "kit/source/game/src/pc_native_settings.cpp:2229",
         "kit/source/game/src/pc_settings.cpp:512",
         "kit/source/runtime/src/video/fb_present.c:769"
@@ -11251,7 +11317,7 @@
     {
       "name": "RECOMP_WINDOW_WIDTH",
       "files": [
-        "kit/source/game/src/main.c:303",
+        "kit/source/game/src/main.c:306",
         "kit/source/game/src/pc_native_settings.cpp:2229",
         "kit/source/game/src/pc_settings.cpp:512",
         "kit/source/runtime/src/video/fb_present.c:768"
@@ -11265,13 +11331,13 @@
     {
       "name": "RECOMP_WINE_LOG_FILE",
       "files": [
-        "kit/source/game/src/main.c:147"
+        "kit/source/game/src/main.c:150"
       ],
       "default": "1",
-      "purpose": "Wine/Proton only: 0 keeps the old rule (no own log file when stderr/stdout is already a file or pipe).",
+      "purpose": "0 keeps the old rule: no own log file when stderr is already a file or pipe. Default: the game writes its own dated log in the Logs folder when a launcher (RecompLauncher, Proton front ends) redirects stderr and no test harness (RECOMP_SAVE_DIR) started it; Windows too since 1.2.5.",
       "area": "debug",
       "kind": "debug",
-      "review": true
+      "review": false
     },
     {
       "name": "RECOMP_WINE_NAP",

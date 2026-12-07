@@ -2,7 +2,7 @@
 
 One reference for the MA2 PC static recompilation: original machine code, generated C, and everything added since (hooks, PC port, renderer, audio, bots, scenarios, fixes). Machine-readable twin of this file: `wiki.json`.
 
-Facts: 3472 · documented addresses: 955 (955 with facts) · env vars: 144 · functions indexed: 26054
+Facts: 3477 · documented addresses: 958 (958 with facts) · env vars: 146 · functions indexed: 26054
 
 ## Topics
 
@@ -78,6 +78,7 @@ Facts: 3472 · documented addresses: 955 (955 with facts) · env vars: 144 · fu
 - [J4 follow-up: audio emulation held while the in-game editor is on screen](#t59_j4_apu_hold_1116) (1 facts)
 - [Reach overlay: per-unit movement facts ("Can it get here?")](#t60_reach_units_1116) (19 facts)
 - [Reach overlay: bot behaviour gaps (planner vs real limits)](#t61_reach_bot_gaps_1116) (17 facts)
+- [1.2.5 fixes: NeuroHack race, VTOL hits at high fps, launcher logs](#t62_rel125_1207) (5 facts)
 
 <a id="t01a_bots_docs"></a>
 
@@ -7312,6 +7313,18 @@ The "Can it get here?" overlay shows **Player** (real ability) and **Bots** (the
 - **Bot gap G15 (Tooling, not bots): planner limit vs real limit** [code-confirmed] Planner (bots): `floor_model.py` puts tanks on the heavy grid with no slope cap (FM:110) Real ability: Planner: light grid + slp 55 Effect in play: Parity floor times for tanks are off *How:* Proposed fix (not implemented; bot code is read-only for this track): Use the light grid + slp <= 55 for tanks in FM Risk / check: Tooling only — maintainer analysis notes (not in the repository):0
 - **Bot gap G16 (Tank, pilot on foot): planner limit vs real limit** [verified-in-game] Planner (bots): Drop limit tank **6 m**, pilot **10 m** on trips (R13) Real ability: M3: Rommel and pilot drive/walk off 6, 10, 20 and 30 m edges and land Effect in play: Tank and pilot bots detour round ledges of 6-30 m the player simply drops off *How:* Proposed fix (not implemented; bot code is read-only for this track): Tank drop 20 m, pilot 20 m (below the 30 m tested; check fall damage first) Risk / check: Fall damage to pilots not measured; A/B — maintainer analysis notes (not in the repository):0
 
+<a id="t62_rel125_1207"></a>
+
+## 1.2.5 fixes: NeuroHack race, VTOL hits at high fps, launcher logs
+
+### Facts
+
+- **A NeuroHack cue lasts its whole response window even when answered at once** `0018ED25`, `0018F27B`, `0018EF60`, `0018EEBB` [verified-in-game] The per-frame QTE tick 0x18ED25 counts the window (+4) down by dt; a right answer only sets result flag 1 (0x18EF60, which adds +0xAC to the bar +0x18 and may step the stage +0xC). The next cue (0x18F27B, window = the stage's authored float at +0x4C + stage*0x24) comes only when the window runs out (0x18EEBB). So the round's pace is the window length, not the player's speed: about 0.76 s a cue as authored. *How:* RECOMP_TEST_HIJACK + _NOFILL + _OPPFREE + _PROMPT print [TEST-QTE] lines for both sides; D:/ma2/work/rel-125/tools/qte_race.py summarises rounds. — ma2_qte_response.h:6
+- **The AI side of a NeuroHack answers in its first frame and its bar also fills with time** `0018EE67`, `0018EDFA` [code-confirmed] For a QTE object with +0xC4 clear and +0xC5 set (the AI side; bots get +0xC4 = 0 from the cue-sound patch), 0x18EE67 rolls once per cue in its first frame: below 0.5 right (pressed = cue), below 0.9 flag 4 (no answer), else wrong. 0x18EDFA adds +0x2C x min(dt, 0.05) to its bar every frame after a start delay (about 1.25 a second in Deliverance tests). AI target +0xA8 is 10, the player's 12, +2 per right cue. Both are time based, not frame based. — ma2_qte_response.h:6
+- **1.2.2's keyboard/mouse QTE forgiveness made the AI win at the player's last cue (fixed 1.2.5)** `0018F27B`, `0018EF60` [verified-in-game] The x1.25 window for keyboard and mouse was applied to every QTE object, the AI's too, so every cue took 0.95 s instead of 0.76 s and the AI's time-based bar got 25% more time: the AI won about 80% of rounds, during the player's fifth or sixth cue (report QLCI35, 'fails on the last input'). 1.2.5 stretches only a local player's cue (+0xC4 set) and, on a right answer, takes the extra quarter off what is left (ma2_qte_answered at 0x18EF60), so the pace is the original and the extra time only helps a late answer. *How:* Before/after logs: D:/ma2/work/rel-125/runs/qte (cadence 0.95 -> 0.76 s). — ma2_qte_response.h:6
+- **Bot-flown VTOLs do not speed up when hit at 144 fps** `001922B8` [verified-in-game, open-question] CTF bot matches (map 0, 4v4) with RECOMP_TEST_VTOL_HITWATCH: the flight component's velocity (actor+0x8C, +0x50) after a hit peaked at 61.8 m/s at 30 fps (24 hits) and 62.5 m/s at 144 fps (32 hits); the mean speed over the 2 s after a hit was 32.6 and 34.3 m/s. One-frame position jumps of 200-1200 m/s seen in position deltas happen at both rates and are not flight. Report QLCI35's 'Osprey-style' craft were campaign AI flyers (Mission_06b/07), not checked. *How:* RECOMP_TEST_VTOL_HITWATCH=1 prints [TEST-VHIT] per hit (bot or human VTOLs only). — ma2_bots_core.c:6362
+- **A launcher's stderr redirect no longer replaces the game's own dated log (1.2.5)** [code-confirmed] RecompLauncher redirects stderr to mechassault2-pc-recomp.log in the Logs folder and rewrites it every launch, so on Windows a launcher run left no dated log (report 64G4GA). configure_logging now writes the dated log whenever output is redirected, unless RECOMP_SAVE_DIR is set (test harnesses) or RECOMP_WINE_LOG_FILE=0; the redirect gets one [LOG] line naming it. The [PACING] line also names where PresentPacing came from; the install folder's pc_settings.ini is read when the user's has no value. — main.c:142
+
 ## Address index (addresses with facts)
 
 | Address | Function | Owner | Facts |
@@ -7856,16 +7869,19 @@ The "Can it get here?" overlay shows **Player** (real ability) and **Bots** (the
 | `0018EBFA` | 0018EBFA recomp_0041.c |  | NeuroHack QTE object layout |
 | `0018EC9D` | 0018EC9D recomp_0041.c |  | The 67-byte query at 0x18EC9D checks the requested mask against a required byte at session + (phase+2)*36 (pha |
 | `0018ED18` | 0018ED18 recomp_0041.c |  | QTE cue timing: cue select at 18F27B, countdown at 18ED25, budgets from common.mgf |
-| `0018ED25` | 0018ED25 recomp_0041.c |  | QTE cue timing: cue select at 18F27B, countdown at 18ED25, budgets from common.mgf |
-| `0018EEBB` | 0018EEBB recomp_0041.c |  | QTE cue timing: cue select at 18F27B, countdown at 18ED25, budgets from common.mgf |
+| `0018ED25` | 0018ED25 recomp_0041.c |  | QTE cue timing: cue select at 18F27B, countdown at 18ED25, budgets from common.mgf; A NeuroHack cue lasts its whole response window even when answered at once |
+| `0018EDFA` | 0018EDFA recomp_0041.c |  | The AI side of a NeuroHack answers in its first frame and its bar also fills with time |
+| `0018EE67` | 0018EE67 recomp_0041.c |  | The AI side of a NeuroHack answers in its first frame and its bar also fills with time |
+| `0018EEBB` | 0018EEBB recomp_0041.c |  | QTE cue timing: cue select at 18F27B, countdown at 18ED25, budgets from common.mgf; A NeuroHack cue lasts its whole response window even when answered at once |
+| `0018EF60` | 0018EF60 recomp_0041.c |  | A NeuroHack cue lasts its whole response window even when answered at once; 1.2.2's keyboard/mouse QTE forgiveness made the AI win at the player's last cue (fixed 1.2.5) |
 | `0018F039` | 0018F039 recomp_0041.c |  | QTE cue timing: cue select at 18F27B, countdown at 18ED25, budgets from common.mgf |
-| `0018F27B` | 0018F27B recomp_0041.c |  | QTE cue timing: cue select at 18F27B, countdown at 18ED25, budgets from common.mgf; Keyboard and mouse QTE cues get 25 percent more response time; controllers keep the original; KBM QTE gets 1.25x response time |
+| `0018F27B` | 0018F27B recomp_0041.c |  | QTE cue timing: cue select at 18F27B, countdown at 18ED25, budgets from common.mgf; Keyboard and mouse QTE cues get 25 percent more response time; controllers keep the original; KBM QTE gets 1.25x response time; A NeuroHack cue lasts its whole response window even when answered at once |
 | `0018F4FE` | 0018F4FE recomp_0041.c | MATank(+sub)#14 | MoveTo call and arrival |
 | `0018F874` | 0018F874 recomp_0041.c |  | Tank aim through sub_18F874; Native aim routines for 'Mech torso and tank turret |
 | `00191175` | 00191175 recomp_0041.c | MAFlyer(+sub)#14 | MoveTo call and arrival |
 | `00191785` | 00191785 recomp_0041.c |  | VTOL altitude is set through ai+0x20C |
 | `00191D4E` | 00191D4E recomp_0041.c |  | VTOL altitude is set through ai+0x20C |
-| `001922B8` | 001922B8 recomp_0041.c | anon_00479570#16 | VTOL stuck at about 0.4 m/s at 144 fps and above: horizontal drag sub_19236B snaps speed to 0 below 0.707 m/s before thrust adds a*dt (VtolSnapFix) |
+| `001922B8` | 001922B8 recomp_0041.c | anon_00479570#16 | VTOL stuck at about 0.4 m/s at 144 fps and above: horizontal drag sub_19236B snaps speed to 0 below 0.707 m/s before thrust adds a*dt (VtolSnapFix); Bot-flown VTOLs do not speed up when hit at 144 fps |
 | `0019236B` | 0019236B recomp_0041.c |  | VTOL stuck at about 0.4 m/s at 144 fps and above: horizontal drag sub_19236B snaps speed to 0 below 0.707 m/s before thrust adds a*dt (VtolSnapFix) |
 | `00192724` | 00192724 recomp_0041.c |  | VTOL stuck at about 0.4 m/s at 144 fps and above: horizontal drag sub_19236B snaps speed to 0 below 0.707 m/s before thrust adds a*dt (VtolSnapFix) |
 | `00195AFE` | 00195AFE recomp_0041.c |  | Pad-era rebasing and default layout |
@@ -8404,6 +8420,7 @@ The "Can it get here?" overlay shows **Player** (real ability) and **Bots** (the
 - `RECOMP_TEST_HUMAN_AUTOPILOT` — RECOMP_TEST_HUMAN_AUTOPILOT feeds the test pad through ma2_bot_test_human_pad
 - `RECOMP_TEST_HUMAN_FERRY` — Deliverance player ferry 'stall at the pickup' = the test hook's 8 m claw gate, plus a 45 s second-rider chase
 - `RECOMP_TEST_MISSION_INDEX` — Direct mission start on a cinema index plays the following cinemas too
+- `RECOMP_TEST_VTOL_HITWATCH` — Bot-flown VTOLs do not speed up when hit at 144 fps
 - `RECOMP_TEST_VTOL_HURT` — RECOMP_TEST_VTOL_HURT and RECOMP_BOT_PADTRACE hooks
 - `RECOMP_TEXTURE_PACK_ASYNC` — With async reads on (the default), the first time a matched texture is needed queue_read starts a and the orig
 - `RECOMP_TEXTURE_QUALITY, RECOMP_FMV_QUALITY, RECOMP_TEXTURE_PACK_DIR` — Texture and FMV env vars
@@ -8415,6 +8432,7 @@ The "Can it get here?" overlay shows **Player** (real ability) and **Bots** (the
 - `RECOMP_WATCH=<va> / RECOMP_UNIMPL_TRAP=1` — RECOMP_WATCH and RECOMP_UNIMPL_TRAP locate writers and untranslated code
 - `RECOMP_WATCHDOG_SECS` — Campaign coverage overrides run only in a bounded probe with a logs save folder and a watchdog; RECOMP_WATCHDOG_SECS dumps the guest stack and aborts; RECOMP_WATCHDOG_SECS dumps registers and the guest stack when progress stops
 - `RECOMP_WINDOW_WIDTH, RECOMP_WINDOW_HEIGHT, RECOMP_FULLSCREEN, RECOMP_DISPLAY_TRACE` — Window and display env vars
+- `RECOMP_WINE_LOG_FILE` — A launcher's stderr redirect no longer replaces the game's own dated log (1.2.5)
 - `REPLAY_*` — Replay environment variables
 - `XBOX_LOG_FILE / RECOMP_KERNEL_SUMMARY` — Log hygiene: the kernel log goes to the game log (XBOX_LOG_FILE is opt-), no 'ordinal 0' lines for empty thunk slots, [KERNEL] summary only with RECOMP_PERF / RECOMP_KERNEL_SUMMARY
 - `configure_pc defaults` — Launcher sets process defaults before the game starts
