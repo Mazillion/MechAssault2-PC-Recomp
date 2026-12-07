@@ -301,7 +301,10 @@ int ma2_pc_ini_whole(const wchar_t *path)
         /* UTF-16 with a BOM: whole only when its text after the BOM is (a [section], no NUL, whole units); before 1.2.4
          * any file starting FF FE counted as whole, so a damaged one was kept and Windows read no keys from it (fuzz2) */
         if (got >= 2 && (unsigned char)buffer[0] == 0xFF && (unsigned char)buffer[1] == 0xFE)
-            result = ini_whole_utf16((const unsigned char *)buffer + 2, got - 2);
+            /* 1.2.5 (parser fuzz, round 11's two open inputs): and only when Windows reads it as Unicode too. A BOM file with
+             * characters Unicode does not allow (U+FFFE) fails IsTextUnicode, the profile functions then treat it as bytes and
+             * a settings save appended ANSI lines, so the next start found it damaged (and lost every setting with its copy). */
+            result = ini_whole_utf16((const unsigned char *)buffer + 2, got - 2) && IsTextUnicode(buffer, (int)got, NULL);
         else {
             result = 1;
             for (DWORD i = 0; i < got; i++) {
