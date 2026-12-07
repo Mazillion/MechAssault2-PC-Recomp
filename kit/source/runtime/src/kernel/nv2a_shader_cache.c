@@ -1,6 +1,8 @@
 /* Persistent DXBC and background compilation. Workers never access the D3D
- * immediate context or mutable renderer state. The render thread owns shader
- * creation and switches programs only after a complete compilation. */
+ * immediate context or mutable renderer state. The render thread switches
+ * programs only after a complete compilation; 1.2.5: the shader objects
+ * themselves are created off the render thread (device calls are free-threaded):
+ * level pre-creation and the compile workers make them, the renderer takes them. */
 #if defined(_WIN32)
 #define COBJMACROS
 #include "nv2a_shader_cache.h"
@@ -33,7 +35,14 @@ struct Nv2aShaderJob {
     int tiered;
     ID3DBlob *full;
     volatile LONG upgraded;
+    /* 1.2.5 (issue #5): the worker that built the blob also creates the D3D11 object (and the input layout of an
+     * expanded-attribute vertex program, kind 2), so the first draw does not; nv2a_shader_job_object hands it out. */
+    ID3D11DeviceChild *object,*full_object;
+    ID3D11InputLayout *layout,*full_layout;
+    ID3D11Device *object_device,*full_device;
 };
+static void job_make_object(const Nv2aShaderJob *job,ID3DBlob *code,ID3D11DeviceChild **object,ID3D11InputLayout **layout,
+                            ID3D11Device **device);
 static struct {
     SRWLOCK lock;
     HANDLE wake;
@@ -389,7 +398,7 @@ static DWORD WINAPI shader_worker(LPVOID parameter)
                 ID3DBlob *code=NULL,*errors=NULL;
                 HRESULT hr=nv2a_shader_compile_blocking(job->source,job->length,job->entry,job->profile,&code,&errors);
                 if(errors)ID3D10Blob_Release(errors);
-                if(SUCCEEDED(hr) && code)job->full=code;
+                if(SUCCEEDED(hr) && code){job->full=code;job_make_object(job,code,&job->full_object,&job->full_layout,&job->full_device);}
                 else if(code)ID3D10Blob_Release(code);
                 free(job->source);job->source=NULL;
                 fprintf(stderr,"[GPU-SHADER] full %s %016llX finished in %llums (%08X)\n",job->profile,
@@ -425,6 +434,8 @@ static DWORD WINAPI shader_worker(LPVOID parameter)
                 compiler.upgrade_last=job;
                 ReleaseSRWLockExclusive(&compiler.lock);
             } else {free(job->source);job->source=NULL;}
+            if(SUCCEEDED(job->result) && job->code && !nv2a_shader_harvest_only())
+                job_make_object(job,job->code,&job->object,&job->layout,&job->object_device);
             InterlockedExchange(&job->done,1);
         }
     }
@@ -639,6 +650,47 @@ static int key_blob(const Nv2aShaderKey *key,ID3DBlob **code)
     }
     return read_blob(path,profile,code);
 }
+/* 1.2.5: a compile worker's object for its blob, on the device the renderer uses (pre.device). */
+static void job_make_object(const Nv2aShaderJob *job,ID3DBlob *code,ID3D11DeviceChild **object,ID3D11InputLayout **layout,
+                            ID3D11Device **device)
+{
+    AcquireSRWLockExclusive(&pre.lock);
+    ID3D11Device *d=pre.device;if(d)ID3D11Device_AddRef(d);
+    ReleaseSRWLockExclusive(&pre.lock);
+    if(!d)return;
+    const void *bytes=ID3D10Blob_GetBufferPointer(code);SIZE_T size=ID3D10Blob_GetBufferSize(code);
+    ID3D11DeviceChild *o=NULL;ID3D11InputLayout *l=NULL;HRESULT hr;
+    if(job->kind==1)hr=ID3D11Device_CreatePixelShader(d,bytes,size,NULL,(ID3D11PixelShader **)&o);
+    else {
+        hr=ID3D11Device_CreateVertexShader(d,bytes,size,NULL,(ID3D11VertexShader **)&o);
+        if(SUCCEEDED(hr) && job->kind==2)hr=ID3D11Device_CreateInputLayout(d,attribute_elements(),16,bytes,size,&l);
+    }
+    if(SUCCEEDED(hr)){*object=o;*layout=l;*device=d;}   /* the address only identifies the device; o holds a reference */
+    else {if(o)o->lpVtbl->Release(o);if(l)ID3D11InputLayout_Release(l);}
+    ID3D11Device_Release(d);
+}
+static void drop_object(ID3D11DeviceChild **object,ID3D11InputLayout **layout,ID3D11Device **device)
+{
+    if(*object)(*object)->lpVtbl->Release(*object);
+    if(*layout)ID3D11InputLayout_Release(*layout);
+    *object=NULL;*layout=NULL;*device=NULL;
+}
+ID3D11DeviceChild *nv2a_shader_job_object(Nv2aShaderJob *job,ID3D11Device *device,ID3D11InputLayout **layout)
+{
+    if(layout)*layout=NULL;
+    if(!job || !InterlockedCompareExchange(&job->done,0,0))return NULL;
+    /* the object of the blob nv2a_shader_poll / nv2a_shader_upgrade hands out: the optimised build once it is ready */
+    int full=job->tiered && InterlockedCompareExchange(&job->upgraded,0,0)==1 && job->full;
+    ID3D11DeviceChild **o=full?&job->full_object:&job->object;
+    ID3D11InputLayout **l=full?&job->full_layout:&job->layout;
+    ID3D11Device **d=full?&job->full_device:&job->object_device;
+    if(full && job->object)drop_object(&job->object,&job->layout,&job->object_device);   /* the quick one is not wanted now */
+    if(!*o || *d!=device){drop_object(o,l,d);return NULL;}
+    ID3D11DeviceChild *out=*o;
+    if(layout)*layout=*l;else if(*l)ID3D11InputLayout_Release(*l);
+    *o=NULL;*l=NULL;*d=NULL;
+    return out;
+}
 static DWORD WINAPI preload_worker(LPVOID parameter)
 {
     (void)parameter;
@@ -649,7 +701,7 @@ static DWORD WINAPI preload_worker(LPVOID parameter)
         for(;;) {
             AcquireSRWLockExclusive(&pre.lock);
             if(pre.next>=pre.queue_count) {
-                if(pre.queue_count && (pre.created || pre.failed))
+                if(pre.queue_count)
                     fprintf(stderr,"[GPU-SHADER] level %08X: pre-created %u shaders in %llu ms (%u already loaded, %u unavailable)\n",
                         pre.level,pre.created,(unsigned long long)(GetTickCount64()-pre.started),pre.skipped,pre.failed);
                 pre.queue_count=pre.next=0;
@@ -742,8 +794,9 @@ void nv2a_shader_level_begin(uint32_t level)
     WCHAR path[MAX_PATH];
     _snwprintf_s(path,MAX_PATH,_TRUNCATE,L"%s\\levels",cache_directory);CreateDirectoryW(path,NULL);
     _snwprintf_s(path,MAX_PATH,_TRUNCATE,L"%s\\levels\\%08X.txt",cache_directory,level);
-    unsigned known=0;
+    unsigned known=0,extra=0;
     FILE *file=_wfopen(path,L"r");
+    int first_visit=!file;
     if(file) {
         unsigned long long hash;unsigned length,kind;char line[96];
         while(known<20000 && fgets(line,sizeof(line),file)) {
@@ -764,16 +817,27 @@ void nv2a_shader_level_begin(uint32_t level)
         }
     }
     pre.list=_wfopen(path,L"a");
-    /* Shaders made ahead for the previous level that this one does not use go. */
+    /* Shaders made ahead for the previous level that this one does not use go (a first visit keeps the seed's: it
+     * pre-creates them all again below). */
+    int enabled=preload_enabled();
     for(unsigned i=0;i<pre.ready.capacity;i++) {
         KeySlot *e=&pre.ready.slots[i];
-        if(e->object && !set_find(&pre.level_keys,&e->key,0))release_slot(e);
+        if(e->object && !set_find(&pre.level_keys,&e->key,0) &&
+           !(first_visit && enabled && seed_find(e->key.hash,e->key.length,e->key.kind)))release_slot(e);
     }
-    int enabled=preload_enabled();
-    if(enabled && known && pre.device) {
-        free(pre.queue);pre.queue=malloc(known*sizeof(Nv2aShaderKey));
+    /* 1.2.5 (issue #5): the shipped list of a level comes from a short install-time visit (Mission_01b: 125 of the ~300
+     * shaders the level draws), so a first visit read and created the rest on the render thread (fresh install, our PC:
+     * 64 seed reads in play). With no list of its own yet, the level now also pre-creates every seed shader, after its
+     * own list; the next level start releases the ones it did not use. */
+    unsigned seed_extra=first_visit && enabled && pre.device?seed_count:0;
+    if(enabled && (known || seed_extra) && pre.device) {
+        free(pre.queue);pre.queue=malloc((known+seed_extra)*sizeof(Nv2aShaderKey));
         for(unsigned i=0;pre.queue && i<pre.level_keys.capacity;i++)
             if(pre.level_keys.slots[i].key.length)pre.queue[pre.queue_count++]=pre.level_keys.slots[i].key;
+        for(uint32_t i=0;pre.queue && i<seed_extra;i++) {
+            Nv2aShaderKey key={seed_index[i].hash,seed_index[i].length,seed_index[i].kind?1u:0u};
+            if(key.length && !set_find(&pre.level_keys,&key,0)){pre.queue[pre.queue_count++]=key;extra++;}
+        }
         pre.skipped=pre.failed=0;pre.started=GetTickCount64();
         if(!pre.thread_started) {
             pre.wake=CreateEventW(NULL,FALSE,FALSE,NULL);
@@ -782,8 +846,10 @@ void nv2a_shader_level_begin(uint32_t level)
         }
         if(pre.thread_started)SetEvent(pre.wake);else pre.queue_count=0;
     }
-    fprintf(stderr,"[GPU-SHADER] level %08X: %u shaders recorded%s\n",level,known,
-        !enabled?" (pre-creating off)":known?", pre-creating":"");
+    fprintf(stderr,"[GPU-SHADER] level %08X: %u shaders recorded%s",level,known,
+        !enabled?" (pre-creating off)":known || extra?", pre-creating":"");
+    if(extra)fprintf(stderr,", and %u more from the seed (first visit)",extra);
+    fprintf(stderr,"\n");
     ReleaseSRWLockExclusive(&pre.lock);
 }
 void nv2a_shader_note_level(const Nv2aShaderKey *key)

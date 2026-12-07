@@ -491,6 +491,39 @@ static void index_pixel(unsigned slot)
  * texture bindings and bump matrices remain constants, so animation and
  * lighting changes do not create a shader for every draw. */
 static int gpu_failure(const char *,HRESULT);
+/* [SHADER-PLAY] (1.2.5, issue #5): each first use of a vertex or pixel program in this run, by where its shader came
+ * from, and the render-thread time the first use took. 0 pre-created while the level loaded, 1 built and created by
+ * the background compiler, 2 built in the background but created here (a load on the play path), 3 read from the
+ * shader cache or seed and created here (a load on the play path), 4 not ready yet (counted per draw that waited: the
+ * draw goes through the CPU vertex path or the generic pixel program). One line per 20 s window that had any, so every
+ * log shows whether shaders were loaded on the play path. */
+#define SP_VIA 5
+static struct {unsigned n[2][SP_VIA];double ms[2][SP_VIA],worst;LONGLONG last;} s_sp;
+static void shader_play_note(int pixel,int via,LARGE_INTEGER t0)
+{
+    LARGE_INTEGER t1,f;QueryPerformanceCounter(&t1);QueryPerformanceFrequency(&f);
+    double ms=(double)(t1.QuadPart-t0.QuadPart)*1000.0/(double)f.QuadPart;
+    s_sp.n[pixel][via]++;s_sp.ms[pixel][via]+=ms;
+    if(ms>s_sp.worst)s_sp.worst=ms;
+}
+static void shader_play_report(void)
+{
+    LARGE_INTEGER now,f;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&f);
+    if(!s_sp.last){s_sp.last=now.QuadPart;return;}
+    if(now.QuadPart-s_sp.last<f.QuadPart*20)return;
+    s_sp.last=now.QuadPart;
+    unsigned total=0;double ms=0;
+    for(int p=0;p<2;p++)for(int v=0;v<SP_VIA;v++){total+=s_sp.n[p][v];ms+=s_sp.ms[p][v];}
+    if(total)
+        fprintf(stderr,"[SHADER-PLAY] first uses in 20 s: vertex %u/%u/%u/%u/%u pixel %u/%u/%u/%u/%u (pre-created/made in the"
+            " background/created here/read and created here/draws waiting); loads on the render thread %u (%.1f ms), render"
+            " thread %.1f ms in all, worst %.2f ms\n",
+            s_sp.n[0][0],s_sp.n[0][1],s_sp.n[0][2],s_sp.n[0][3],s_sp.n[0][4],
+            s_sp.n[1][0],s_sp.n[1][1],s_sp.n[1][2],s_sp.n[1][3],s_sp.n[1][4],
+            s_sp.n[0][2]+s_sp.n[0][3]+s_sp.n[1][2]+s_sp.n[1][3],
+            s_sp.ms[0][2]+s_sp.ms[0][3]+s_sp.ms[1][2]+s_sp.ms[1][3],ms,s_sp.worst);
+    memset(s_sp.n,0,sizeof s_sp.n);memset(s_sp.ms,0,sizeof s_sp.ms);s_sp.worst=0;
+}
 static ID3D11PixelShader *pixel_program(const Nv2aGpuState *g)
 {
     static int specialize=-1;
@@ -533,11 +566,14 @@ static ID3D11PixelShader *pixel_program(const Nv2aGpuState *g)
         bucket=(bucket+1)&(GPU_PROGRAM_INDEX-1);
     }
     double miss_start=nv2a_gpu_cpu_begin();
+    LARGE_INTEGER sp_t0;QueryPerformanceCounter(&sp_t0);int sp_via=1;
     Nv2aShaderJob *job=nv2a_shader_find(hash,1);
     ID3DBlob *code=NULL,*errors=NULL;ID3D11PixelShader *shader=NULL;Nv2aShaderKey disk={0};
     HRESULT hr=job?nv2a_shader_poll(job,&code,&errors):S_OK;
     if(job)nv2a_shader_job_key(job,&disk);
-    if(hr==NV2A_SHADER_PENDING) {nv2a_gpu_cpu_count(NV2A_CPU_PIXEL_PENDING,1);nv2a_gpu_cpu_end(NV2A_CPU_PIXEL_MISS,miss_start,0);return fallback;}
+    if(hr==NV2A_SHADER_PENDING) {shader_play_note(1,4,sp_t0);nv2a_gpu_cpu_count(NV2A_CPU_PIXEL_PENDING,1);nv2a_gpu_cpu_end(NV2A_CPU_PIXEL_MISS,miss_start,0);return fallback;}
+    /* 1.2.5: the background compiler created the object too (nv2a_shader_job_object); else it is created here (2) */
+    if(job && SUCCEEDED(hr) && code)sp_via=(shader=(ID3D11PixelShader *)nv2a_shader_job_object(job,s.device,NULL))?1:2;
     if(!job) {
     char prefix[4096];
     int n=snprintf(prefix,sizeof(prefix),
@@ -557,10 +593,11 @@ static ID3D11PixelShader *pixel_program(const Nv2aGpuState *g)
     memcpy(source,prefix,n);memcpy(source+n,nv2a_gpu_shader_source,sizeof(nv2a_gpu_shader_source));
     nv2a_shader_key(source,length,entry,"ps_5_0",&disk);
     shader=nv2a_shader_take_pixel(&disk);   /* created during loading (shader preloading) */
+    sp_via=shader?0:3;
     if(!shader)hr=nv2a_shader_compile(source,length,entry,"ps_5_0",hash,1,&code,&errors);
     free(source);
     }
-    if(hr==NV2A_SHADER_PENDING) {nv2a_gpu_cpu_count(NV2A_CPU_PIXEL_PENDING,1);nv2a_gpu_cpu_end(NV2A_CPU_PIXEL_MISS,miss_start,0);return fallback;}
+    if(hr==NV2A_SHADER_PENDING) {shader_play_note(1,4,sp_t0);nv2a_gpu_cpu_count(NV2A_CPU_PIXEL_PENDING,1);nv2a_gpu_cpu_end(NV2A_CPU_PIXEL_MISS,miss_start,0);return fallback;}
     if(SUCCEEDED(hr) && !shader) {
         double create_start=nv2a_gpu_cpu_begin();
         hr=ID3D11Device_CreatePixelShader(s.device,ID3D10Blob_GetBufferPointer(code),
@@ -595,6 +632,7 @@ static ID3D11PixelShader *pixel_program(const Nv2aGpuState *g)
     s.pixels[slot].hash=hash;s.pixels[slot].used=++s.serial;index_pixel(slot);
     s.pixels[slot].disk=disk;s.pixels[slot].epoch=nv2a_shader_level_epoch;
     nv2a_shader_resident(&disk,1);nv2a_shader_note_level(&disk);
+    shader_play_note(1,sp_via,sp_t0);
     fprintf(stderr,"[GPU-D3D11] loaded pixel program %u (textures %05X, combiners %u)\n",
         slot+1,key.words[2],key.words[1]&255);
     nv2a_gpu_cpu_end(NV2A_CPU_PIXEL_MISS,miss_start,0);
@@ -2345,14 +2383,18 @@ unbounded:
 static int program_upgrade(unsigned slot)
 {
     ID3DBlob *code=NULL;
-    int state=nv2a_shader_upgrade(s.programs[slot].upgrade,&code);
+    Nv2aShaderJob *job=s.programs[slot].upgrade;
+    int state=nv2a_shader_upgrade(job,&code);
     if(!state)return 0;
     s.programs[slot].upgrade=NULL;
     if(state<0 || !code)return 0;
     double start=nv2a_gpu_cpu_begin();
-    ID3D11VertexShader *shader=NULL;ID3D11InputLayout *layout=NULL;
-    HRESULT hr=ID3D11Device_CreateVertexShader(s.device,ID3D10Blob_GetBufferPointer(code),ID3D10Blob_GetBufferSize(code),NULL,&shader);
-    if(SUCCEEDED(hr) && s.programs[slot].layout) {
+    ID3D11VertexShader *shader=NULL;ID3D11InputLayout *layout=NULL;HRESULT hr=S_OK;
+    /* 1.2.5 (issue #5): the background compiler created the optimised object when it finished the build */
+    shader=(ID3D11VertexShader *)nv2a_shader_job_object(job,s.device,&layout);
+    if(shader && !s.programs[slot].layout!=!layout){RELEASE(shader);RELEASE(layout);}
+    if(!shader)hr=ID3D11Device_CreateVertexShader(s.device,ID3D10Blob_GetBufferPointer(code),ID3D10Blob_GetBufferSize(code),NULL,&shader);
+    if(SUCCEEDED(hr) && s.programs[slot].layout && !layout) {
         D3D11_INPUT_ELEMENT_DESC elements[16]={0};
         for(UINT i=0;i<16;i++) {
             elements[i].SemanticName="ATTR";elements[i].SemanticIndex=i;
@@ -2420,6 +2462,7 @@ static int program_draw(const Nv2aGpuState *g,const Nv2aGpuRawVertex *vertices,u
     }
     if(!shader) {
         double miss_start=nv2a_gpu_cpu_begin();
+        LARGE_INTEGER sp_t0;QueryPerformanceCounter(&sp_t0);int sp_via=1;
         Nv2aShaderJob *job=nv2a_shader_find(hash,pulling?3:2);
         ID3DBlob *code=NULL,*errors=NULL;ID3D11InputLayout *layout=NULL;Nv2aShaderKey disk={0};
         HRESULT hr=job?nv2a_shader_poll(job,&code,&errors):S_OK;
@@ -2427,7 +2470,16 @@ static int program_draw(const Nv2aGpuState *g,const Nv2aGpuRawVertex *vertices,u
         if(hr==NV2A_SHADER_PENDING) {
             /* harvest only (nv2a_shader_cache.c): ask for the draw's pixel program too, then skip the draw */
             if(nv2a_shader_harvest_only()){(void)pixel_program(g);nv2a_gpu_cpu_end(NV2A_CPU_PROGRAM_MISS,miss_start,0);return 1;}
+            shader_play_note(0,4,sp_t0);
             s.program_pending=1;frame_programs_pending++;nv2a_gpu_cpu_count(NV2A_CPU_PROGRAM_PENDING,1);nv2a_gpu_cpu_end(NV2A_CPU_PROGRAM_MISS,miss_start,0);return 0;
+        }
+        /* 1.2.5: the background compiler created the object (and the layout of an expanded-attribute program) too */
+        if(job && SUCCEEDED(hr) && code) {
+            ID3D11InputLayout *made=NULL;
+            shader=(ID3D11VertexShader *)nv2a_shader_job_object(job,s.device,&made);
+            if(shader && !pulling!=!!made){RELEASE(shader);RELEASE(made);}
+            if(shader)layout=made;
+            sp_via=shader?1:2;
         }
         if(!job) {
         char *body=nv2a_gpu_vsh_source(program);
@@ -2450,6 +2502,7 @@ static int program_draw(const Nv2aGpuState *g,const Nv2aGpuRawVertex *vertices,u
         /* Created during loading (shader preloading); its layout must match the attribute mode. */
         if(!gpu_option("RECOMP_VSH_VERIFY",0))shader=nv2a_shader_take_vertex(&disk,&layout);
         if(shader && !pulling!=!!layout){RELEASE(shader);RELEASE(layout);}
+        sp_via=shader?0:3;
         if(!shader)hr=nv2a_shader_compile(source,length-1,pulling?"pull_vertex_main":"program_vertex_main",
                               "vs_5_0",hash,pulling?3:2,&code,&errors);
         free(source);
@@ -2457,6 +2510,7 @@ static int program_draw(const Nv2aGpuState *g,const Nv2aGpuRawVertex *vertices,u
         if(hr==NV2A_SHADER_PENDING) {
             /* harvest only (nv2a_shader_cache.c): ask for the draw's pixel program too, then skip the draw */
             if(nv2a_shader_harvest_only()){(void)pixel_program(g);nv2a_gpu_cpu_end(NV2A_CPU_PROGRAM_MISS,miss_start,0);return 1;}
+            shader_play_note(0,4,sp_t0);
             s.program_pending=1;frame_programs_pending++;nv2a_gpu_cpu_count(NV2A_CPU_PROGRAM_PENDING,1);nv2a_gpu_cpu_end(NV2A_CPU_PROGRAM_MISS,miss_start,0);return 0;
         }
         if(FAILED(hr)) {
@@ -2513,6 +2567,7 @@ static int program_draw(const Nv2aGpuState *g,const Nv2aGpuRawVertex *vertices,u
         s.programs[slot].disk=disk;s.programs[slot].epoch=0;nv2a_shader_resident(&disk,1);
         s.programs[slot].upgrade=nv2a_shader_provisional(job)?job:NULL;   /* 1.2.2 shader tier: quick build for now */
         nv2a_gpu_cpu_end(NV2A_CPU_PROGRAM_MISS,miss_start,0);
+        shader_play_note(0,sp_via,sp_t0);
         fprintf(stderr,"[GPU-D3D11] loaded vertex program %u (%u instructions, %s)\n",slot+1,program->count,pulling?"native buffers":"expanded attributes");
     }
     if(s.programs[program_slot].upgrade && program_upgrade(program_slot))shader=s.programs[program_slot].shader;
@@ -3234,6 +3289,7 @@ int nv2a_gpu_present(uint32_t va,void *window)
             offset=(double)(now.QuadPart-point)*1000.0/f.QuadPart;
         }
         nv2a_pace_present(offset,interval,limit,s.vsync,paced,g_screen_hz);
+        shader_play_report();
         previous=now;
     }
     double present_start=nv2a_gpu_cpu_begin();

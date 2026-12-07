@@ -37,5 +37,9 @@ void nv2a_shader_note_level(const Nv2aShaderKey *key);         /* render thread:
 void nv2a_shader_resident(const Nv2aShaderKey *key,int delta); /* render thread: object in its tables */
 ID3D11VertexShader *nv2a_shader_take_vertex(const Nv2aShaderKey *key,ID3D11InputLayout **layout);
 ID3D11PixelShader *nv2a_shader_take_pixel(const Nv2aShaderKey *key);
+/* 1.2.5 (issue #5): the background compiler also creates the object of a job it built (render thread): the object of the
+ * blob nv2a_shader_poll or nv2a_shader_upgrade hands out, once (the caller owns it), with the input layout of an
+ * expanded-attribute vertex program in *layout; NULL when there is none for this device (create from the blob then). */
+ID3D11DeviceChild *nv2a_shader_job_object(Nv2aShaderJob *job,ID3D11Device *device,ID3D11InputLayout **layout);
 #endif
 #endif
