@@ -7,7 +7,8 @@
  * before its deadline and returns at most one yield after it, with the high-resolution timer and with Sleep; a
  * timer that fires early or late, and every timer failure (not made, set fails, wait times out) still ends on time
  * and falls back to Sleep for good; a long cadence keeps its total time. A spin guard fails the test instead of
- * hanging if the wait ever stops advancing. One short wait on the real clock checks the real calls.
+ * hanging if the wait ever stops advancing; 1.2.5: the yield margin learns a timer that fires late (and decays
+ * back, capped at 1.5 ms). One short wait on the real clock checks the real calls.
  * Build: py -3.13 tests/game/run_tests.py --only frame_pacer_test */
 #include <windows.h>
 #include <stdio.h>
@@ -183,6 +184,30 @@ int main(void)
     late = wait_for(&p, 1000.0, 1);
     check(on_time(late) && n_set == 1 && n_yield <= 15, "1 s deadline: one timed wait");
     nv2a_frame_pacer_close(&p);
+
+    /* 1.2.5 issue #5: a timer that fires 0.4 ms late every time (past the 0.25 ms margin). The first wait is late
+     * once; the margin then covers the lateness, so every later wait is on time; when the timer is precise again
+     * the margin decays back to 0.25 ms, and one very late wake cannot push it past 1.5 ms. */
+    {
+        int late_n = 0;
+        reset_counts(); timer_slack = MS(0.4);
+        late = wait_for(&p, 6.0, 1);
+        check(late > 0.1 && late < 0.2, "timer 0.4 ms late: the first wait returns 0.15 ms late");
+        check(p.margin_ms > 0.49 && p.margin_ms < 0.51, "timer 0.4 ms late: the margin becomes 0.5 ms");
+        for (i = 0; i < 1000; i++) { late = wait_for(&p, 4.0, 1); if (!on_time(late)) late_n++; }
+        check(!late_n, "timer 0.4 ms late: every later wait on time");
+        timer_slack = 0;
+        for (i = 0; i < 300; i++) wait_for(&p, 4.0, 1);
+        check(p.margin_ms < 0.26, "precise timer again: the margin decays back to 0.25 ms");
+        reset_counts(); late = wait_for(&p, 4.0, 1);
+        check(on_time(late) && n_set == 1 && n_yield <= 15, "precise timer again: yields only the last 0.25 ms");
+        timer_slack = MS(5); wait_for(&p, 4.0, 1); timer_slack = 0;
+        check(p.margin_ms <= 1.5 + 1e-9, "a 5 ms late wake: the margin stops at 1.5 ms");
+        reset_counts(); late = wait_for(&p, 4.0, 1);
+        check(on_time(late) && n_set == 1, "after the 5 ms wake: the next wait is on time, one timed wait");
+        nv2a_frame_pacer_close(&p);
+        check(p.margin_ms == 0.0, "close: the margin is reset");
+    }
 
     /* the real calls, once: not early, and back within a second */
     {
