@@ -279,6 +279,7 @@ class App:
         self.su = {'for': None, 'state': None, 'info': None}; self.handoff = False     # 1.1.7: self-update offer and download
         self.replies = []; self.rp = None                                              # 1.2.0: the developer's replies waiting
         self.started = None; self.show_details = False; self.tools_busy = False; self.tools_cancel = False
+        self.tools_fail = None; self.tools_fails = 0         # 1.2.5: the last Build Tools failure (shown on the C++ tools page) and how many
         self.w = {}; self.primary = None; self.want_focus = None; self.prog = {}; self.scan_x = 0.0
         self.closing = False; self.fallbacks = ui_win.FALLBACKS
         self.forced_scale = scale is not None
@@ -1347,7 +1348,9 @@ class App:
             print('ui: compiler check failed (the install checks again): %s' % comp, flush=True); comp = {'state': 'ready'}
         self.facts['compiler'] = comp
         st = comp.get('state')
-        if st == 'ready': return self.start()
+        if st == 'ready':
+            self.tools_fail = None; self.tools_fails = 0
+            return self.start()
         if st == 'incomplete':
             names = [install.VS_PARTS[m][0] for m in comp.get('missing') or [] if m in install.VS_PARTS]
             return self.show_stop(style='needs', icon='needs', kicker='ACTION NEEDED', head='Microsoft\'s C++ tools need a part',
@@ -1363,12 +1366,51 @@ class App:
             return self.show_stop(style='needs', icon='needs', kicker='ACTION NEEDED', head='Free up space on %s' % sysdrive[:2],
                                   body='Microsoft\'s C++ tools need about 8 GB free on %s, and it has %.1f GB. Free up some space, then press Check again.'
                                        % (sysdrive[:2], free / precheck.GB), primary=('CHECK AGAIN', self.recheck_compiler))
+        if self.tools_fail is not None: return self.tools_failed_stop()
         self.show_stop(style='needs', icon='needs', kicker='ACTION NEEDED', head='Install Microsoft\'s C++ tools',
                        body='The game is built on this PC with Microsoft\'s free C++ Build Tools (about 6 GB, 10-30 minutes). Windows will ask '
                             'for permission. By continuing you accept Microsoft\'s license terms for the Build Tools.',
                        primary=('INSTALL C++ TOOLS', self.install_tools), back=True, help=True,
                        links=[('License terms', lambda: self.web('https://visualstudio.microsoft.com/license-terms/')),
                               ('I\'ll install them myself', self.manual_tools)])
+
+    # 1.2.5 (MA2-AWA4KW): a failed Build Tools install is said on the C++ tools page (1.2.4 showed the same page again with no word
+    # that it failed). The text is the exit code's own advice; from the second failure on, installing them yourself is the main action.
+    TOOLS_FAILED_HEAD = 'Microsoft\'s C++ tools didn\'t install'
+    TOOLS_FAILED_AGAIN_HEAD = 'Microsoft\'s C++ tools still didn\'t install'
+    TOOLS_FAILED_BODY = 'Check your internet connection and try again, or install them yourself.'     # not a Stop: no better words
+
+    @staticmethod
+    def tools_failure_text(res):
+        """What a failed Build Tools install says on the page: for Microsoft's exit code its own advice (install.BUILD_TOOLS_EXIT, else
+        the general line with the code); for a failure before their installer ran (download, signature, the administrator prompt) the
+        Stop's own words without the long no-compiler paragraph; anything else the general line."""
+        code = getattr(res, 'code', None)
+        if isinstance(code, int) and not isinstance(code, bool): return install.build_tools_failure(code)[0]
+        if isinstance(res, install.Stop):
+            text = str(res).replace(install.NO_COMPILER, '').strip()
+            if text: return text
+        return App.TOOLS_FAILED_BODY
+
+    def note_tools_failure(self, res):
+        """Remember a failed Build Tools install for the C++ tools page (and the report: self.failed). A declined administrator prompt
+        is said too, but does not count towards 'failed again'."""
+        self.tools_fail = res
+        if getattr(res, 'code', None) != 'uac': self.tools_fails += 1
+        self.failed = ('compiler', str(res))
+
+    def tools_failed_stop(self):
+        """The C++ tools page after a failed Build Tools install: what went wrong (the failure's own text), TRY AGAIN; from the second
+        failure on I'LL INSTALL THEM MYSELF is the main button (Try again a link). A failure page: Send report is there."""
+        res = self.tools_fail
+        again = self.tools_fails >= 2
+        terms = ('License terms', lambda: self.web('https://visualstudio.microsoft.com/license-terms/'))
+        if again:
+            primary, links = ('I\'LL INSTALL THEM MYSELF', self.manual_tools), [('Try again', self.install_tools), terms]
+        else:
+            primary, links = ('TRY AGAIN', self.install_tools), [('I\'ll install them myself', self.manual_tools), terms]
+        self.show_stop(style='failed', icon='bad', kicker='COULDN\'T FINISH', head=self.TOOLS_FAILED_AGAIN_HEAD if again else self.TOOLS_FAILED_HEAD,
+                       body=self.tools_failure_text(res), details=str(res), primary=primary, links=links, back=True, help=True)
 
     # 1.2.1 Linux (Wine/Proton): Microsoft's Build Tools do not install there, so the game is built with LLVM (clang) and the
     # Microsoft C runtime and Windows SDK (xwin). The same flow as the Build Tools screen: one button, the licence named, then on.
@@ -1456,9 +1498,9 @@ class App:
                     return self.show_stop(style='failed', icon='bad', kicker='COULDN\'T FINISH', head='The build tools for Linux didn\'t download',
                                           body='Check your internet connection and try again.', details=str(res),
                                           primary=('TRY AGAIN', self.install_tools))
-                return self.show_stop(style='failed', icon='bad', kicker='COULDN\'T FINISH', head='Microsoft\'s C++ tools didn\'t install',
-                                      body='Check your internet connection and try again, or install them yourself.', details=str(res),
-                                      primary=('TRY AGAIN', self.install_tools), links=[('I\'ll install them myself', self.manual_tools)])
+                self.note_tools_failure(res)            # 1.2.5: check again (a part may be there now), then the C++ tools page says it
+                self.waiting('Checking Microsoft\'s C++ tools\u2026')
+                return self.bg(install.compiler_state, self.after_compiler)
             self.facts['compiler'] = res
             self.after_compiler(res)
         self.bg(go, done)
@@ -1749,6 +1791,7 @@ class App:
             return self.show_restart()
         if kind == 'compiler':
             self.facts['compiler'] = None
+            if isinstance(code, int) and not isinstance(code, bool): self.note_tools_failure(install.Stop(msg, kind, code))   # a Build Tools exit code
             self.waiting('Checking Microsoft\'s C++ tools\u2026')
             return self.bg(install.compiler_state, lambda c: self.after_compiler(c) if not (isinstance(c, dict) and c.get('state') == 'ready') else self.show_failed(kind, msg))
         if kind == 'disc':
@@ -1806,10 +1849,15 @@ class App:
         ui_kit.icon(self.cv, s.get('icon', 'needs'), dp(40 + 30), dp(56 + 34), dp(30), 's')
         self.kicker(126, 60, s.get('kicker', ''), col)
         self.T(126, 88, s.get('head', ''), 'h1', width=700)
-        self.T(126, 136, s.get('body', ''), 'body', 'muted', width=620)
-        x = 122
+        body = self.T(126, 136, s.get('body', ''), 'body', 'muted', width=620)
+        x, y = 122, 216
+        try:                                                     # 1.2.5: a body of four lines or more pushes the links down
+            bb = self.cv.bbox(body)
+            if bb: y = max(y, bb[3] / k.scale + 14)
+        except (tk.TclError, TypeError, ZeroDivisionError):
+            pass
         for i, (label, fn) in enumerate(s.get('links') or []):
-            l = self.link('stop_link%d' % i, label, fn); self.put(l, x, 216); x += l.winfo_reqwidth() / k.scale + 18
+            l = self.link('stop_link%d' % i, label, fn); self.put(l, x, y); x += l.winfo_reqwidth() / k.scale + 18
         left = []
         if s.get('back'): left.append(self.link('back', '\u2039 Back', lambda: self.go('setup'), quiet=True, bg='panel'))
         if s.get('help'): left.append(self.link('help', 'Help', self.open_menu, quiet=True, bg='panel'))

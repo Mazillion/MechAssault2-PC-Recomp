@@ -1328,6 +1328,50 @@ DUMP_LIMIT = 50 * MB             # Collect diagnostics (saved on this PC)
 REPORT_DUMP_LIMIT = 15 * MB      # a sent report
 REPORT_MAX_BYTES = 20 * MB       # a sent report's zip, at most (the relay takes 25 MB)
 
+# 1.2.5 (MA2-AWA4KW): Microsoft's own logs of the newest Build Tools run (their bootstrapper, setup engine and Visual Studio Installer
+# write them to %TEMP%), so a report shows why their install failed (exit 1603 and the like). Same scrub as every other log (redact).
+DD_LOG_PATTERNS = ('dd_bootstrapper_*.log', 'dd_setup_*.log', 'dd_installer_*.log')
+DD_LOG_RUN = 300                 # seconds: files last written this close to the newest one belong to the same run
+DD_LOG_NEAR = 2 * 3600           # seconds: that run ended this close to our own buildtools-*.log (else it is not ours)
+DD_LOG_TAIL = 512 * 1024         # bytes: the newest part of each file
+DD_LOG_TOTAL = 2 * MB            # bytes: all of them together
+DD_LOG_FILES = 12                # files at most
+
+def build_tools_setup_logs(temp=None, near=None):
+    """Microsoft's logs of the newest Build Tools run in `temp` (default %TEMP%): the dd_bootstrapper_*, dd_setup_* and dd_installer_*
+    logs last written within DD_LOG_RUN seconds of the newest of them, newest first, DD_LOG_FILES at most. `near`: the time our own
+    buildtools-*.log was last written; a run that ended more than DD_LOG_NEAR from it is someone else's (nothing is returned)."""
+    temp = Path(temp or os.environ.get('TEMP') or tempfile.gettempdir())
+    found = {}
+    for pattern in DD_LOG_PATTERNS:
+        try:
+            for f in temp.glob(pattern):
+                try:
+                    if f.is_file(): found[f] = f.stat().st_mtime
+                except OSError: pass
+        except OSError: pass
+    if not found: return []
+    order = sorted(found, key=lambda f: found[f], reverse=True)
+    newest = found[order[0]]
+    if near is not None and abs(newest - near) > DD_LOG_NEAR: return []
+    return [f for f in order if newest - found[f] <= DD_LOG_RUN][:DD_LOG_FILES]
+
+def read_log_tail(path, limit):
+    """(text, cut): the last `limit` bytes of a text log (UTF-8, or UTF-16 with a byte-order mark), decoded; a cut log starts at its
+    next whole line."""
+    with open(path, 'rb') as f:
+        head = f.read(2)
+        f.seek(0, 2); size = f.tell()
+        wide = head == b'\xff\xfe'
+        start = max(0, size - limit)
+        if wide and start % 2: start += 1                       # whole UTF-16 characters
+        f.seek(start); data = f.read()
+    cut = start > 0
+    if wide: text = data.decode('utf-16-le', 'replace').lstrip('﻿')
+    else: text = data.decode('utf-8-sig' if not cut else 'utf-8', 'replace')
+    if cut and '\n' in text: text = text.split('\n', 1)[1]
+    return text, cut
+
 def collect_diagnostics(dest, out_dir, version='', kit_id='', gpus=None, include_dump=False, include_botrec=False, stage='', failure='', log_lines=None,
                         scrub=True, dump_limit=DUMP_LIMIT, max_bytes=None, text='', name_prefix='MA2-diagnostics', installing=False):
     r"""Write MA2-diagnostics-<time>.zip into out_dir with what a developer needs and nothing else (the window saves it in
@@ -1359,6 +1403,26 @@ def collect_diagnostics(dest, out_dir, version='', kit_id='', gpus=None, include
     if not game_logs: notes.append('no game logs found in %s' % logs)
     for pattern in ('install-*.log', 'installer-ui-*.log', 'buildtools-*.log', 'stub-*.log'):   # buildtools: the Systems page; stub: the exe's own start log
         for f in newest(list(logs.glob(pattern))) if logs.is_dir() else []: add_text('logs/' + f.name, f)
+    bt = newest(list(logs.glob('buildtools-*.log'))) if logs.is_dir() else []
+    if bt:                                     # 1.2.5: our Build Tools install ran on this PC: Microsoft's own logs of their newest run
+        try:
+            dd = build_tools_setup_logs(near=bt[0].stat().st_mtime)
+        except Exception as e:
+            dd = []; notes.append('Microsoft\'s setup logs could not be listed (%s)' % type(e).__name__)
+        left = DD_LOG_TOTAL
+        for f in dd:
+            if left < 4096: notes.append('Microsoft\'s setup logs: the older ones left out (%d MB in all at most)' % (DD_LOG_TOTAL // MB)); break
+            arc, take = 'buildtools/' + f.name, min(DD_LOG_TAIL, left)
+            try:
+                t, cut = read_log_tail(f, take)
+                data = redact(t).encode('utf-8')
+                if len(data) > take: data = data[-take:]; cut = True        # (a redaction can make it a little longer)
+                text_members[arc] = data.decode('utf-8', 'ignore')
+                left -= len(data)
+                if cut: notes.append('%s: only its newest %d KB' % (arc, take // 1024))
+            except OSError as e:
+                notes.append('%s could not be read (%s)' % (arc, e.strerror or e))
+        if not dd: notes.append('no Microsoft setup logs (dd_*.log) of the Build Tools run found in %TEMP%')
     if include_dump and logs.is_dir():
         dumps = newest(list(logs.glob('crash-*.dmp')) + list(logs.glob('hang-*.dmp')))
         if not dumps:      # 1.2.1 (TN6DL3): a sent report always looks for a dump (nobody asked): only Collect diagnostics says so

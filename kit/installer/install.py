@@ -91,7 +91,13 @@ BUILD_TOOLS_EXIT = {
     5003: ('The Build Tools installer could not download its files. Check the internet connection, then try again.', 'network'),
     5007: ("Microsoft's Build Tools say this PC does not meet their requirements.", 'compiler'),
     8010: ("Microsoft's Build Tools say this version of Windows is not supported.", 'compiler'),
+    1603: ("Microsoft's Build Tools installer ran into an error. Repair \"Build Tools\" in the Visual Studio Installer, or install the "
+           '"Desktop development with C++" workload yourself, then run this installer again.', 'compiler'),   # 1.2.5 (MA2-AWA4KW)
 }
+
+def build_tools_failure(code):
+    """(text, kind) for a Build Tools bootstrapper exit code: its own advice (BUILD_TOOLS_EXIT), else the general line with the code."""
+    return BUILD_TOOLS_EXIT.get(code, ('The Microsoft C++ Build Tools installation did not finish (%s).' % exit_text(code), 'compiler'))
 REBOOT = ("Microsoft's C++ Build Tools are installed, but Windows must restart before they can be used. Restart the PC, then open "
           'the installer again and press Resume (or Install).')
 
@@ -712,7 +718,7 @@ def install_build_tools(work, log, cancelled=lambda: False):
         mark_build_tools_installed(); log('  ' + REBOOT)
         raise Stop(REBOOT, 'compiler', 'reboot')
     if code != 0:
-        text, kind = BUILD_TOOLS_EXIT.get(code, ('The Microsoft C++ Build Tools installation did not finish (%s).' % exit_text(code), 'compiler'))
+        text, kind = build_tools_failure(code)
         raise Stop('%s (Build Tools exit code %d.) ' % (text, code) + ('' if kind == 'cancelled' else NO_COMPILER), kind, code)
     log('  Microsoft C++ Build Tools installed')
     mark_build_tools_installed()

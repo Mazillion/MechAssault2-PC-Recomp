@@ -36,7 +36,8 @@ The installer closes after "Unpacking" without a window
 
 Microsoft's Build Tools will not install
   They need about 8 GB free on C:, administrator approval and an internet
-  connection. Their log is buildtools-*.log in the Logs folder. You can also
+  connection. Their log is buildtools-*.log in the Logs folder; Send report
+  also adds Microsoft's own setup logs from their last run. You can also
   install "Build Tools for Visual Studio" yourself from Microsoft with the
   "Desktop development with C++" workload, then press Check again.
   If Windows must restart, the installer says so: press Restart now (save

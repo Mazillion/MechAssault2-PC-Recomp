@@ -12,7 +12,7 @@ Before you send, **What's included?** lists the exact files. **Save a copy inste
 
 ## What a report contains
 
-- The game's logs from your last few sessions, and the installer's logs.
+- The game's logs from your last few sessions, and the installer's logs. If the installer installed Microsoft's C++ Build Tools, also Microsoft's own setup logs from their last run.
 - Your game settings file and the install record (version, build, install date).
 - PC details: Windows version, CPU model, amount of memory, graphics card, and whether a laptop is on battery.
 - After a crash or freeze: a crash dump of the game.

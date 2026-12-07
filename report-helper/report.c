@@ -833,6 +833,78 @@ static void add_text_file(Bundle *b, const char *arc, const wchar_t *path, size_
     redact(&m->data);
 }
 
+/* 1.2.5 (MA2-AWA4KW): Microsoft's own logs of the newest Build Tools run, which their bootstrapper, setup engine and Visual Studio
+   Installer write to %TEMP% (dd_bootstrapper_*, dd_setup_*, dd_installer_*), so a report shows why their install failed (exit 1603
+   and the like). As precheck.build_tools_setup_logs: the files last written within DD_RUN_S of the newest one, only when that run
+   ended within DD_NEAR_S of our own buildtools-*.log (`ours`); the newest DD_TAIL bytes of each, DD_TOTAL in all, DD_FILES files;
+   UTF-16 logs become UTF-8; the same redaction as every other log. */
+#define DD_RUN_S 300
+#define DD_NEAR_S 7200
+#define DD_TAIL (512u * 1024)
+#define DD_TOTAL (2u * 1024 * 1024)
+#define DD_FILES 12
+static int64_t ft_secs(const FILETIME *t) { ULARGE_INTEGER u; u.LowPart = t->dwLowDateTime; u.HighPart = t->dwHighDateTime; return (int64_t)(u.QuadPart / 10000000u); }
+static int file_starts_utf16(const wchar_t *path) {
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    unsigned char t[2] = { 0, 0 }; DWORD got = 0;
+    int wide = ReadFile(h, t, 2, &got, NULL) && got == 2 && t[0] == 0xFF && t[1] == 0xFE;
+    CloseHandle(h);
+    return wide;
+}
+static void add_setup_logs(Bundle *b, const FILETIME *ours) {
+    static const char none[] = "no Microsoft setup logs (dd_*.log) of the Build Tools run found in %TEMP%\n";
+    wchar_t temp[MAX_PATH]; DWORD tn = GetTempPathW(MAX_PATH, temp);
+    if (!tn || tn >= MAX_PATH) { buf_adds(&b->notes, none); return; }
+    if (temp[tn - 1] == L'\\') temp[tn - 1] = 0;
+    static const wchar_t *pats[] = { L"dd_bootstrapper_*.log", L"dd_setup_*.log", L"dd_installer_*.log" };
+    enum { PER = 32 };
+    Found *all = (Found *)malloc(3 * PER * sizeof *all);
+    if (!all) return;
+    int na = 0;
+    for (int k = 0; k < 3; k++) na += find_newest(temp, pats[k], all + na, PER);
+    if (na) qsort(all, na, sizeof *all, found_newer);
+    int64_t newest = na ? ft_secs(&all[0].t) : 0, gap = newest - ft_secs(ours);
+    if (!na || gap > DD_NEAR_S || gap < -DD_NEAR_S) { buf_adds(&b->notes, none); free(all); return; }
+    size_t left = DD_TOTAL; int taken = 0;
+    for (int i = 0; i < na && taken < DD_FILES; i++) {
+        if (newest - ft_secs(&all[i].t) > DD_RUN_S) break;
+        if (left < 4096) { buf_addf(&b->notes, "Microsoft's setup logs: the older ones left out (%u MB in all at most)\n", DD_TOTAL >> 20); break; }
+        size_t take = (left < DD_TAIL ? left : DD_TAIL) & ~(size_t)1;
+        char name8[MAX_PATH * 3], arc[200];
+        w2u(base_name(all[i].path), name8, sizeof name8);
+        snprintf(arc, sizeof arc, "buildtools/%s", name8);
+        Member *m = bundle_add(b, arc);
+        if (!m) break;
+        buf_free(&m->data);
+        int cut = 0, wide = file_starts_utf16(all[i].path);
+        if (!read_file(all[i].path, &m->data, take, &cut)) { bundle_drop(b, arc); buf_addf(&b->notes, "%s could not be read\n", arc); continue; }
+        if (wide) {                                              /* UTF-16LE (a whole-character tail: the size and `take` are even) */
+            const wchar_t *w = (const wchar_t *)m->data.p; int wn = (int)(m->data.n / 2);
+            if (wn && w[0] == 0xFEFF) { w++; wn--; }
+            int un = wn ? WideCharToMultiByte(CP_UTF8, 0, w, wn, NULL, 0, NULL, NULL) : 0;
+            Buf u = { 0 };
+            buf_reserve(&u, (size_t)un);
+            if (un) WideCharToMultiByte(CP_UTF8, 0, w, wn, u.p, un, NULL, NULL);
+            u.n = (size_t)un; u.p[u.n] = 0;
+            buf_free(&m->data); m->data = u;
+        } else if (!cut && m->data.n >= 3 && !memcmp(m->data.p, "\xEF\xBB\xBF", 3)) {
+            memmove(m->data.p, m->data.p + 3, m->data.n - 3); m->data.n -= 3; m->data.p[m->data.n] = 0;
+        }
+        if (cut) {                                               /* start at the next whole line */
+            char *nl = (char *)memchr(m->data.p, '\n', m->data.n);
+            if (nl) { size_t skip = (size_t)(nl + 1 - m->data.p); memmove(m->data.p, nl + 1, m->data.n - skip); m->data.n -= skip; m->data.p[m->data.n] = 0; }
+        }
+        redact(&m->data);
+        if (m->data.n > take) {                                  /* (a redaction can make it a little longer) */
+            memmove(m->data.p, m->data.p + (m->data.n - take), take); m->data.n = take; m->data.p[m->data.n] = 0; cut = 1;
+        }
+        left -= m->data.n; taken++;
+        if (cut) buf_addf(&b->notes, "%s: only its newest %u KB\n", arc, (unsigned)(take >> 10));
+    }
+    free(all);
+}
+
 /* Collects the bundle. Returns 0 on success, -1 on a fault (the caller saves nothing). */
 static int collect(Bundle *b, Buf *summary) {
     memset(b, 0, sizeof *b);
@@ -871,6 +943,11 @@ static int collect(Bundle *b, Buf *summary) {
     for (int k = 0; k < 4; k++) {
         Found one;
         if (find_newest(g.logs, pats[k], &one, 1)) { w2u(base_name(one.path), name8, sizeof name8); snprintf(arc, sizeof arc, "logs/%s", name8); add_text_file(b, arc, one.path, LOG_LIMIT); }
+    }
+    /* 1.2.5: our Build Tools install ran on this PC: Microsoft's own logs of their newest run */
+    {
+        Found bt;
+        if (find_newest(g.logs, L"buildtools-*.log", &bt, 1)) add_setup_logs(b, &bt.t);
     }
     /* the dump: the one the game named, else the newest crash/hang dump */
     {
