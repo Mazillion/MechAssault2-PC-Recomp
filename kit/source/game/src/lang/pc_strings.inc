@@ -35,6 +35,9 @@
 {0, {L"Original", L"D'origine", L"Original", L"Originali", L"\u30AA\u30EA\u30B8\u30CA\u30EB", L"Originales"}}, /* fmv_original */
 {0, {L"   (enhanced not installed)", L"   (non install\u00E9es)", L"   (nicht installiert)", L"   (non installati)", L"   (\u672A\u30A4\u30F3\u30B9\u30C8\u30FC\u30EB)", L"   (no instaladas)"}}, /* fmv_missing */
 {0, {L"Pre-load shaders on loading screens", L"Pr\u00E9charger les shaders au chargement", L"Shader beim Laden vorbereiten", L"Precarica shader nei caricamenti", L"\u30ED\u30FC\u30C9\u4E2D\u306B\u30B7\u30A7\u30FC\u30C0\u30FC\u3092\u6E96\u5099", L"Precargar shaders al cargar"}}, /* preload */
+{0, {L"Field of view", L"Champ de vision", L"Sichtfeld", L"Campo visivo", L"\u8996\u754C\u306E\u5E83\u3055", L"Campo de visi\u00F3n"}}, /* field_of_view */
+{0, {L"Original", L"D'origine", L"Original", L"Originale", L"\u30AA\u30EA\u30B8\u30CA\u30EB", L"Original"}}, /* fov_original */
+{0, {L"%d\u00B0", L"%d\u00B0", L"%d\u00B0", L"%d\u00B0", L"%d\u00B0", L"%d\u00B0"}}, /* degrees_value */
 {0, {L"Apply display settings", L"Appliquer l'affichage", L"Anzeige \u00FCbernehmen", L"Applica impostazioni schermo", L"\u30C7\u30A3\u30B9\u30D7\u30EC\u30A4\u8A2D\u5B9A\u3092\u9069\u7528", L"Aplicar opciones de pantalla"}}, /* apply_display */
 {0, {L"Save failed - try again", L"\u00C9chec de l'enregistrement - r\u00E9essayez", L"Speichern fehlgeschlagen - erneut versuchen", L"Salvataggio non riuscito - riprova", L"\u4FDD\u5B58\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F - \u3082\u3046\u4E00\u5EA6", L"Error al guardar - int\u00E9ntalo de nuevo"}}, /* save_failed */
 {0, {L"Restore display defaults", L"Affichage par d\u00E9faut", L"Anzeige zur\u00FCcksetzen", L"Ripristina schermo predefinito", L"\u30C7\u30A3\u30B9\u30D7\u30EC\u30A4\u3092\u521D\u671F\u8A2D\u5B9A\u306B\u623B\u3059", L"Restaurar pantalla predeterminada"}}, /* restore_display */

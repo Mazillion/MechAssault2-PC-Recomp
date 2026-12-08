@@ -20,7 +20,7 @@
   "interface/Menus/BriefingRoom/briefingroom_war_host.ggf": "cf822f7c28d6c17d5703e1c26d378853d11b5d5ece78deb52f0f6902da5053cd",
   "interface/Menus/BriefingRoom/briefmonitor.ggf": "65cc597084126bcb24dd09f2e02bf9ed1c93a057dba37016496d15560ce5921a",
   "interface/Menus/BriefingRoom/selectteam.ggf": "3a6e96973537c209341453c7700ea3bc4f141bd2401cd2d540a51ea4c23c60cf",
-  "interface/Menus/Calibration/Calibration.ggf": "9354252319c38f213064b23abcb86bc0c49ebce6dc724e3c4681d1e6b8d046e5",
+  "interface/Menus/Calibration/Calibration.ggf": "47cfbad84f8b640c4443acd25a90e6376ae94e99f57b7266f47579601b5bab64",
   "interface/Menus/Campaign/campaign.ggf": "1cf1067ae08788955ab4063550f8416563bae831b2dd46733e5f7e10d8bbaf40",
   "interface/Menus/Conquest/Conquest_Defend.ggf": "c6733cf89b56758f0963152bc4c10f7d222d43604698b043f1a14bbb926db54c",
   "interface/Menus/Conquest/Conquest_DefendList.ggf": "f44fed2e5a176b765c90dd704837eed5a9e78e23185770349a2babc24c02b778",

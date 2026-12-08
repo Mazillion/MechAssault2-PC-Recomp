@@ -283,19 +283,20 @@ void ma2_cine_camera_fill(uint32_t cam)
  * camera) stay narrower by the same ratio. Cinema shots (the cinema code asked the display aspect in the last
  * 0.5 s of game time, return address 0x1C494E) and cinematic-only missions keep the authored lens, as do views
  * smaller than a fifth of the screen (picture-in-picture). Clamped to 60..130 degrees; the view never gets wider
- * than 150 degrees vertically. RECOMP_FOV overrides the ini. */
+ * than 150 degrees vertically. RECOMP_FOV overrides the ini. The value is read on every view (PC_FIELD_OF_VIEW), so
+ * the Display page's Field of view row applies at once, in play and from the pause menu. */
 static double g_cine_shot_time = -1e9;
 static float fov_gameplay(uint32_t cam, float fov)
 {
-    static int degrees = -1;
-    if (degrees < 0) {
-        int source = PC_SWITCH_DEFAULT;
-        degrees = pc_switch_ex("RECOMP_FOV", "Display", "FieldOfView", 0, &source);
-        if (degrees != 0 && degrees < 60) degrees = 60;
-        if (degrees > 130) degrees = 130;
-        if (degrees < 0) degrees = 0;
-        if (degrees) fprintf(stderr, "[PC-FOV] FieldOfView=%d (%s): a 50 degree camera shows %d degrees across the screen\n",
-                             degrees, pc_switch_source_name(source), degrees);
+    static int shown = -1;
+    int degrees = pc_setting_get(PC_FIELD_OF_VIEW, 0);
+    if (degrees != 0 && degrees < 60) degrees = 60;
+    if (degrees > 130) degrees = 130;
+    if (degrees < 0) degrees = 0;
+    if (degrees != shown) {
+        if (degrees || shown > 0) fprintf(stderr, "[PC-FOV] FieldOfView=%d: %s\n", degrees,
+                                          degrees ? "a 50 degree camera shows that many degrees across the screen" : "original lenses");
+        shown = degrees;
     }
     if (!degrees || !(fov > 0.01f && fov < 3.0f) || pc_display_cinematic_active()) return fov;
     if (!gspan(cam, 0x200) || gd(0x4E2440u) - g_cine_shot_time < 0.5) return fov;

@@ -352,6 +352,7 @@ static void configure_pc(void)
     pc_setting(ini, "Display", "TextureQuality", "RECOMP_TEXTURE_QUALITY", 0, 0, 2, FALSE);
     pc_setting(ini, "Display", "FMVQuality", "RECOMP_FMV_QUALITY", 0, 0, 1, FALSE);
     pc_setting(ini, "Display", "PreloadShaders", "RECOMP_SHADER_PRELOAD", 1, 0, 1, FALSE);
+    pc_setting(ini, "Display", "FieldOfView", "RECOMP_FOV", 0, 0, 130, FALSE);   /* 1.2.5: 0 Original, else 60..130 (1..59 read as 60) */
     pc_setting(ini, "Input", "Keyboard", "RECOMP_KEYBOARD", 1, 0, 1, FALSE);
     pc_setting(ini, "Input", "MouseAim", "RECOMP_MOUSE_AIM", 1, 0, 1, FALSE);
     pc_setting(ini, "Input", "MouseSensitivity", "RECOMP_MOUSE_SENSITIVITY", 100, 10, 500, FALSE);

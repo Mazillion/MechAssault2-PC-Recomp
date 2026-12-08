@@ -463,6 +463,7 @@ static void save_settings(bool apply_window)
     write_int("Display","TextureQuality",pc_setting_get(PC_TEXTURE_QUALITY,0));
     write_int("Display","FMVQuality",pc_setting_get(PC_FMV_QUALITY,0));
     write_int("Display","PreloadShaders",pc_setting_get(PC_SHADER_PRELOAD,1));
+    write_int("Display","FieldOfView",pc_setting_get(PC_FIELD_OF_VIEW,0));
     write_int("Input","Keyboard",pc_setting_get(PC_KEYBOARD,1));write_int("Input","MouseAim",pc_setting_get(PC_MOUSE_AIM,1));
     write_int("Input","MouseSensitivity",pc_setting_get(PC_MOUSE_SENSITIVITY,100));write_int("Input","InvertY",pc_setting_get(PC_INVERT_Y,0));
     write_int("Input","InvertFlight",pc_setting_get(PC_INVERT_FLIGHT,0));
@@ -1441,10 +1442,10 @@ static void check_optional_content(){
     if(!texture_installed[std::clamp(pc_setting_get(PC_TEXTURE_QUALITY,0),0,2)])pc_setting_set(PC_TEXTURE_QUALITY,0);
     if(!videos_installed&&pc_setting_get(PC_FMV_QUALITY,0))pc_setting_set(PC_FMV_QUALITY,0);
 }
-static int row_count(){return page==0?13:page==1?(report_helper_ok()?7:6):page==2?9:page==4?5:10;}
+static int row_count(){return page==0?14:page==1?(report_helper_ok()?7:6):page==2?9:page==4?5:10;}
 // Row geometry of the native pages (640x480 units), as laid out by build_pc_assets.py.
-static float row_top(){return page==0?90.f:99.f;}
-static float row_step(){return page==0?23.f:28.f;}
+static float row_top(){return page==0?88.f:99.f;}
+static float row_step(){return page==0?21.f:28.f;}
 static bool valid_row(int row){if(page==5)return report_row_valid(row);return row>=0&&row<row_count()&&!(page==3&&row<8&&binding_page*8+row>=PC_BINDING_COUNT);}
 /* 1.2.2 (report MSSHSS): the retail Audio form keeps its three volumes as SFX +0x84, Music +0x88, Voice +0x8C
  * (sub_002202E8 applies +0x84/+0x88/+0x8C as 0x1FFFD SFX, 0x1FFFF Music, 0x1FFFE Voice; wiki AudioMgr), while our rows are Effects, Speech, Music.
@@ -1473,8 +1474,10 @@ static std::wstring row_text(int row)
     case 9:lv(MA2_T_CUTSCENES,std::wstring(ma2_text(pc_setting_get(PC_FMV_QUALITY,0)?MA2_T_FMV_ENHANCED:MA2_T_FMV_ORIGINAL))+
         (videos_installed?L"":ma2_text(MA2_T_FMV_MISSING)));break;
     case 10:lv(MA2_T_PRELOAD,yesno(PC_SHADER_PRELOAD,1));break;
-    case 11:wcscpy_s(text,ma2_text(settings_write_failed?MA2_T_SAVE_FAILED:MA2_T_APPLY_DISPLAY));break;
-    case 12:wcscpy_s(text,ma2_text(MA2_T_RESTORE_DISPLAY));break;
+    case 11:{int d=pc_setting_get(PC_FIELD_OF_VIEW,0);   // 1.2.5: horizontal degrees across the screen
+        lv(MA2_T_FIELD_OF_VIEW,d?fmt(MA2_T_DEGREES_VALUE,d):std::wstring(ma2_text(MA2_T_FOV_ORIGINAL)));break;}
+    case 12:wcscpy_s(text,ma2_text(settings_write_failed?MA2_T_SAVE_FAILED:MA2_T_APPLY_DISPLAY));break;
+    case 13:wcscpy_s(text,ma2_text(MA2_T_RESTORE_DISPLAY));break;
     }
     else if(page==1)switch(row){
     case 0:lv(MA2_T_MASTER_VOLUME,fmt(MA2_T_PERCENT_VALUE,pc_setting_get(PC_VOLUME,100)));break;
@@ -1517,7 +1520,7 @@ extern "C" uint32_t ma2_pc_page_text(uint32_t id)
 {
     unsigned group=(id-0x70000000)/100,entry=(id-0x70000000)%100;
     if(entry==0)return ma2_pc_wide_final(group==1&&page==5?ma2_text(MA2_T_TITLE_REPORT):group==0?ma2_text(MA2_T_TITLE_DISPLAY):group==1?ma2_text(MA2_T_TITLE_AUDIO):ma2_text(MA2_T_TITLE_CONTROLS));
-    if(entry>=1&&entry<=13)return ma2_pc_wide_final(row_text(entry-1).c_str());
+    if(entry>=1&&entry<=14)return ma2_pc_wide_final(row_text(entry-1).c_str());
     if(entry==18)return ma2_pc_wide_final(ma2_text(MA2_T_DISTANCE_HINT));
     int style=pc_prompt_style(0);
     return ma2_pc_wide_final(ma2_text(style==PC_PROMPTS_PLAYSTATION?MA2_T_HINT_PAD_PS:style==PC_PROMPTS_XBOX?MA2_T_HINT_PAD:MA2_T_HINT_KEYS));
@@ -1826,7 +1829,7 @@ static void refresh_page()
 {
     if(!page_form)return;
     ma2_gui_text(ma2_gui_find(page_form,9000),ma2_pc_wide_final(ma2_text(page==0?MA2_T_TITLE_DISPLAY:page==1?MA2_T_TITLE_AUDIO:page==4?MA2_T_TITLE_CONTROLLER:page==5?MA2_T_TITLE_REPORT:MA2_T_TITLE_KEYS)));
-    for(int i=0;i<(page==0?13:10);i++)ma2_gui_text(ma2_gui_find(page_form,9100+i),ma2_pc_wide_final(row_text(i).c_str()));
+    for(int i=0;i<(page==0?14:10);i++)ma2_gui_text(ma2_gui_find(page_form,9100+i),ma2_pc_wide_final(row_text(i).c_str()));
     if(page==0)ma2_gui_slider(ma2_gui_find(page_form,9302),pc_setting_get(PC_DRAW_DISTANCE,50)/100.f);
     ma2_gui_text(ma2_gui_find(page_form,9200),ma2_pc_page_text(0x70000011));
     page_dirty=false;last_revision=pc_input_revision();
@@ -1851,8 +1854,11 @@ static int activate(int direction,bool confirm)
     case 8:toggle(PC_SHOW_FPS,0);break;
     case 9:if(videos_installed)toggle(PC_FMV_QUALITY,0);break;
     case 10:toggle(PC_SHADER_PRELOAD,1);break;
-    case 11:pc_setting_set(PC_RENDER_SCALE,0);save_settings(true);break;
-    case 12:pc_setting_set(PC_SHADER_PRELOAD,1);pc_setting_set(PC_VSYNC,0);pc_setting_set(PC_FRAME_LIMIT,144);pc_setting_set(PC_RENDER_SCALE,0);pc_setting_set(PC_ASPECT,1);pc_setting_set(PC_FILTER,1);pc_setting_set(PC_SHOW_FPS,0);pc_setting_set(PC_DRAW_DISTANCE,50);pc_setting_set(PC_TEXTURE_QUALITY,0);pc_setting_set(PC_FMV_QUALITY,0);break;}
+    case 11:{int d=pc_setting_get(PC_FIELD_OF_VIEW,0);   // Original, 60, 65 .. 130 (no wrap, like a slider)
+        if(d<60)d=direction>0?60:0;else{d=(d+(direction>0?5:-1))/5*5;if(d<60)d=0;else if(d>130)d=130;}
+        pc_setting_set(PC_FIELD_OF_VIEW,d);break;}
+    case 12:pc_setting_set(PC_RENDER_SCALE,0);save_settings(true);break;
+    case 13:pc_setting_set(PC_FIELD_OF_VIEW,0);pc_setting_set(PC_SHADER_PRELOAD,1);pc_setting_set(PC_VSYNC,0);pc_setting_set(PC_FRAME_LIMIT,144);pc_setting_set(PC_RENDER_SCALE,0);pc_setting_set(PC_ASPECT,1);pc_setting_set(PC_FILTER,1);pc_setting_set(PC_SHOW_FPS,0);pc_setting_set(PC_DRAW_DISTANCE,50);pc_setting_set(PC_TEXTURE_QUALITY,0);pc_setting_set(PC_FMV_QUALITY,0);break;}
     else if(page==1){if(selection==0)change(PC_VOLUME,0,100,direction*5);
         else if(selection==4)ma2_lang_choose((ma2_lang_chosen()+direction+MA2_PC_LANG_COUNT)%MA2_PC_LANG_COUNT);   // 1.2.2: saved now, used at the next start
         else if(selection==5&&report_helper_ok()){if(confirm)report_enter(1);}
@@ -2227,12 +2233,13 @@ static void render(void *device_ptr,void *context_ptr,void *window_ptr,unsigned 
 extern "C" void ma2_pc_settings_initialize(const char *ini)
 {
     GetFullPathNameA(ini,sizeof(ini_path),ini_path,nullptr);output_width=env_int("RECOMP_WINDOW_WIDTH",1280);output_height=env_int("RECOMP_WINDOW_HEIGHT",960);fullscreen=env_int("RECOMP_FULLSCREEN",0)!=0;pc_render_size(output_width,output_height);
-    const char *env_names[PC_SETTING_COUNT]={"RECOMP_VSYNC","RECOMP_FRAME_LIMIT","RECOMP_PRESERVE_ASPECT","RECOMP_SCALE_FILTER","RECOMP_AUDIO_VOLUME","RECOMP_MOUSE_AIM","RECOMP_MOUSE_SENSITIVITY","RECOMP_INVERT_Y","RECOMP_KEYBOARD","RECOMP_RENDER_SCALE","RECOMP_SHOW_FPS","RECOMP_DRAW_DISTANCE","RECOMP_TEXTURE_QUALITY","RECOMP_FMV_QUALITY","RECOMP_INVERT_FLIGHT","RECOMP_SHADER_PRELOAD","RECOMP_BUTTON_PROMPTS"};
-    const int values[PC_SETTING_COUNT]={0,144,1,1,100,1,100,0,1,0,0,50,0,0,0,1,0};for(int i=0;i<PC_SETTING_COUNT;i++)pc_setting_set((PcSetting)i,env_int(env_names[i],values[i]));
+    const char *env_names[PC_SETTING_COUNT]={"RECOMP_VSYNC","RECOMP_FRAME_LIMIT","RECOMP_PRESERVE_ASPECT","RECOMP_SCALE_FILTER","RECOMP_AUDIO_VOLUME","RECOMP_MOUSE_AIM","RECOMP_MOUSE_SENSITIVITY","RECOMP_INVERT_Y","RECOMP_KEYBOARD","RECOMP_RENDER_SCALE","RECOMP_SHOW_FPS","RECOMP_DRAW_DISTANCE","RECOMP_TEXTURE_QUALITY","RECOMP_FMV_QUALITY","RECOMP_INVERT_FLIGHT","RECOMP_SHADER_PRELOAD","RECOMP_BUTTON_PROMPTS","RECOMP_FOV"};
+    const int values[PC_SETTING_COUNT]={0,144,1,1,100,1,100,0,1,0,0,50,0,0,0,1,0,0};for(int i=0;i<PC_SETTING_COUNT;i++)pc_setting_set((PcSetting)i,env_int(env_names[i],values[i]));
     pc_setting_set(PC_DRAW_DISTANCE,std::clamp(pc_setting_get(PC_DRAW_DISTANCE,50),0,100));
     pc_setting_set(PC_TEXTURE_QUALITY,std::clamp(pc_setting_get(PC_TEXTURE_QUALITY,0),0,2));
     pc_setting_set(PC_FMV_QUALITY,std::clamp(pc_setting_get(PC_FMV_QUALITY,0),0,1));
     pc_setting_set(PC_BUTTON_PROMPTS,std::clamp(pc_setting_get(PC_BUTTON_PROMPTS,0),0,2));
+    {int d=pc_setting_get(PC_FIELD_OF_VIEW,0);pc_setting_set(PC_FIELD_OF_VIEW,d<=0?0:d<60?60:d>130?130:d);}
     init_default_keys(nullptr);
     {int f=pc_setting_get(PC_FRAME_LIMIT,144);if(f<=0)pc_setting_set(PC_FRAME_LIMIT,144);else if(f<30)pc_setting_set(PC_FRAME_LIMIT,30);} // a typo in the ini must not run the game at 5 fps; Unlimited (0) is gone (playtest 11-04: high step rates broke VTOL thrust) -> 144
     for(int i=0;i<PC_BINDING_COUNT;i++){int key=GetPrivateProfileIntA("Bindings",binding_names[i],default_keys[i],ini_path);pc_binding_set((PcBinding)i,key>0&&key<256?key:default_keys[i]);}
