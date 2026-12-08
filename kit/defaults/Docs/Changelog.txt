@@ -9,9 +9,16 @@ You have version {{VERSION}} (build {{BUILD}}).
 - Fixed the NeuroHack hijack with keyboard and mouse failing at the last
   input: the extra answer time now applies only to your own prompts, so
   the round keeps its original pace.
-- New field of view setting: add FieldOfView=100 (60 to 130 degrees
-  across the screen) under [Display] in pc_settings.ini. 0 keeps the
-  original view. Story cutscenes keep their original framing.
+- New Field of view setting on the Video Settings page: Original, or
+  60 to 130 degrees across the screen. It applies at once and is saved
+  as FieldOfView under [Display] in pc_settings.ini. Story cutscenes
+  keep their original framing.
+- Smoother motion with a frame limit: the game's steps no longer jump
+  when Windows wakes the frame limiter a little late.
+- Fewer stutters the first time you play a level: shaders are now made
+  ready in the background, never while you play.
+- Music and speech no longer freeze the game for a moment when the
+  disk is slow to read them.
 - When RecompLauncher starts the game, the game now also keeps its own
   dated log in the Logs folder.
 - A PresentPacing line in the install folder's pc_settings.ini is now
