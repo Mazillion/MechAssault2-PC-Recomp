@@ -1133,15 +1133,90 @@ NTSTATUS __stdcall xbox_NtCreateFile(
     return STATUS_SUCCESS;
 }
 
+static NTSTATUS xbox_read_file_body(HANDLE FileHandle, HANDLE Event, PXBOX_IO_STATUS_BLOCK IoStatusBlock, PVOID Buffer,
+                                     ULONG Length, PLARGE_INTEGER ByteOffset);
+/* 1.2.5 (issue #5): every guest read runs on the thread that asked for it, the game thread included, so a slow host read
+ * is a frame that long (Mission_01b on our PC: the game thread waited >100 ms inside NtReadFile, [HITCH-S] 12-07).
+ * A read that takes RECOMP_SLOW_IO ms or more (default 50, 0 = off) is logged with its file, size and offset, the first
+ * 20 of a run, so a player's log names the file and the drive. */
+/* Test only (off unless set), for XwbRead's gate: RECOMP_TEST_SLOW_READ=<name part>:<ms>:<every N> sleeps <ms> before every
+ * Nth read of a file whose path contains <name part> (case-insensitive); RECOMP_TEST_READ_FAIL=<name part>:<every N> fails
+ * every Nth read of such a file (STATUS_UNSUCCESSFUL, nothing read). Each fault logs [TEST-READ]. */
+static int read_fault(HANDLE file, PXBOX_IO_STATUS_BLOCK ios)
+{
+    static int init; static char slow_name[64], fail_name[64]; static int slow_ms, slow_every, fail_every;
+    static volatile LONG slow_n, fail_n;
+    if (!init) {
+        const char *e = getenv("RECOMP_TEST_SLOW_READ"), *f = getenv("RECOMP_TEST_READ_FAIL");
+        if (e && *e && sscanf(e, "%63[^:]:%d:%d", slow_name, &slow_ms, &slow_every) != 3) slow_name[0] = 0;
+        if (f && *f && sscanf(f, "%63[^:]:%d", fail_name, &fail_every) != 2) fail_name[0] = 0;
+        _strlwr(slow_name); _strlwr(fail_name);
+        init = 1;
+    }
+    if (!slow_name[0] && !fail_name[0]) return 0;
+    WCHAR wpath[MAX_PATH]; char path[MAX_PATH * 2];
+    if (!GetFinalPathNameByHandleW(file, wpath, MAX_PATH, 0)) return 0;
+    WideCharToMultiByte(CP_UTF8, 0, wpath, -1, path, sizeof path, NULL, NULL); _strlwr(path);
+    if (slow_name[0] && slow_every > 0 && strstr(path, slow_name) && InterlockedIncrement(&slow_n) % slow_every == 0) {
+        fprintf(stderr, "[TEST-READ] slow read %d ms (%s, thread %lu)\n", slow_ms, slow_name, (unsigned long)GetCurrentThreadId());
+        Sleep((DWORD)slow_ms);
+    }
+    if (fail_name[0] && fail_every > 0 && strstr(path, fail_name) && InterlockedIncrement(&fail_n) % fail_every == 0) {
+        fprintf(stderr, "[TEST-READ] failed read (%s, thread %lu)\n", fail_name, (unsigned long)GetCurrentThreadId());
+        ios->Status = STATUS_UNSUCCESSFUL; ios->Information = 0;
+        return 1;
+    }
+    return 0;
+}
+static LARGE_INTEGER slow_read_begin(void)
+{
+    LARGE_INTEGER t = {0};
+    static int ms = -1;
+    if (ms < 0) { const char *e = getenv("RECOMP_SLOW_IO"); ms = e && *e ? atoi(e) : 50; if (ms < 0) ms = 0; }
+    if (ms) QueryPerformanceCounter(&t);
+    return t;
+}
+static void slow_read_end(LARGE_INTEGER t0, HANDLE file, ULONG length, PLARGE_INTEGER offset)
+{
+    static LONG logged; static LARGE_INTEGER freq;
+    static int ms = -1;
+    LARGE_INTEGER t1;
+    double took;
+    if (!t0.QuadPart) return;
+    if (ms < 0) { const char *e = getenv("RECOMP_SLOW_IO"); ms = e && *e ? atoi(e) : 50; }
+    if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t1);
+    took = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart;
+    if (ms <= 0 || took < ms || InterlockedIncrement(&logged) > 20) return;
+    {
+        WCHAR path[MAX_PATH] = L"?";
+        char shown[MAX_PATH * 2];
+        if (!GetFinalPathNameByHandleW(file, path, MAX_PATH, 0)) wcscpy(path, L"?");
+        fprintf(stderr, "[FILE] slow read: %.0f ms for %lu bytes at %lld in %s (thread %lu)\n", took, (unsigned long)length,
+                offset && offset->QuadPart >= 0 ? (long long)offset->QuadPart : -1LL,
+                xbox_log_pathw(path, shown, sizeof shown), (unsigned long)GetCurrentThreadId());
+    }
+}
+
 NTSTATUS __stdcall xbox_NtReadFile(
     HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext,
     PXBOX_IO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length,
     PLARGE_INTEGER ByteOffset)
 {
+    LARGE_INTEGER slow_t0 = slow_read_begin();
+    if (IoStatusBlock && read_fault(FileHandle, IoStatusBlock)) { slow_read_end(slow_t0, FileHandle, Length, ByteOffset); return STATUS_UNSUCCESSFUL; }
+    NTSTATUS status = xbox_read_file_body(FileHandle, Event, IoStatusBlock, Buffer, Length, ByteOffset);
+    slow_read_end(slow_t0, FileHandle, Length, ByteOffset);
+    return status;
+}
+
+static NTSTATUS xbox_read_file_body(
+    HANDLE FileHandle, HANDLE Event, PXBOX_IO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length,
+    PLARGE_INTEGER ByteOffset)
+{
     DWORD bytes_read = 0;
     BOOL result;
     OVERLAPPED ov;
-    (void)ApcRoutine; (void)ApcContext;
 
     if (!IoStatusBlock)
         return STATUS_INVALID_PARAMETER;
