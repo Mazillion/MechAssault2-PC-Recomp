@@ -689,6 +689,7 @@ static void bridge_PsCreateSystemThreadEx(void)
 static void bridge_note_async_handle(uint32_t token);
 static void bridge_forget_async_handle(uint32_t token);
 static int  bridge_handle_is_async(uint32_t token);
+static void xwb_read_drain(uint32_t token);   /* XwbRead: wait for this handle's reads */
 
 /* Handle-table helpers; defined further below. Xbox memory slots are 32-bit
  * but native HANDLEs are 64-bit pointers, so handles are kept in a table and
@@ -1022,6 +1023,7 @@ static void bridge_NtClose(void)
     }
 
     bridge_forget_async_handle(raw_handle);
+    xwb_read_drain(raw_handle);   /* 1.2.5 XwbRead: a read still pending on this handle lands before it closes */
 
     /* Close real handles but skip fake/synthetic ones */
     if (raw_handle && raw_handle != 0xDEAD0001u && raw_handle != 0xBEEF0010u) {
@@ -4093,15 +4095,20 @@ static DWORD WINAPI xwb_done_thread(LPVOID unused)
     }
 }
 /* 1 = queued (the status block reads STATUS_PENDING until then); 0 = full or no thread: complete now */
-static int xwb_defer(uint32_t ios_va, uint32_t status, uint32_t info)
+static void xwb_done_start(void)
 {
-    static INIT_ONCE once = INIT_ONCE_STATIC_INIT; BOOL pending; int ok = 0;
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT; BOOL pending;
     if (InitOnceBeginInitialize(&once, 0, &pending, NULL) && pending) {
         g_xwb_done_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
         HANDLE t = g_xwb_done_ev ? CreateThread(NULL, 0, xwb_done_thread, NULL, 0, NULL) : NULL;
         if (t) CloseHandle(t); else if (g_xwb_done_ev) { CloseHandle(g_xwb_done_ev); g_xwb_done_ev = NULL; }
         InitOnceComplete(&once, 0, NULL);
     }
+}
+static int xwb_defer(uint32_t ios_va, uint32_t status, uint32_t info)
+{
+    int ok = 0;
+    xwb_done_start();
     if (!g_xwb_done_ev) return 0;
     AcquireSRWLockExclusive(&g_xwb_done_lock);
     if (g_xwb_done_n < XWB_DONE_MAX) {
@@ -4112,6 +4119,123 @@ static int xwb_defer(uint32_t ios_va, uint32_t status, uint32_t info)
     }
     ReleaseSRWLockExclusive(&g_xwb_done_lock);
     if (ok) SetEvent(g_xwb_done_ev);
+    return ok;
+}
+
+/* XwbRead (1.2.5, issue #5; default on, RECOMP_XWB_ASYNC_READ=0 off): under XwbDefer's conditions the read itself is
+ * done off the game thread too. XACT streams wave banks from the game thread, and every guest read ran there
+ * synchronously: on our PC a busy disk held one 18 KB Music.DVDxwb packet read for 458 ms, and the game stood still for
+ * that frame ([FILE] slow read + [HITCH] dt=461.7ms, Mission_01b 12-07; the earlier 191 ms spike's [HITCH-S] stacks show
+ * the game thread in NtReadFile under sub_002BD0D4). The status block reads STATUS_PENDING, as on the console while the
+ * DVD reads; one reader thread does the reads in the order asked (on a duplicate of the handle) and completes each at the
+ * end of its read, or XwbDefer's few ms after the request when the read is quicker. A slow disk now delays a packet of
+ * the stream instead of the frame. RECOMP_IO_TRACE keeps the inline read (its trace prints the bytes read). */
+static int xwb_async_read_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("RECOMP_XWB_ASYNC_READ"); on = !(e && *e == '0') && !getenv("RECOMP_IO_TRACE"); }
+    return on;
+}
+#define XWB_READ_MAX 64
+static struct { HANDLE file; uint32_t token, ios_va, length; uint8_t *buffer; uint64_t offset; ULONGLONG due; } g_xwb_read[XWB_READ_MAX];
+static unsigned g_xwb_read_head, g_xwb_read_n;
+static uint32_t g_xwb_read_busy;   /* the token being read now (0 = none) */
+static SRWLOCK g_xwb_read_lock = SRWLOCK_INIT;
+static HANDLE g_xwb_read_ev;
+/* NtClose of a bank handle (game thread): the guest may free the buffers of its pending reads once the handle is
+ * closed, so wait until none is queued or being read (as NT completes a file object's I/O before it goes away).
+ * At most 5 s; then the close goes ahead and says so once. */
+static void xwb_read_drain(uint32_t token)
+{
+    if (!g_xwb_read_ev || !token) return;
+    ULONGLONG start = GetTickCount64();
+    for (;;) {
+        int pending = 0;
+        AcquireSRWLockExclusive(&g_xwb_read_lock);
+        pending = g_xwb_read_busy == token;
+        for (unsigned k = 0; k < g_xwb_read_n && !pending; k++)
+            if (g_xwb_read[(g_xwb_read_head + k) % XWB_READ_MAX].token == token) pending = 1;
+        ReleaseSRWLockExclusive(&g_xwb_read_lock);
+        if (!pending) {
+            ULONGLONG waited = GetTickCount64() - start;
+            static LONG shown;
+            if (waited && InterlockedIncrement(&shown) <= 5)
+                fprintf(stderr, "[XWB-READ] handle %X closed after its pending read landed (%llu ms)\n", token, waited);
+            return;
+        }
+        if (GetTickCount64() - start > 5000) {
+            static LONG logged; if (!InterlockedExchange(&logged, 1)) fprintf(stderr, "[XWB-READ] handle %X closed with a read still pending after 5 s\n", token);
+            return;
+        }
+        Sleep(1);
+    }
+}
+static DWORD WINAPI xwb_read_thread(LPVOID unused)
+{
+    (void)unused;
+    for (;;) {
+        WaitForSingleObject(g_xwb_read_ev, INFINITE);
+        for (;;) {
+            AcquireSRWLockExclusive(&g_xwb_read_lock);
+            if (!g_xwb_read_n) { ReleaseSRWLockExclusive(&g_xwb_read_lock); break; }
+            HANDLE file = g_xwb_read[g_xwb_read_head].file; uint32_t token = g_xwb_read[g_xwb_read_head].token;
+            uint32_t ios_va = g_xwb_read[g_xwb_read_head].ios_va, length = g_xwb_read[g_xwb_read_head].length;
+            uint8_t *buffer = g_xwb_read[g_xwb_read_head].buffer; uint64_t offset = g_xwb_read[g_xwb_read_head].offset;
+            ULONGLONG due = g_xwb_read[g_xwb_read_head].due;
+            g_xwb_read_head = (g_xwb_read_head + 1) % XWB_READ_MAX; g_xwb_read_n--;
+            g_xwb_read_busy = token;
+            ReleaseSRWLockExclusive(&g_xwb_read_lock);
+            XBOX_IO_STATUS_BLOCK ios; LARGE_INTEGER off; off.QuadPart = (LONGLONG)offset;
+            memset(&ios, 0, sizeof(ios));
+            xbox_NtReadFile(file, NULL, NULL, NULL, &ios, buffer, length, &off);
+            CloseHandle(file);
+            if (ios.Information) xwb_after_read(token, offset, buffer, (uint32_t)ios.Information);
+            int queued = 0;
+            if (GetTickCount64() < due) {   /* quicker than XwbDefer's delay: complete at the same moment as before */
+                AcquireSRWLockExclusive(&g_xwb_done_lock);
+                if (g_xwb_done_n < XWB_DONE_MAX) {
+                    g_xwb_done[g_xwb_done_n].ios_va = ios_va; g_xwb_done[g_xwb_done_n].status = (uint32_t)ios.Status;
+                    g_xwb_done[g_xwb_done_n].info = (uint32_t)ios.Information; g_xwb_done[g_xwb_done_n].due = due;
+                    g_xwb_done_n++; queued = 1;
+                }
+                ReleaseSRWLockExclusive(&g_xwb_done_lock);
+                if (queued) SetEvent(g_xwb_done_ev);
+            }
+            if (!queued) {
+                BRIDGE_MEM32(ios_va + 4) = (uint32_t)ios.Information;
+                MemoryBarrier();
+                InterlockedExchange((volatile LONG *)&BRIDGE_MEM32(ios_va), (LONG)ios.Status);
+            }
+            AcquireSRWLockExclusive(&g_xwb_read_lock); g_xwb_read_busy = 0; ReleaseSRWLockExclusive(&g_xwb_read_lock);
+        }
+    }
+}
+/* 1 = queued (STATUS_PENDING in the status block until the reader completes it); 0 = read inline as before */
+static int xwb_read_async(HANDLE handle, uint32_t token, uint8_t *buffer, uint32_t length, uint64_t offset, uint32_t ios_va)
+{
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT; BOOL pending; int ok = 0;
+    if (InitOnceBeginInitialize(&once, 0, &pending, NULL) && pending) {
+        xwb_done_start();
+        g_xwb_read_ev = g_xwb_done_ev ? CreateEventW(NULL, FALSE, FALSE, NULL) : NULL;
+        HANDLE t = g_xwb_read_ev ? CreateThread(NULL, 0, xwb_read_thread, NULL, 0, NULL) : NULL;
+        if (t) CloseHandle(t); else if (g_xwb_read_ev) { CloseHandle(g_xwb_read_ev); g_xwb_read_ev = NULL; }
+        if (g_xwb_read_ev) fprintf(stderr, "[XWB-READ] wave bank stream reads run off the game thread\n");
+        InitOnceComplete(&once, 0, NULL);
+    }
+    if (!g_xwb_read_ev || !ios_va) return 0;
+    HANDLE dup = NULL;
+    if (!DuplicateHandle(GetCurrentProcess(), handle, GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS)) return 0;
+    AcquireSRWLockExclusive(&g_xwb_read_lock);
+    if (g_xwb_read_n < XWB_READ_MAX) {
+        unsigned i = (g_xwb_read_head + g_xwb_read_n) % XWB_READ_MAX;
+        g_xwb_read[i].file = dup; g_xwb_read[i].token = token; g_xwb_read[i].ios_va = ios_va; g_xwb_read[i].length = length;
+        g_xwb_read[i].buffer = buffer; g_xwb_read[i].offset = offset;
+        g_xwb_read[i].due = GetTickCount64() + (ULONGLONG)xwb_defer_ms();
+        BRIDGE_MEM32(ios_va + 4) = 0; BRIDGE_MEM32(ios_va) = STATUS_PENDING;
+        g_xwb_read_n++; ok = 1;
+    }
+    ReleaseSRWLockExclusive(&g_xwb_read_lock);
+    if (ok) SetEvent(g_xwb_read_ev); else CloseHandle(dup);
     return ok;
 }
 
@@ -4137,6 +4261,13 @@ static void bridge_NtReadFile(void)
         off.LowPart  = BRIDGE_MEM32(offset_va);
         off.HighPart = (LONG)BRIDGE_MEM32(offset_va + 4);
         poff = &off;
+    }
+    /* XwbRead (above): a streaming wave bank read, under XwbDefer's conditions, is read off the game thread */
+    if (xwb_async_read_on() && xwb_pad_on() && xwb_defer_ms() > 0 && poff && off.QuadPart > 0 && iostatus && length &&
+        !STACK_ARG(1) && !STACK_ARG(2) && xwb_is_bank(STACK_ARG(0)) && bridge_handle_is_async(STACK_ARG(0)) &&
+        xwb_read_async(handle, STACK_ARG(0), (uint8_t *)XBOX_TO_NATIVE(buffer_va), length, (uint64_t)off.QuadPart, iostatus)) {
+        g_eax = STATUS_PENDING;
+        return;
     }
     g_eax = (uint32_t)xbox_NtReadFile(handle, NULL, NULL, NULL, &ios,
                 XBOX_TO_NATIVE(buffer_va), length, poff);
