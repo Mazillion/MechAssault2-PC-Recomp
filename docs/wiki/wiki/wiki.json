@@ -94238,7 +94238,7 @@
     "RECOMP_FOV",
     "t62.fov-setting"
    ],
-   "fact": "PC_FIELD_OF_VIEW (pc_frontend.h) holds [Display] FieldOfView (main.c maps it to RECOMP_FOV, 0..130; 1..59 read as 60). The Display page has 14 rows from y=88, 21 apart (pc_assets.py adds actions 9112 and 9113; row 11 is Field of view, 12 Apply, 13 Restore defaults, which sets it to 0). Left/Right step Original, 60, 65 .. 130 without wrapping. fov_gameplay reads the setting on every view, so a change applies at once; Apply writes the ini key. Japanese label is 視界の広さ (視野角 needs glyphs the game font lacks).",
+   "fact": "PC_FIELD_OF_VIEW (pc_frontend.h) holds [Display] FieldOfView (main.c maps it to RECOMP_FOV, 0..130; 1..59 read as 60). The Display page has 14 rows from y=88, 21 apart (pc_assets.py adds actions 9112 and 9113; row 11 is Field of view, 12 Apply, 13 Restore defaults, which sets it to 0). Left/Right step Original, 60, 65 .. 130 without wrapping. fov_gameplay reads the setting on every view, so a change applies at once; Apply writes the ini key. Cutscenes (pc_display_cinematic_active), picture-in-picture views and the front end's 3DLobby (the hub and menu backdrop; ma2_scn_front_end_level, set in ma2_scn_level_load from the world name) keep their own lens. Japanese label is 視界の広さ (視野角 needs glyphs the game font lacks).",
    "how_to_use": "[PC-FOV] logs each change. gen_pc_strings.py --fonts <fontcov.json> checks new labels against the game fonts.",
    "status": "current",
    "confidence": "code-confirmed",

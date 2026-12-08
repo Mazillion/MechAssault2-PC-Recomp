@@ -1631,13 +1631,20 @@ void ma2_scn_level_unload(void)
     drop_level_assets();
 }
 
+/* 1.2.5: the loaded world is the front end's 3DLobby (the hub and menu backdrop), for ma2_cinematic.c's Field of view. */
+static volatile LONG g_front_end_level;
+int ma2_scn_front_end_level(void) { return InterlockedCompareExchange(&g_front_end_level, 0, 0) != 0; }
 void ma2_scn_level_load(void)
 {
     {   /* the guest heap at each level (a long campaign session can run it out) */
-        char path[0x104], what[96];
+        char path[0x104], what[96], low[64];
         const char *w = level_world(path, sizeof path);
         snprintf(what, sizeof what, "level load %s", w && *w ? w : "?");
         xbox_HeapReport(what);
+        size_t k = 0;
+        for (; w && w[k] && k + 1 < sizeof low; k++) low[k] = (char)tolower((unsigned char)w[k]);
+        low[k] = 0;
+        InterlockedExchange(&g_front_end_level, strstr(low, "lobby") != NULL);
     }
     msg_level_changed();
     end_level_changed();

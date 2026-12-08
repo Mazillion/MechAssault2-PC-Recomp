@@ -282,10 +282,12 @@ void ma2_cine_camera_fill(uint32_t cam)
  * camera, then shows FieldOfView degrees across this screen, and narrower lenses (zoom, scopes, a tighter map
  * camera) stay narrower by the same ratio. Cinema shots (the cinema code asked the display aspect in the last
  * 0.5 s of game time, return address 0x1C494E) and cinematic-only missions keep the authored lens, as do views
- * smaller than a fifth of the screen (picture-in-picture). Clamped to 60..130 degrees; the view never gets wider
+ * smaller than a fifth of the screen (picture-in-picture), and so does the front end's 3DLobby (the hub and the menus'
+ * 3D backdrop; ma2_scn_front_end_level). Clamped to 60..130 degrees; the view never gets wider
  * than 150 degrees vertically. RECOMP_FOV overrides the ini. The value is read on every view (PC_FIELD_OF_VIEW), so
  * the Display page's Field of view row applies at once, in play and from the pause menu. */
 static double g_cine_shot_time = -1e9;
+int ma2_scn_front_end_level(void);   /* scenario/ma2_scenario.c */
 static float fov_gameplay(uint32_t cam, float fov)
 {
     static int shown = -1;
@@ -298,7 +300,7 @@ static float fov_gameplay(uint32_t cam, float fov)
                                           degrees ? "a 50 degree camera shows that many degrees across the screen" : "original lenses");
         shown = degrees;
     }
-    if (!degrees || !(fov > 0.01f && fov < 3.0f) || pc_display_cinematic_active()) return fov;
+    if (!degrees || !(fov > 0.01f && fov < 3.0f) || pc_display_cinematic_active() || ma2_scn_front_end_level()) return fov;
     if (!gspan(cam, 0x200) || gd(0x4E2440u) - g_cine_shot_time < 0.5) return fov;
     {
         float w = gf(cam + 0x98), h = gf(cam + 0x9C), screen = pc_display_aspect(4.f / 3.f);
