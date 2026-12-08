@@ -5585,8 +5585,115 @@ static void test_steer(const Ma2PlayerView *p, Ma2Vec3 to, float stop, double no
 /* (after sub_C94FF re-bound the control behaviour), for local AI      */
 /* players only.                                                       */
 /* ------------------------------------------------------------------ */
+/* RECOMP_TEST_VTOL_HITWATCH=1 in the campaign (1.2.5 A2a, report QLCI35 "VTOLs speed away when shot"; env-only, default
+ * off). No bot match runs there, so the watch above never sees the campaign's AI flyers (Mission_06b and 07). Once per
+ * simulation step the scene tree is walked for every MAFlyer (AI or the player's); its position is sampled every 0.1 s of
+ * wall time, and each health drop starts a 2 s watch that prints [TEST-FHIT] with the speed before the hit, the peak 0.1 s
+ * speed and the distance flown in the next 2 s, the flight component's velocity (comp+0x50) before and at its peak, and the
+ * steps per second, so runs at different FrameLimits can be compared. RECOMP_TEST_FLYER_BAIT=1 (with the watch) puts every
+ * placed flyer on the player's nation (SetNation, vt+0xAC) when first seen, so the enemy shoots it with its own weapons and
+ * the hits are real ones. */
+#define FHW_MAX 48
+static void flyer_hitwatch_campaign(uint32_t player)
+{
+    static int on = -1;
+    if (on < 0) on = env_on("RECOMP_TEST_VTOL_HITWATCH");
+    if (!on || g_rt.nbots > 0) return;
+    static uint32_t last_step = 0xFFFFFFFFu; static DWORD seen; static unsigned steps; static double steps_t0, sps;
+    uint32_t step = MEM32(VA_STEP_TIME);
+    if (step == last_step || MEM8(VA_PAUSED)) return;
+    last_step = step;
+    static struct { uint32_t actor; int hp, hp_before, hp_max, watching, vtol, ai; Ma2Vec3 sp_pos, p0; double sp_t, t0;
+                    float speed, sp_before, peak, cs_before, cpeak; } hw[FHW_MAX];
+    DWORD wall = GetTickCount();
+    if (!seen || wall - seen > 1000u) { classes_refresh(); memset(hw, 0, sizeof hw); }   /* new level or after a load */
+    seen = wall;
+    if (!g_cls.flyer) return;
+    LARGE_INTEGER qf, qn; QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&qn);
+    const double now = (double)qn.QuadPart / (double)qf.QuadPart;
+    steps++; if (now - steps_t0 >= 1.0) { sps = steps / (now - steps_t0); steps = 0; steps_t0 = now; }
+    uint32_t game = MEM32(VA_GAME);
+    if (!gva_ok(game, 0xA8)) return;
+    uint32_t r1 = MEM32(game + 0xA4);
+    if (!gva_ok(r1, 8)) return;
+    uint32_t root = MEM32(r1 + 4);
+    if (!gva_ok(root, 0x30)) return;
+    GuestRegs regs; regs_save(&regs);
+    uint32_t stack[512]; int sp = 0, visited = 0;
+    stack[sp++] = root;
+    while (sp > 0 && visited < 8192) {
+        uint32_t e = stack[--sp];
+        visited++;
+        uint32_t sib = MEM32(e + 8), child = MEM32(e + 0xC);
+        if (gva_ok(sib, 0x30) && sp < 512) stack[sp++] = sib;
+        if (gva_ok(child, 0x30) && sp < 512) stack[sp++] = child;
+        if (!gva_ok(MEM32(e), 0x58) || !is_kind(e, g_cls.flyer)) continue;
+        int hp = actor_int(e, 0x74, 0x000C9476u, 0);
+        int slot = -1;
+        for (int k = 0; k < FHW_MAX; k++) if (hw[k].actor == e) slot = k;
+        if (slot < 0) {
+            if (hp <= 0) continue;
+            Ma2Vec3 at = actor_pos(e);
+            if (!(at.x == at.x) || fabsf(at.x) + fabsf(at.y) + fabsf(at.z) < 1.f) continue;   /* pooled, not placed yet */
+            for (int k = 0; k < FHW_MAX && slot < 0; k++) if (!hw[k].actor) slot = k;
+            if (slot < 0) continue;
+            memset(&hw[slot], 0, sizeof hw[slot]);
+            hw[slot].actor = e; hw[slot].hp = hp; hw[slot].hp_max = actor_int(e, 0x6C, 0x000C8C2Au, 0);
+            hw[slot].vtol = (int)((MEM32(e + 0x260) >> 2) & 1);
+            uint32_t parent = MEM32(e + 4);
+            hw[slot].ai = !(gva_ok(parent, 0x30) && MEM32(parent + 0x28) == g_cls.player);
+            hw[slot].sp_pos = actor_pos(e); hw[slot].sp_t = now;
+            int nation = actor_int(e, 0xA8, 0x000EB091u, -1), mine = -1, baited = 0;
+            {   uint32_t pa = player_actor(player);
+                if (pa) mine = actor_int(pa, 0xA8, 0x000EB091u, -1); }
+            static int bait = -1;
+            if (bait < 0) bait = env_on("RECOMP_TEST_FLYER_BAIT");
+            if (bait && mine > 0 && nation != mine && gva_ok(MEM32(e), 0xB0)) {
+                recomp_func_t set = resolve(MEM32(MEM32(e) + 0xAC));
+                if (set) {
+                    GuestRegs r2; regs_save(&r2);
+                    g_ecx = e; PUSH32(g_esp, (uint32_t)mine); PUSH32(g_esp, 0x000EB091u);
+                    set();
+                    regs_restore(&r2);
+                    baited = actor_int(e, 0xA8, 0x000EB091u, -1) == mine;
+                }
+            }
+            fprintf(stderr, "[TEST-FHIT] flyer %08X nation %d (player %d)%s vtol=%d ai=%d hp %d of %d at %.0f,%.0f,%.0f\n", e, nation, mine, baited ? " -> player's side" : "", hw[slot].vtol, hw[slot].ai, hp, hw[slot].hp_max,
+                    hw[slot].sp_pos.x, hw[slot].sp_pos.y, hw[slot].sp_pos.z);
+        }
+        Ma2Vec3 pos = actor_pos(e);
+        float csp = -1.f;
+        {   uint32_t comp = MEM32(e + 0x8C);
+            if (gva_ok(comp, 0x60)) csp = sqrtf(MEMF(comp + 0x50) * MEMF(comp + 0x50) + MEMF(comp + 0x54) * MEMF(comp + 0x54) + MEMF(comp + 0x58) * MEMF(comp + 0x58)); }
+        if (now - hw[slot].sp_t >= 0.1) {   /* speed over the last 0.1 s of wall time */
+            float dx = pos.x - hw[slot].sp_pos.x, dy = pos.y - hw[slot].sp_pos.y, dz = pos.z - hw[slot].sp_pos.z;
+            hw[slot].speed = sqrtf(dx * dx + dy * dy + dz * dz) / (float)(now - hw[slot].sp_t);
+            hw[slot].sp_pos = pos; hw[slot].sp_t = now;
+            if (hw[slot].watching && hw[slot].speed > hw[slot].peak) hw[slot].peak = hw[slot].speed;
+        }
+        if (hp < hw[slot].hp && hp >= 0 && !hw[slot].watching) {
+            hw[slot].watching = 1; hw[slot].t0 = now; hw[slot].hp_before = hw[slot].hp; hw[slot].p0 = pos;
+            hw[slot].peak = hw[slot].speed; hw[slot].cpeak = csp;
+        } else if (!hw[slot].watching) { hw[slot].sp_before = hw[slot].speed; hw[slot].cs_before = csp; }
+        if (hw[slot].watching) {
+            if (csp > hw[slot].cpeak) hw[slot].cpeak = csp;
+            if (now - hw[slot].t0 >= 2.0 || hp <= 0) {
+                float dx = pos.x - hw[slot].p0.x, dy = pos.y - hw[slot].p0.y, dz = pos.z - hw[slot].p0.z;
+                fprintf(stderr, "[TEST-FHIT] hit flyer=%08X vtol=%d ai=%d hp %d->%d of %d speed before %.1f peak %.1f m/s moved %.1f m in %.2f s comp before %.1f peak %.1f steps/s %.0f\n",
+                        e, hw[slot].vtol, hw[slot].ai, hw[slot].hp_before, hp, hw[slot].hp_max, hw[slot].sp_before, hw[slot].peak,
+                        sqrtf(dx * dx + dy * dy + dz * dz), now - hw[slot].t0, hw[slot].cs_before, hw[slot].cpeak, sps);
+                hw[slot].watching = 0;
+            }
+        }
+        hw[slot].hp = hp;
+        if (hp <= 0) hw[slot].actor = 0;
+    }
+    regs_restore(&regs);
+}
+
 void ma2_bot_player_tick(uint32_t player)
 {
+    flyer_hitwatch_campaign(player);   /* RECOMP_TEST_VTOL_HITWATCH only (A2a) */
     if (g_rt.nbots <= 0 && player && tour_period() > 0.0) { tour_campaign(player); return; }   /* seed harvest only */
     if (g_rt.nbots <= 0 || !player) return;          /* zero footprint */
     int index = bot_index_of(player);
