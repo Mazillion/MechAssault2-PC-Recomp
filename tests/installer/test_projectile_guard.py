@@ -50,5 +50,16 @@ class ProjectileNanGuard(unittest.TestCase):
         self.assertIn('c7_add("F41", "nan_aim", 1); return -1; }', fire)
         self.assertLess(fire.index('nan_aim'), fire.index('f();'))
 
+    def test_bots_skip_an_actor_with_no_usable_position(self):
+        # PROJ-NAN lane N5 #2: actor_pos fell back to +0x4C0, which is not a position on tanks and flyers
+        core = (SRC / 'bots' / 'ma2_bots_core.c').read_text(encoding='utf-8')
+        fn = core[core.index('static int actor_pos_ok(uint32_t a, Ma2Vec3 *out)'):][:2500]
+        self.assertLess(fn.index('f = read_vec3(a + 0x4C0);'), fn.index('if (pos_sane(f)) { *out = f; return 1; }'))
+        self.assertIn('out->x = out->y = out->z = 0.f;', fn)
+        self.assertIn('[BOT-POS] no usable position', fn)
+        self.assertIn('v->alive = hp > 0 && pos_ok;', core)
+        self.assertIn('if (!actor_pos_ok(e, &pos)) continue;', core)
+        self.assertIn('if (!actor_pos_ok(e, &vv.pos)) continue;', core)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

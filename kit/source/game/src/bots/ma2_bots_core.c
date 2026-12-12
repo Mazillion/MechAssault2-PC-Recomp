@@ -2109,17 +2109,40 @@ static Ma2Vec3 read_vec3(uint32_t a) { Ma2Vec3 v = { MEMF(a), MEMF(a + 4), MEMF(
 
 /* World position: the physics position (+0x4C0) for walkers and ground
  * vehicles; flyers keep theirs only in the scene node (+0x94 -> +0xF0). */
-static Ma2Vec3 actor_pos(uint32_t a)
+static int pos_sane(Ma2Vec3 v)
+{
+    return isfinite(v.x) && isfinite(v.y) && isfinite(v.z) && fabsf(v.x) < 1e6f && fabsf(v.y) < 1e6f && fabsf(v.z) < 1e6f;
+}
+/* 1.2.6 (report 194407, PROJ-NAN): the +0x4C0 fallback is only used when it holds a real position. On a tank or a
+ * flyer it holds other data, and read as a position it gave NaN aim points (the log's ray origins carried raw-data
+ * NaNs, FFFF0000). With no usable position the actor is skipped this frame; [BOT-POS] logs it once per class. */
+static int actor_pos_ok(uint32_t a, Ma2Vec3 *out)
 {
     /* The scene node's world position is right for every kind; +0x4C0 is the
      * physics position for walkers but holds something else for tanks. */
+    static uint32_t seen[16]; static int nseen;
     uint32_t node = MEM32(a + 0x94);
+    Ma2Vec3 n = { 0.f, 0.f, 0.f }, f;
     if (gva_ok(node, 0x100)) {
-        Ma2Vec3 n = read_vec3(node + 0xF0);
-        if (n.x == n.x && n.z == n.z && fabsf(n.x) + fabsf(n.y) + fabsf(n.z) >= 1.f) return n;
+        n = read_vec3(node + 0xF0);
+        if (n.x == n.x && n.z == n.z && fabsf(n.x) + fabsf(n.y) + fabsf(n.z) >= 1.f && pos_sane(n)) { *out = n; return 1; }
     }
-    return read_vec3(a + 0x4C0);
+    f = read_vec3(a + 0x4C0);
+    if (pos_sane(f)) { *out = f; return 1; }
+    {
+        uint32_t cls = MEM32(a + 0x28); int i;
+        for (i = 0; i < nseen && seen[i] != cls; i++) {}
+        if (i == nseen && nseen < 16) {
+            uint32_t b[6]; memcpy(&b[0], &n, 12); memcpy(&b[3], &f, 12); seen[nseen++] = cls;
+            fprintf(stderr, "[BOT-POS] no usable position for actor %08X vt %08X class %08X: node %08X %08X %08X, +0x4C0 %08X %08X %08X; skipped\n",
+                    a, MEM32(a), cls, b[0], b[1], b[2], b[3], b[4], b[5]);
+            fflush(stderr);
+        }
+    }
+    out->x = out->y = out->z = 0.f;
+    return 0;
 }
+static Ma2Vec3 actor_pos(uint32_t a) { Ma2Vec3 p; actor_pos_ok(a, &p); return p; }
 
 /* Heading from the scene node world matrix (actor+0x94 -> node, rows at
  * +0xC0 right/+0xD0 up/+0xE0 forward/+0xF0 position, found in a memory
@@ -2679,7 +2702,7 @@ static void build_player(Ma2PlayerView *v, uint32_t p, int idx, double now)
     v->nation = actor_int(a ? a : p, 0xA8, 0x000EB091u, -1);
     if (!a) { g_rt.prev_actor[idx] = 0; return; }
     v->kind = actor_kind(a);
-    v->pos = actor_pos(a);
+    int pos_ok = actor_pos_ok(a, &v->pos);
     int hp = actor_int(a, 0x74, 0x000C9476u, 0), hpmax = actor_int(a, 0x6C, 0x000C8C2Au, 0);
     if (v->kind == MA2_KIND_MECH || v->kind == MA2_KIND_BATTLEARMOR) {
         /* MAMech health (sub_C8BDC): ints at [actor+0x260]+8 (current) / +4 (max);
@@ -2688,8 +2711,8 @@ static void build_player(Ma2PlayerView *v, uint32_t p, int idx, double now)
         if (gva_ok(hpb, 0x10) && (int)MEM32(hpb + 4) > 0) { hp = (int)MEM32(hpb + 8); hpmax = (int)MEM32(hpb + 4); }
     }
     v->hp = (float)hp; v->hp_max = (float)(hpmax > 0 ? hpmax : 0);
-    v->alive = hp > 0;
-    if (g_rt.prev_actor[idx] == a && now > g_rt.prev_time[idx]) {
+    v->alive = hp > 0 && pos_ok;   /* 1.2.6: no usable position = not a target this frame */
+    if (pos_ok && g_rt.prev_actor[idx] == a && now > g_rt.prev_time[idx]) {
         float dt = (float)(now - g_rt.prev_time[idx]);
         if (dt > 1e-4f && dt < 1.f) {
             v->vel.x = (v->pos.x - g_rt.prev_pos[idx].x) / dt;
@@ -2701,7 +2724,7 @@ static void build_player(Ma2PlayerView *v, uint32_t p, int idx, double now)
     if (!actor_yaw(a, v->pos, &yaw) && v->vel.x * v->vel.x + v->vel.z * v->vel.z > 1.f)
         yaw = atan2f(v->vel.x, v->vel.z);
     v->yaw = yaw;
-    g_rt.prev_actor[idx] = a; g_rt.prev_pos[idx] = v->pos; g_rt.prev_time[idx] = now; g_rt.prev_yaw[idx] = yaw;
+    if (pos_ok) { g_rt.prev_actor[idx] = a; g_rt.prev_pos[idx] = v->pos; g_rt.prev_time[idx] = now; g_rt.prev_yaw[idx] = yaw; }
 
     uint32_t world = MEM32(a + 0x60);
     /* Riders (12-byte entries at +0x1A8..+0x1AC, uid at +8; sub_EB12B). */
@@ -3612,7 +3635,8 @@ static void scan_entities(Ma2World *w)
             if (is_kind(e, g_cls.projectile)) {
                 /* where it is and how fast it closes, from where it was last frame */
                 static uint32_t pe[128]; static Ma2Vec3 pp[128]; static double pt[128]; static int pn;   /* ew-b8 B8.16: 64 -> 128 */
-                Ma2Vec3 pos = actor_pos(e), vel = { 0, 0, 0 };
+                Ma2Vec3 pos, vel = { 0, 0, 0 };
+                if (!actor_pos_ok(e, &pos)) continue;   /* 1.2.6: a shot with no usable position is not tracked */
                 int k; for (k = 0; k < pn && pe[k] != e; k++) {}
                 if (k < pn) {
                     double dtp = w->time - pt[k];
@@ -3629,7 +3653,8 @@ static void scan_entities(Ma2World *w)
             int hp = actor_int(e, 0x74, 0x000C9476u, 0);
             if (hp <= 0) continue;
             Ma2VehicleView vv; memset(&vv, 0, sizeof(vv));
-            vv.actor = e; vv.kind = actor_kind(e); vv.pos = actor_pos(e);
+            vv.actor = e; vv.kind = actor_kind(e);
+            if (!actor_pos_ok(e, &vv.pos)) continue;   /* 1.2.6: no usable position, not listed this frame */
             vv.hp = (float)hp; vv.hp_max = (float)actor_int(e, 0x6C, 0x000C8C2Au, 0);
             float yaw = 0.f; actor_yaw(e, vv.pos, &yaw); vv.yaw = yaw;
             uint32_t parent = MEM32(e + 4);
