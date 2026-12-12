@@ -4,6 +4,12 @@ MechAssault 2 PC recompilation - changes
 You have version {{VERSION}} (build {{BUILD}}).
 
 
+1.2.6
+-----
+- Fixed a slowdown that could build up during long matches when a
+  shot's position became invalid. Such shots are now removed.
+
+
 1.2.5
 -----
 - Fixed the NeuroHack hijack with keyboard and mouse failing at the last
