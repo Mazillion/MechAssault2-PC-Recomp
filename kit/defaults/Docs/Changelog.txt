@@ -6,8 +6,9 @@ You have version {{VERSION}} (build {{BUILD}}).
 
 1.2.6
 -----
-- Fixed a slowdown that could build up during long matches when a
-  shot's position became invalid. Such shots are now removed.
+- Fixed a slowdown that could build up during bot matches when a
+  shot's position became invalid. Bots no longer fire such shots, and
+  any that still appear are removed.
 
 
 1.2.5
