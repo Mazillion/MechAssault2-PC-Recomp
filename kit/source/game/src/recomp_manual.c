@@ -1761,6 +1761,44 @@ uint32_t ma2_ray_sort_guard(uint32_t first, uint32_t last, uint32_t sp)
     return end;
 }
 
+/* ProjectileNanGuard (RECOMP_PROJECTILE_NAN_GUARD, default on; 0 = up to 1.2.5): MAProjectile_Update (sub_000EE7FD)
+ * deletes a projectile whose world position is not a finite number, by the game's own end-of-range path without the
+ * impact effect (ma2_projectile_guard.h, report 194407: one NaN shot cast rays at every collider each frame and the bot
+ * match fell to 5 fps). Hooked after its position read: `if (ma2_projectile_nan(edi = this, esi = position)) goto`
+ * the SetDeferredDeleteFlag call. Logs one [PROJ-NAN] line per deletion (the first 8, then every 256th).
+ * RECOMP_TEST_PROJECTILE_NAN=<n> (test hook, off by default): the n-th projectile update finds a NaN position. */
+#include "ma2_projectile_guard.h"
+int ma2_projectile_nan(uint32_t proj, uint32_t pos)
+{
+    static int on = -1;
+    static long test_at = 0, calls = 0, hits = 0;
+    uint32_t b[3];
+    int k, test = 0;
+    if (on < 0) {
+        const char *t = getenv("RECOMP_TEST_PROJECTILE_NAN");
+        on = dot_env("RECOMP_PROJECTILE_NAN_GUARD", 1);
+        test_at = t && *t ? atol(t) : 0;
+    }
+    if (test_at > 0 && ++calls == test_at) test = 1;
+    if (!on || !cg_ok(0, pos, 12) || !cg_ok(0, proj, 0x2C4)) return 0;
+    for (k = 0; k < 3; k++) b[k] = cg_rd(0, pos + 4u * k);
+    if (test) {
+        b[1] = 0x7FC00000u;
+        fprintf(stderr, "[PROJ-NAN] test: update %ld of projectile %08X sees a NaN position\n", calls, proj);
+    }
+    if (!ma2_pg_bad_pos(b)) return 0;
+    if (++hits <= 8 || !(hits & 255)) {
+        double age = *(volatile double *)(g_xbox_mem_offset + 0x4E2440u) - (double)*(volatile float *)(g_xbox_mem_offset + proj + 0x2B4u);
+        fprintf(stderr, "[PROJ-NAN] deleted a projectile whose position is not a number (#%ld): projectile %08X vt %08X "
+                "class %08X kind %u flags %08X barrel %08X range %08X start %08X %08X %08X age %.2f s, position %08X %08X %08X\n",
+                hits, proj, cg_rd(0, proj), cg_rd(0, proj + 0x28u), cg_rd(0, proj + 0x264u), cg_rd(0, proj + 0x260u),
+                cg_rd(0, proj + 0x2BCu), cg_rd(0, proj + 0x2C0u), cg_rd(0, proj + 0x2A8u), cg_rd(0, proj + 0x2ACu),
+                cg_rd(0, proj + 0x2B0u), age, b[0], b[1], b[2]);
+        fflush(stderr);
+    }
+    return 1;
+}
+
 /* RECOMP_LENS_TRACE=1 (diagnostic, off by default): MAModSubObjectLensFilter updates (sub_0013FC88) and lens
  * filter draws (sub_000AFCB0) with the game clock, to see whether a drawn screen flash is still being faded. */
 static int lens_trace_on(void)

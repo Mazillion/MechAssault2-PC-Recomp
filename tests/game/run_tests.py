@@ -36,6 +36,7 @@ TESTS = {
                         ['log_replace', 'xbox_log_redactw', 'xbox_log_redact', 'xbox_log_path', 'xbox_log_pathw'])]),
     'gpu_recovery_test': ([], '', '/O1'),
     'frame_pacer_test': ([], 'winmm.lib', '/O1'),
+    'projectile_guard_test': ([], '', '/O1'),   # 1.2.6: a projectile at a NaN position is deleted (report 194407)
     'ohci_tick_test': ([], '', '/O1'),
     'vblank_tick_test': ([], '', '/O1', [(RT / 'kernel' / 'kernel_bridge.c',
                          ['XBOX_NV2A_REG_BASE', 'NV2A_PMC_INTR_0', 'NV2A_PMC_INTR_PCRTC', 'NV2A_PCRTC_INTR_0',

@@ -7747,7 +7747,7 @@
     {
       "name": "RECOMP_FIX_CAM_SLOT_RESTORE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1967"
+        "kit/source/game/src/recomp_manual.c:2005"
       ],
       "default": "1",
       "purpose": "Control fix cam slot restore in recomp_manual.c.",
@@ -8512,7 +8512,7 @@
     {
       "name": "RECOMP_LENS_FREEZE_FIX",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1840"
+        "kit/source/game/src/recomp_manual.c:1878"
       ],
       "default": "1",
       "purpose": "Control lens freeze fix in recomp_manual.c.",
@@ -8523,7 +8523,7 @@
     {
       "name": "RECOMP_LENS_TRACE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1769"
+        "kit/source/game/src/recomp_manual.c:1807"
       ],
       "default": "0",
       "purpose": "Control lens trace in recomp_manual.c.",
@@ -9238,6 +9238,17 @@
       "purpose": "Control profile in ma2_bots_core.c.",
       "area": "bots",
       "kind": "debug",
+      "review": true
+    },
+    {
+      "name": "RECOMP_PROJECTILE_NAN_GUARD",
+      "files": [
+        "kit/source/game/src/recomp_manual.c:1779"
+      ],
+      "default": "1",
+      "purpose": "ProjectileNanGuard (default on): a projectile whose position is not a number is deleted as at the end of its range (report 194407: one NaN shot cast rays at every collider and a bot match fell to 5 fps); 0 = up to 1.2.5.",
+      "area": "debug",
+      "kind": "setting",
       "review": true
     },
     {
@@ -10470,7 +10481,7 @@
     {
       "name": "RECOMP_TEST_LENS_FREEZE",
       "files": [
-        "kit/source/game/src/recomp_manual.c:1938"
+        "kit/source/game/src/recomp_manual.c:1976"
       ],
       "default": "0.0",
       "purpose": "Control test lens freeze in recomp_manual.c.",
@@ -10564,6 +10575,17 @@
       ],
       "default": "0",
       "purpose": "Test saves only: put campaign 0 back to a fully unlocked profile (all three difficulties, checkpoint 1).",
+      "area": "debug",
+      "kind": "test-hook",
+      "review": true
+    },
+    {
+      "name": "RECOMP_TEST_PROJECTILE_NAN",
+      "files": [
+        "kit/source/game/src/recomp_manual.c:1778"
+      ],
+      "default": "0",
+      "purpose": "Test hook (off by default): the n-th projectile update sees a NaN position, so ProjectileNanGuard deletes that projectile and logs [PROJ-NAN].",
       "area": "debug",
       "kind": "test-hook",
       "review": true
