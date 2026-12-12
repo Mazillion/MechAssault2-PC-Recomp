@@ -6,35 +6,37 @@ You have version {{VERSION}} (build {{BUILD}}).
 
 1.2.6
 -----
-- Fixed a slowdown that could build up during bot matches when a
-  shot's position became invalid. Bots no longer fire such shots, and
-  any that still appear are removed.
+- Fixed a slowdown that could build up during long bot matches, down
+  to a few frames per second. It started when a shot's position became
+  invalid. Bots no longer fire such shots, and any that still appear
+  are removed.
 
 
 1.2.5
 -----
+- Added a Field of view setting to the Video Settings page, from
+  Original up to 130 degrees across the screen. It applies at once and
+  is saved as FieldOfView under [Display] in pc_settings.ini. Story
+  cutscenes keep their original framing.
+- Shaders are now prepared during loading and in the background instead
+  of in the middle of a frame, so there are fewer stutters the first
+  time you play a level.
+- Music and speech no longer freeze the game for a moment when the disk
+  is slow to read them.
+- Motion is smoother with a frame limit, because the game's steps no
+  longer jump when Windows wakes the frame limiter a little late.
+- The installer now says so when Microsoft's C++ Build Tools fail to
+  install, with advice for error 1603, and after a second failure offers
+  to let you install them yourself. Send report also adds Microsoft's
+  own setup logs from that run.
 - Fixed the NeuroHack hijack with keyboard and mouse failing at the last
-  input: the extra answer time now applies only to your own prompts, so
+  input. The extra answer time now applies only to your own prompts, so
   the round keeps its original pace.
-- New Field of view setting on the Video Settings page: Original, or
-  60 to 130 degrees across the screen. It applies at once and is saved
-  as FieldOfView under [Display] in pc_settings.ini. Story cutscenes
-  keep their original framing.
-- Smoother motion with a frame limit: the game's steps no longer jump
-  when Windows wakes the frame limiter a little late.
-- Fewer stutters the first time you play a level: shaders are now made
-  ready in the background, never while you play.
-- Music and speech no longer freeze the game for a moment when the
-  disk is slow to read them.
 - When RecompLauncher starts the game, the game now also keeps its own
   dated log in the Logs folder.
 - A PresentPacing line in the install folder's pc_settings.ini is now
   used when your own settings file has none, and the log says which file
   the setting came from.
-- The installer now says so when Microsoft's C++ Build Tools fail to
-  install, with advice for error 1603, and after a second failure offers
-  to let you install them yourself. Send report also adds Microsoft's
-  own setup logs from that run.
 
 
 1.2.4
