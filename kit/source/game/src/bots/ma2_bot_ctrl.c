@@ -509,6 +509,9 @@ static int ai_fire_off(uint32_t ai, uint32_t weapon, uint32_t tgt, Ma2Vec3 from,
     uint32_t base = v - 32; g_esp = base;
     g_ecx = tgt; PUSH32(g_esp, 0u); PUSH32(g_esp, v + 16); PUSH32(g_esp, 0x001B43FCu); ap();
     if (off) { MEMF(v + 16) += off->x; MEMF(v + 20) += off->y; MEMF(v + 24) += off->z; }
+    /* 1.2.6 (report 194407): never fire from or at a point that is not a number; the game would launch a shot at a NaN position */
+    for (int k = 0; k < 3; k++)
+        if (!isfinite(MEMF(v + 4u * k)) || !isfinite(MEMF(v + 16u + 4u * k))) { regs_restore(&r); c7_add("F41", "nan_aim", 1); return -1; }
     g_esp = base;
     PUSH32(g_esp, tgt); PUSH32(g_esp, weapon); PUSH32(g_esp, v + 16); PUSH32(g_esp, v); PUSH32(g_esp, ai);
     PUSH32(g_esp, 0x001B4805u); f();
@@ -742,7 +745,7 @@ static void lead_learn(const Ma2World *w)
         int fi = -1, fo = 0;
         for (int q = 0; q < 64; q++) { if (g_pfly[q].ent == ent) { fi = q; break; } if (g_pfly[q].t0 < g_pfly[fo].t0) fo = q; }
         if (fi < 0) { g_pfly[fo].ent = ent; g_pfly[fo].t0 = w->time; g_pfly[fo].p0 = w->proj[i].pos; }
-        if (sp < 20.f || sp > 3000.f) continue;
+        if (!(sp >= 20.f && sp <= 3000.f)) continue;   /* 1.2.6: also a NaN speed (report 194407: one NaN shot made a template's speed NaN for good) */
         for (j = 0; j < g_npspd && g_pspd[j].tmpl != tm; j++) {}
         if (j == g_npspd) { if (g_npspd >= 256) continue; g_pspd[g_npspd].tmpl = tm; g_pspd[g_npspd].speed = sp; g_npspd++; c7_max("F41", "speeds_learnt", g_npspd); }
         else g_pspd[j].speed += (sp - g_pspd[j].speed) * 0.2f;
@@ -774,10 +777,11 @@ static Ma2Vec3 lead_off(const BotCtrl *c, const Ma2PlayerView *t, uint32_t wpn, 
         uint32_t tm = gva_ok(wpn, 0xA0) ? MEM32(wpn + 0x7C) : 0;
         for (int j = 0; j < g_npspd; j++) if (g_pspd[j].tmpl == tm && g_pspd[j].navg >= 3) { sp = g_pspd[j].avg; c7_add("chargefire", "lead_avg", 1); break; }
     }
-    if (sp <= 0.f) { c7_add("F41", "no_speed", 1); return z; }
+    if (!(sp > 0.f)) { c7_add("F41", "no_speed", 1); return z; }
     float k = d / sp * (skill_k(c) == 3 && ma2_bots_dragoon() ? 1.0f : q[skill_k(c)]);   /* Dragoon: perfect lead */
     Ma2Vec3 o = { t->vel.x * k, t->vel.y * k * 0.5f, t->vel.z * k };
     float m = sqrtf(o.x * o.x + o.y * o.y + o.z * o.z);
+    if (!isfinite(m)) { c7_add("F41", "nan_lead", 1); return z; }   /* 1.2.6: a NaN target velocity never leads a shot */
     if (m > 40.f) { float s = 40.f / m; o.x *= s; o.y *= s; o.z *= s; m = 40.f; }
     c7_add("F41", "lead_shots", 1); c7_add("F41", "lead_m_sum", m);
     return o;

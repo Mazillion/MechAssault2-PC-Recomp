@@ -37,5 +37,18 @@ class ProjectileNanGuard(unittest.TestCase):
         (SRC / 'ma2_projectile_guard.h').read_bytes().decode('ascii')
 
 
+    def test_bots_never_aim_with_nan(self):
+        # PROJ-NAN lane N5: NaN-blind comparisons let one NaN shot poison a weapon's learnt speed, and every later bot
+        # shot with that weapon was fired at a NaN point
+        ctrl = (SRC / 'bots' / 'ma2_bot_ctrl.c').read_text(encoding='utf-8')
+        self.assertIn('if (!(sp >= 20.f && sp <= 3000.f)) continue;', ctrl)
+        self.assertIn('if (!(sp > 0.f)) { c7_add("F41", "no_speed", 1); return z; }', ctrl)
+        lead = ctrl[ctrl.index('static Ma2Vec3 lead_off('):][:2500]
+        self.assertLess(lead.index('if (!isfinite(m))'), lead.index('if (m > 40.f)'))
+        fire = ctrl[ctrl.index('static int ai_fire_off(uint32_t ai, uint32_t weapon, uint32_t tgt, Ma2Vec3 from, const Ma2Vec3 *off)\n{'
+                               if '\r\n' not in ctrl else 'static int ai_fire_off(uint32_t ai, uint32_t weapon, uint32_t tgt, Ma2Vec3 from, const Ma2Vec3 *off)\r\n{'):][:2500]
+        self.assertIn('c7_add("F41", "nan_aim", 1); return -1; }', fire)
+        self.assertLess(fire.index('nan_aim'), fire.index('f();'))
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
