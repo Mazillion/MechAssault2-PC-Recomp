@@ -152,11 +152,38 @@ def _from_source(src, name, spec, target, cancelled):
     return False
 
 
+def _clear(folder, log):
+    """Delete a folder an earlier run left (never one the player made: only the toolchain's own output). A folder that will not go
+    is moved aside; FetchError when neither works."""
+    folder = Path(folder)
+    if not os.path.lexists(folder): return
+    shutil.rmtree(folder, ignore_errors=True)
+    if not os.path.lexists(folder): return
+    for n in range(1, 100):
+        aside = folder.with_name('%s.old%d' % (folder.name, n))
+        if os.path.lexists(aside): shutil.rmtree(aside, ignore_errors=True)
+        if os.path.lexists(aside): continue
+        try:
+            os.replace(folder, aside)
+        except OSError:
+            break
+        shutil.rmtree(aside, ignore_errors=True)
+        log('    %s from an earlier try was moved aside to %s' % (folder.name, aside.name))
+        return
+    raise FetchError('%s is left from an earlier try and could not be deleted. Close any program using it, delete the folder, and '
+                     'press Try again.' % folder)
+
+
 def run_xwin(target, log, cancelled):
     """xwin.exe (unpacked under target\\xwin-tool) lays out the Microsoft CRT and Windows SDK in target\\xwin."""
     spec = SPEC['xwin']
     exe = Path(target) / spec['dest'] / 'xwin.exe'
     out, cache = Path(target) / 'xwin', Path(target) / 'xwin-cache'
+    # MA2-6AMCFN: what a stopped or failed earlier run left in target\xwin makes splat stop on its SDK-version link (os error 183) on
+    # every retry. The folder is only ever xwin's own output (wine_host checks it after this run), so it is laid out fresh each time;
+    # so is xwin's unpack scratch. Its downloads (cache\dl, each checked against Microsoft's manifest) are kept for the retry.
+    _clear(out, log)
+    _clear(cache / 'unpack', log)
     args = [str(exe), '--cache-dir', str(cache)] + list(spec['args']) + ['--output', str(out)]
     log('    xwin %s: the Microsoft C runtime and Windows SDK from Microsoft\'s package feed' % spec['version'])
     p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
