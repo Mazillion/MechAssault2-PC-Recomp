@@ -4,6 +4,22 @@ MechAssault 2 PC recompilation - changes
 You have version {{VERSION}} (build {{BUILD}}).
 
 
+1.2.7
+-----
+- Fixed the river on Bogged Down flashing bright with every lightning
+  strike. Lightning still lights up units as before.
+- A controller used together with a mouse, such as a Steam Controller
+  with its trackpad as the mouse, now works better. Turning the camera
+  with the mouse no longer switches the button prompts to the keyboard,
+  so the NeuroHack hijack and other prompts keep showing the controller
+  buttons you press. The mouse is also ready for aiming as soon as play
+  starts or you come back to the game window, without a click first.
+- Fixed the game build stopping with error C2059 on older versions of
+  Visual Studio 2022, such as 17.5.
+- On Linux, a second try of the install no longer fails the same way
+  after the Microsoft C runtime and Windows SDK step stopped partway.
+
+
 1.2.6
 -----
 - Fixed a slowdown that could build up during long bot matches, down
