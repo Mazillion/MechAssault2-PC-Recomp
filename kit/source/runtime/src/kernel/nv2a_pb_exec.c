@@ -2843,6 +2843,22 @@ static void cover_trace(void)
         first.pos[0],first.pos[1],first.pos[2],first.pos[3],first.d0[0],first.d0[1],first.d0[2],first.d0[3],first.tex[0][0],first.tex[0][1]);
 }
 
+/* MaterialDetail can use the same N.L lighting instructions as a unit.
+ * On Bogged Down its translucent moss lies just above the water. Changing
+ * its sun constants flashes the entire swamp. Keep the guest lighting for
+ * this RGB-only overlay: two projected textures, detail blend, then diffuse
+ * modulation. Opaque detail and the underlying water passes are distinct. */
+static int lightning_detail_overlay(const Nv2aGpuState *g)
+{
+    return g->blend_enable && g->blend_src == NV_BLEND_SRC_ALPHA &&
+           g->blend_dst == NV_BLEND_ONE_MINUS_SRC_ALPHA &&
+           g->depth_test && !g->depth_mask && g->alpha_test && !g->alpha_ref &&
+           g->color_mask == 0x00010101u && g->use_rc &&
+           (g->rc.control & 15) == 3 && g->rc.stage_program == 0x21u &&
+           g->rc.color_icw[0] == 0x08200000u && g->rc.color_icw[1] == 0x0911310Cu &&
+           g->rc.color_icw[2] == 0x0C040000u;
+}
+
 static void raster_batch_program(void)
 {
     cover_trace();
@@ -2862,6 +2878,7 @@ static void raster_batch_program(void)
             /* RECOMP_LIGHTNING_UNITS: 0 = B2 unit lightning boost off, 2 = old match-by-value boost (A/B), else N.L-lit only. */
             static int lt_units=-1;
             if(lt_units<0){const char *v=getenv("RECOMP_LIGHTNING_UNITS");lt_units=(v && *v=='0')?0:(v && *v=='2')?2:1;}
+            int flash=g_lt_flash_on && lt_units && !lightning_detail_overlay(&state);
             /* diag RECOMP_LT_PAINT_FILE (R27 tint3): the file holds program hashes (hex, one per line); draws of those
              * programs get +2 on the sun-colour registers they read, always, so a screenshot shows what they draw. */
             static const char *paint_path=(const char *)-1; static uint32_t paint[16], npaint, paint_flip=~0u;
@@ -2870,7 +2887,7 @@ static void raster_batch_program(void)
                 paint_flip=s_gpu.flips/30; npaint=0; FILE *pf=fopen(paint_path,"r");
                 if(pf){unsigned h; while(npaint<16 && fscanf(pf,"%x",&h)==1)paint[npaint++]=h; fclose(pf);}
             }
-            if ((g_lt_flash_on && lt_units) || npaint) {
+            if (flash || npaint) {
                 /* constants this program reads directly (a0-relative reads excluded) */
                 uint32_t rd[(NV2A_VSH_CONSTANTS+31)/32]={0},mad[(NV2A_VSH_CONSTANTS+31)/32]={0}; uint32_t hash=2166136261u; int dp3c=0;
                 for(uint32_t k=0;k<program.count;k++) {
@@ -2893,7 +2910,7 @@ static void raster_batch_program(void)
                         static const float pc[7][3]={{2,0,0},{0,2,0},{0,0,2},{2,2,0},{0,2,2},{2,0,2},{2,2,2}};
                         int painted=-1; for(unsigned j=0;j<npaint;j++)if(paint[j]==hash)painted=(int)j%7;
                         int lit=read && dp3c && ((mad[r>>5]>>(r&31))&1);   /* sun colour lights this draw through N.L */
-                        float add=(g_lt_flash_on && lt_units && (lt_units==2 || lit))?g_lt_flash_add:0.0f;
+                        float add=(flash && (lt_units==2 || lit))?g_lt_flash_add:0.0f;
                         if(painted>=0 && read) {
                             constants[r][0]+=pc[painted][0]; constants[r][1]+=pc[painted][1]; constants[r][2]+=pc[painted][2];
                             boosted=1;
