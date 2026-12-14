@@ -341,7 +341,10 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         return 0;
     }
-    if(m==WM_MOUSEMOVE) {
+    /* Issue #10: while the mouse is captured for aiming, its motion is camera look, not a switch of
+     * device (a Steam Controller trackpad next to its sticks), so only free cursor motion (menus,
+     * hover) changes the prompts. Keys and mouse buttons still do, below. */
+    if(m==WM_MOUSEMOVE && !s_mouse_captured) {
         static int previous_x,previous_y;
         int x=(short)LOWORD(l),y=(short)HIWORD(l);
         if(abs(x-previous_x)+abs(y-previous_y)>=2) {
@@ -538,7 +541,7 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
                 !(input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
                 InterlockedExchangeAdd(&s_mouse_dx, input.data.mouse.lLastX);
                 InterlockedExchangeAdd(&s_mouse_dy, input.data.mouse.lLastY);
-                if(input.data.mouse.lLastX || input.data.mouse.lLastY)pc_input_note_keyboard();
+                /* Look deltas leave the prompt device alone (issue #10, see WM_MOUSEMOVE). */
             }
         }
         /* DefWindowProc releases the foreground raw-input record. */

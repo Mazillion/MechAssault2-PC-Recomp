@@ -214,8 +214,8 @@ static void pc_input_note(enum PcInputDevice d) {
     }
 }
 void pc_input_note_keyboard(void) { pc_input_note(PC_INPUT_KEYBOARD_MOUSE); }
-/* A key or a mouse button: player 1 is using the keyboard and mouse on purpose. Mouse motion alone
- * changes the prompts (pc_input_note_keyboard) but not this, so a pad player who nudges the mouse
+/* A key or a mouse button: player 1 is using the keyboard and mouse on purpose. Free cursor motion
+ * alone changes the prompts (pc_input_note_keyboard) but not this, so a pad player who nudges the mouse
  * keeps the pad as player 1's (split screen join rules, xinput_device.c). */
 void pc_input_note_keyboard_press(void) { pc_input_note(PC_INPUT_KEYBOARD_MOUSE); pc_store(&p1_device,(int)PC_INPUT_KEYBOARD_MOUSE); }
 enum PcInputDevice pc_input_p1_device(void) { return (enum PcInputDevice)pc_load(&p1_device); }
