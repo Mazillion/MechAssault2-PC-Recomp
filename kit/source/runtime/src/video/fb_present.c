@@ -212,7 +212,7 @@ static void fb_toggle_fullscreen(HWND hwnd)
     }
     if (captured) fb_capture_mouse(hwnd, TRUE);
     if(getenv("RECOMP_DISPLAY_TRACE")) {
-        RECT r={};GetClientRect(hwnd,&r);
+        RECT r={0};GetClientRect(hwnd,&r);
         fprintf(stderr,"[PC-DISPLAY] fullscreen=%d visible=%d client=%ldx%ld\n",
             s_fullscreen,IsWindowVisible(hwnd)!=0,r.right,r.bottom);
     }
