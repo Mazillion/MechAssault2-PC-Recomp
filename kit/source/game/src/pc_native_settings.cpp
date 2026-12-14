@@ -31,6 +31,7 @@ extern "C" ptrdiff_t g_xbox_mem_offset;
 extern "C" DWORD xbox_InputPollHostState(XINPUT_STATE *state);
 extern "C" BOOL xbox_InputAnyPadConnected(void);
 extern "C" int xbox_InputPortPadType(int port);
+extern "C" int xbox_SplitP1Keyboard(void);      // xinput_device.c: 1 unless split screen locks player 1 to a pad
 #include "pc_prompt_style.h"
 #include "pc_path.h"            // 1.2.4: PC_PATH_BYTES (UTF-8 paths)
 static uint32_t &guest(uint32_t address){return *(uint32_t *)(g_xbox_mem_offset+address);}
@@ -1531,8 +1532,9 @@ extern "C" void ma2_pc_input_context_update(void)
     auto previous=pc_input_context();pc_input_set_context(context);
     // Preserve early skip taps on entry. Clear input before the next menu.
     if(previous!=context && context!=PC_INPUT_GAMEPLAY && context!=PC_INPUT_MOVIE)PostMessageA(game_window,PC_WINDOW_CAPTURE_MESSAGE,0,0);
-    // Back in play from a menu on keyboard/mouse: aim with the mouse straight away.
-    if(previous!=context && context==PC_INPUT_GAMEPLAY && pc_input_device()==PC_INPUT_KEYBOARD_MOUSE &&
+    // Back in play from a menu: aim with the mouse straight away, whatever was used last (issue #10: a pad
+    // player's trackpad mouse moved a cursor until the first click). Not while split screen locks player 1 to a pad.
+    if(previous!=context && context==PC_INPUT_GAMEPLAY && xbox_SplitP1Keyboard() &&
        pc_setting_get(PC_KEYBOARD,1) && pc_setting_get(PC_MOUSE_AIM,1))PostMessageA(game_window,PC_WINDOW_AIM_MESSAGE,0,0);
 }
 extern "C" void ma2_pc_form_loading(uint32_t object,uint32_t filename)

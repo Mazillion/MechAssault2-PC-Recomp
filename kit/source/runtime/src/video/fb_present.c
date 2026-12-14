@@ -25,6 +25,7 @@
 #include "../input/xinput_xbox.h"
 #include "../platform/pc_switch.h"
 void mcpx_apu_set_background(int background);   /* apu/apu_core.c (W-10) */
+int xbox_SplitP1Keyboard(void);                  /* input/xinput_device.c: 1 unless split screen locks player 1 to a pad */
 
 extern ptrdiff_t xbox_GetMemoryOffset(void);
 
@@ -365,9 +366,10 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     if(m==WM_SETFOCUS)mcpx_apu_set_background(0);
     if(m==WM_SETFOCUS) {
         xbox_InputFeedbackFocus(TRUE);
-        /* Alt+Tab back into a match: mouse look returns without a click. The
-         * AIM handler checks gameplay, no movie and foreground. */
-        if(pc_input_device()==PC_INPUT_KEYBOARD_MOUSE)PostMessageA(h,PC_WINDOW_AIM_MESSAGE,0,0);
+        /* Alt+Tab back into a match: mouse look returns without a click, whatever was used
+         * last (issue #10: a pad player's trackpad mouse). The AIM handler checks gameplay,
+         * no movie and foreground; fb_capture_mouse checks MouseAim. */
+        if(pc_setting_get(PC_KEYBOARD,1) && xbox_SplitP1Keyboard())PostMessageA(h,PC_WINDOW_AIM_MESSAGE,0,0);
     }
     if(m==WM_KILLFOCUS || m==WM_CLOSE || m==WM_DESTROY)xbox_InputFeedbackFocus(FALSE);
     if (pc_frontend_message(h,m,w,l))
