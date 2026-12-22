@@ -21,7 +21,8 @@ extern "C" int ma2_pc_ini_put(const char *ini, const char *section, const char *
 
 static const char *const k_env[] = {"RECOMP_SPLITSCREEN", "RECOMP_WINDOW_WIDTH", "RECOMP_WINDOW_HEIGHT", "RECOMP_FULLSCREEN",
     "RECOMP_FRAME_LIMIT", "RECOMP_MOUSE_SENSITIVITY", "RECOMP_DRAW_DISTANCE", "RECOMP_AC97_READY", "RECOMP_AUDIO_VOLUME",
-    "RECOMP_BUTTON_PROMPTS", "RECOMP_UPDATE_CHECK", "RECOMP_KEYBOARD_LAYOUT", "RECOMP_LANGUAGE"};
+    "RECOMP_BUTTON_PROMPTS", "RECOMP_UPDATE_CHECK", "RECOMP_KEYBOARD_LAYOUT", "RECOMP_LANGUAGE",
+    "RECOMP_AUDIO_SPEAKERS"};
 
 static int fuzz_one(const uint8_t *data, size_t size)
 {
@@ -47,11 +48,14 @@ static int fuzz_one(const uint8_t *data, size_t size)
     pc_setting(full, "Display", "DrawDistance", "RECOMP_DRAW_DISTANCE", 50, 0, 100, FALSE);
     pc_setting(full, "Audio", "Enabled", "RECOMP_AC97_READY", 1, 0, 1, TRUE);
     pc_setting(full, "Audio", "Volume", "RECOMP_AUDIO_VOLUME", 100, 0, 100, FALSE);
+    pc_setting(full, "Audio", "SpeakerMode", "RECOMP_AUDIO_SPEAKERS", 0, 0, 2, FALSE);
     pc_setting(full, "Input", "ButtonPrompts", "RECOMP_BUTTON_PROMPTS", 0, 0, 2, FALSE);
     const char *v = getenv("RECOMP_WINDOW_WIDTH");
     if (v && *v && (atoi(v) < 640 || atoi(v) > 7680)) abort();
     v = getenv("RECOMP_AUDIO_VOLUME");
     if (v && *v && (atoi(v) < 0 || atoi(v) > 100)) abort();
+    v = getenv("RECOMP_AUDIO_SPEAKERS");
+    if (v && *v && (atoi(v) < 0 || atoi(v) > 2)) abort();
     char layout[24];
     GetPrivateProfileStringA("Input", "KeyboardLayout", "pc", layout, sizeof(layout), full);
     ma2_normalise_layout(layout);

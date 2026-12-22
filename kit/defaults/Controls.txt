@@ -168,7 +168,7 @@ steps back. "Apply display settings" applies window changes; Back saves.
   screens; Original 4:3 adds side bars. Movies keep their own shape.
 
 Volume: master, effects, speech and music. Changes are heard at once and saved
-when you leave the page.
+when you leave the page. Speakers (Auto, Stereo, 5.1 Surround) apply after a restart.
 
 
 COMMAND LINE

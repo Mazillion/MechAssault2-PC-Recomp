@@ -19,7 +19,8 @@ void pc_frontend_capture(int captured);
 enum PcSetting { PC_VSYNC, PC_FRAME_LIMIT, PC_ASPECT, PC_FILTER, PC_VOLUME,
     PC_MOUSE_AIM, PC_MOUSE_SENSITIVITY, PC_INVERT_Y, PC_KEYBOARD, PC_RENDER_SCALE, PC_SHOW_FPS, PC_DRAW_DISTANCE, PC_TEXTURE_QUALITY, PC_FMV_QUALITY, PC_INVERT_FLIGHT, PC_SHADER_PRELOAD,
     PC_BUTTON_PROMPTS /* 1.2.2: 0 Automatic, 1 Xbox, 2 PlayStation (pc_prompt_style.h) */,
-    PC_FIELD_OF_VIEW /* 1.2.5: [Display] FieldOfView, 0 Original or 60..130 horizontal degrees (ma2_cinematic.c) */, PC_SETTING_COUNT };
+    PC_FIELD_OF_VIEW /* 1.2.5: [Display] FieldOfView, 0 Original or 60..130 horizontal degrees (ma2_cinematic.c) */,
+    PC_SPEAKER_MODE /* 0 Auto, 1 Stereo, 2 5.1 Surround; applied at the next start */, PC_SETTING_COUNT };
 int pc_setting_get(enum PcSetting setting, int fallback);
 void pc_setting_set(enum PcSetting setting, int value);
 void pc_display_size(unsigned width, unsigned height);

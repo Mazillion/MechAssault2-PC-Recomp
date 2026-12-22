@@ -16,8 +16,10 @@
 
 #include "apu_state.h"
 #include "fpconv.h"
+#include "apu_speakers.h"
 
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 /* The MCPX boot ROM loads 0x800 24-bit program words from scratch offset
@@ -313,6 +315,23 @@ void mcpx_apu_dsp_frame(MCPXAPUState *d,
              * Each of the 8 sub-frames writes its own 32-sample slice. */
             d->monitor.frame_buf[off + i][0] = (int16_t)(limited[i][0] * 32767.0f);
             d->monitor.frame_buf[off + i][1] = (int16_t)(limited[i][1] * 32767.0f);
+        }
+        if (apu_speakers_get().used_51) {
+            static ApuHeadroomLimiter surround_limiter;
+            static int surround_limiter_ready;
+            float wave[NUM_SAMPLES_PER_FRAME * 6];
+            int16_t pcm[NUM_SAMPLES_PER_FRAME * 6];
+            if (!surround_limiter_ready) {
+                apu_headroom_limiter_init(&surround_limiter, 6);
+                surround_limiter_ready = 1;
+            }
+            for (int i = 0; i < NUM_SAMPLES_PER_FRAME; i++)
+                for (int ch = 0; ch < 6; ch++)
+                    wave[i * 6 + ch] = mixbins[ch][i];
+            apu_headroom_limit_block(&surround_limiter, wave, pcm, NUM_SAMPLES_PER_FRAME, 6, 0);
+            for (int i = 0; i < NUM_SAMPLES_PER_FRAME; i++)
+                for (int ch = 0; ch < 6; ch++)
+                    d->monitor.surround_buf[off + i][ch] = pcm[i * 6 + ch];
         }
     }
 

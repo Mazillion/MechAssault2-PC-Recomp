@@ -163,6 +163,19 @@ ULONG xbox_get_language(void)
     return g_xbox_language;
 }
 
+/* XC_AUDIO, set by the host from the resolved speaker layout before the title starts. */
+static volatile ULONG g_xbox_audio_flags = 0;
+
+void xbox_set_audio_flags(ULONG flags)
+{
+    g_xbox_audio_flags = flags & 0x00000002u; /* surround PCM only; never AC3/DTS */
+}
+
+ULONG xbox_get_audio_flags(void)
+{
+    return g_xbox_audio_flags;
+}
+
 NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
     ULONG ValueIndex, PULONG Type, PVOID Value, ULONG ValueLength, PULONG ResultLength)
 {
@@ -193,10 +206,10 @@ NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
         break;
 
     case XC_AUDIO:
-        /* Stereo PCM matches the two-channel host output. 1 means mono;
-         * advertising AC3 requires an encoded-output path. */
+        /* Stereo until the host sets surround. 1 means mono; AC3/DTS need an
+         * encoded-output path. Discrete PCM 5.1 uses surround flag 0x2 only. */
         if (ValueLength >= sizeof(ULONG)) {
-            *(PULONG)Value = 0x00000000;
+            *(PULONG)Value = g_xbox_audio_flags;
             if (Type) *Type = 4; /* REG_DWORD */
             if (ResultLength) *ResultLength = sizeof(ULONG);
         }

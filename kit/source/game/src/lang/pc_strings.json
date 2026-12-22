@@ -65,6 +65,10 @@
     {"id": "lang_it", "font": "game", "en": "Italiano", "fr": "Italiano", "de": "Italiano", "it": "Italiano", "ja": "Italiano", "es": "Italiano"},
     {"id": "lang_ja", "font": "game", "en": "Japanese", "fr": "Japonais", "de": "Japanisch", "it": "Giapponese", "ja": "日本語", "es": "Japonés"},
     {"id": "lang_es", "font": "game", "en": "Español", "fr": "Español", "de": "Español", "it": "Español", "ja": "Español", "es": "Español"},
+    {"id": "speakers", "font": "game", "en": "Speakers", "fr": "Haut-parleurs", "de": "Lautsprecher", "it": "Altoparlanti", "ja": "スピーカー", "es": "Altavoces"},
+    {"id": "speakers_auto", "font": "game", "en": "Auto", "fr": "Auto", "de": "Auto", "it": "Auto", "ja": "自動", "es": "Auto"},
+    {"id": "speakers_stereo", "font": "game", "en": "Stereo", "fr": "Stéréo", "de": "Stereo", "it": "Stereo", "ja": "Stereo", "es": "Estéreo"},
+    {"id": "speakers_51", "font": "game", "en": "5.1 Surround", "fr": "Surround 5.1", "de": "5.1 Surround", "it": "Surround 5.1", "ja": "5.1", "es": "Surround 5.1"},
     {"id": "report_problem_row", "font": "game", "en": "Report a problem...", "fr": "Signaler un problème...", "de": "Problem melden...", "it": "Segnala un problema...", "ja": "問題を報告...", "es": "Informar de un problema..."},
 
     {"id": "keyboard_controls", "font": "game", "en": "Keyboard controls", "fr": "Commandes clavier", "de": "Tastatursteuerung", "it": "Comandi da tastiera", "ja": "キーボード操作", "es": "Controles de teclado"},

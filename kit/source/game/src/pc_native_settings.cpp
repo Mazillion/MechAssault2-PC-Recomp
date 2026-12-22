@@ -2,6 +2,7 @@
 #include "pc_storage.h"        // pc_settings.ini written whole (ma2_pc_ini_put / begin / end)
 #include "platform/atomic_file.h" // messages.txt written whole
 #include "pc_lang.h"          // 1.2.2: the PC text in six languages
+#include "apu/apu_speakers.h"
 #include "ma2_startup_policy.h"
 #include "platform/pc_frontend.h"
 #include <windows.h>
@@ -460,6 +461,7 @@ static void save_settings(bool apply_window)
     write_int("Display","FrameLimit",pc_setting_get(PC_FRAME_LIMIT,0));ma2_pc_ini_put(ini_path,"Display","RenderScale",nullptr);
     write_int("Display","PreserveAspect",pc_setting_get(PC_ASPECT,1));write_int("Display","SmoothScaling",pc_setting_get(PC_FILTER,1));
     write_int("Display","ShowFPS",pc_setting_get(PC_SHOW_FPS,0));write_int("Audio","Volume",pc_setting_get(PC_VOLUME,100));
+    write_int("Audio","SpeakerMode",pc_setting_get(PC_SPEAKER_MODE,0));
     write_int("Display","DrawDistance",pc_setting_get(PC_DRAW_DISTANCE,50));
     write_int("Display","TextureQuality",pc_setting_get(PC_TEXTURE_QUALITY,0));
     write_int("Display","FMVQuality",pc_setting_get(PC_FMV_QUALITY,0));
@@ -1443,7 +1445,7 @@ static void check_optional_content(){
     if(!texture_installed[std::clamp(pc_setting_get(PC_TEXTURE_QUALITY,0),0,2)])pc_setting_set(PC_TEXTURE_QUALITY,0);
     if(!videos_installed&&pc_setting_get(PC_FMV_QUALITY,0))pc_setting_set(PC_FMV_QUALITY,0);
 }
-static int row_count(){return page==0?14:page==1?(report_helper_ok()?7:6):page==2?9:page==4?5:10;}
+static int row_count(){return page==0?14:page==1?(report_helper_ok()?8:7):page==2?9:page==4?5:10;}
 // Row geometry of the native pages (640x480 units), as laid out by build_pc_assets.py.
 static float row_top(){return page==0?88.f:99.f;}
 static float row_step(){return page==0?21.f:28.f;}
@@ -1486,8 +1488,11 @@ static std::wstring row_text(int row)
         fmt(MA2_T_PERCENT_VALUE,(int)(page_object?(guest(page_object+0x84+volume_slot(row)*4)*100+32767)/65535:100)));break;
     case 4:{const int chosen=ma2_lang_chosen();   // 1.2.2: the game's language; the game loads it at start, so a change waits for a restart
         lv(MA2_T_LANGUAGE,std::wstring(ma2_text((Ma2PcText)(MA2_T_LANG_EN+chosen)))+(chosen!=ma2_lang()?ma2_text(MA2_T_LANGUAGE_RESTART):L""));break;}
-    case 5:wcscpy_s(text,ma2_text(report_helper_ok()?MA2_T_REPORT_PROBLEM_ROW:MA2_T_BACK));break;
-    case 6:if(report_helper_ok())wcscpy_s(text,ma2_text(MA2_T_BACK));break;}
+    case 5:{const int chosen=std::clamp(pc_setting_get(PC_SPEAKER_MODE,0),0,2);
+        const Ma2PcText values[]={MA2_T_SPEAKERS_AUTO,MA2_T_SPEAKERS_STEREO,MA2_T_SPEAKERS_51};
+        lv(MA2_T_SPEAKERS,std::wstring(ma2_text(values[chosen]))+(chosen!=apu_speakers_mode()?ma2_text(MA2_T_LANGUAGE_RESTART):L""));break;}
+    case 6:wcscpy_s(text,ma2_text(report_helper_ok()?MA2_T_REPORT_PROBLEM_ROW:MA2_T_BACK));break;
+    case 7:if(report_helper_ok())wcscpy_s(text,ma2_text(MA2_T_BACK));break;}
     else if(page==5)return report_row_text(row);
     else if(page==2)switch(row){
     case 0:lv(MA2_T_KEYBOARD_CONTROLS,std::wstring(yesno(PC_KEYBOARD,1))+(pc_setting_get(PC_KEYBOARD,1)&&!gamepad_connected()?ma2_text(MA2_T_NO_CONTROLLER):L""));break;
@@ -1863,8 +1868,9 @@ static int activate(int direction,bool confirm)
     case 13:pc_setting_set(PC_FIELD_OF_VIEW,0);pc_setting_set(PC_SHADER_PRELOAD,1);pc_setting_set(PC_VSYNC,0);pc_setting_set(PC_FRAME_LIMIT,144);pc_setting_set(PC_RENDER_SCALE,0);pc_setting_set(PC_ASPECT,1);pc_setting_set(PC_FILTER,1);pc_setting_set(PC_SHOW_FPS,0);pc_setting_set(PC_DRAW_DISTANCE,50);pc_setting_set(PC_TEXTURE_QUALITY,0);pc_setting_set(PC_FMV_QUALITY,0);break;}
     else if(page==1){if(selection==0)change(PC_VOLUME,0,100,direction*5);
         else if(selection==4)ma2_lang_choose((ma2_lang_chosen()+direction+MA2_PC_LANG_COUNT)%MA2_PC_LANG_COUNT);   // 1.2.2: saved now, used at the next start
-        else if(selection==5&&report_helper_ok()){if(confirm)report_enter(1);}
-        else if(selection==(report_helper_ok()?6:5))return 2;
+        else if(selection==5){int mode=(std::clamp(pc_setting_get(PC_SPEAKER_MODE,0),0,2)+direction+3)%3;pc_setting_set(PC_SPEAKER_MODE,mode);ma2_pc_ini_set_int("Audio","SpeakerMode",mode);}
+        else if(selection==6&&report_helper_ok()){if(confirm)report_enter(1);}
+        else if(selection==(report_helper_ok()?7:6))return 2;
         else if(selection<4){const int slot=volume_slot(selection);int &value=*(int *)(g_xbox_mem_offset+page_object+0x84+slot*4);value=std::clamp(value+direction*3277,0,65535);ma2_gui_volume(page_object,slot,value);
             static const char *const row_names[4]={"","effects","speech","music"};fprintf(stderr,"[PC-MENU] volume row=%s value=%d%%\n",row_names[selection],(value*100+32767)/65535);}}
     else if(page==2)switch(selection){
@@ -1899,7 +1905,7 @@ static int report_leave(){
     fprintf(stderr,"[REPORT] in-game report page closed\n");
     if(report_state==2&&report_shown_outcome)report_state=0;
     if(report_from<0)return 2;
-    page=1;selection=5;page_dirty=true;return 0;
+    page=1;selection=6;page_dirty=true;return 0;
 }
 static int page_key(int key)
 {
@@ -2235,12 +2241,13 @@ static void render(void *device_ptr,void *context_ptr,void *window_ptr,unsigned 
 extern "C" void ma2_pc_settings_initialize(const char *ini)
 {
     GetFullPathNameA(ini,sizeof(ini_path),ini_path,nullptr);output_width=env_int("RECOMP_WINDOW_WIDTH",1280);output_height=env_int("RECOMP_WINDOW_HEIGHT",960);fullscreen=env_int("RECOMP_FULLSCREEN",0)!=0;pc_render_size(output_width,output_height);
-    const char *env_names[PC_SETTING_COUNT]={"RECOMP_VSYNC","RECOMP_FRAME_LIMIT","RECOMP_PRESERVE_ASPECT","RECOMP_SCALE_FILTER","RECOMP_AUDIO_VOLUME","RECOMP_MOUSE_AIM","RECOMP_MOUSE_SENSITIVITY","RECOMP_INVERT_Y","RECOMP_KEYBOARD","RECOMP_RENDER_SCALE","RECOMP_SHOW_FPS","RECOMP_DRAW_DISTANCE","RECOMP_TEXTURE_QUALITY","RECOMP_FMV_QUALITY","RECOMP_INVERT_FLIGHT","RECOMP_SHADER_PRELOAD","RECOMP_BUTTON_PROMPTS","RECOMP_FOV"};
-    const int values[PC_SETTING_COUNT]={0,144,1,1,100,1,100,0,1,0,0,50,0,0,0,1,0,0};for(int i=0;i<PC_SETTING_COUNT;i++)pc_setting_set((PcSetting)i,env_int(env_names[i],values[i]));
+    const char *env_names[PC_SETTING_COUNT]={"RECOMP_VSYNC","RECOMP_FRAME_LIMIT","RECOMP_PRESERVE_ASPECT","RECOMP_SCALE_FILTER","RECOMP_AUDIO_VOLUME","RECOMP_MOUSE_AIM","RECOMP_MOUSE_SENSITIVITY","RECOMP_INVERT_Y","RECOMP_KEYBOARD","RECOMP_RENDER_SCALE","RECOMP_SHOW_FPS","RECOMP_DRAW_DISTANCE","RECOMP_TEXTURE_QUALITY","RECOMP_FMV_QUALITY","RECOMP_INVERT_FLIGHT","RECOMP_SHADER_PRELOAD","RECOMP_BUTTON_PROMPTS","RECOMP_FOV","RECOMP_AUDIO_SPEAKERS"};
+    const int values[PC_SETTING_COUNT]={0,144,1,1,100,1,100,0,1,0,0,50,0,0,0,1,0,0,0};for(int i=0;i<PC_SETTING_COUNT;i++)pc_setting_set((PcSetting)i,env_int(env_names[i],values[i]));
     pc_setting_set(PC_DRAW_DISTANCE,std::clamp(pc_setting_get(PC_DRAW_DISTANCE,50),0,100));
     pc_setting_set(PC_TEXTURE_QUALITY,std::clamp(pc_setting_get(PC_TEXTURE_QUALITY,0),0,2));
     pc_setting_set(PC_FMV_QUALITY,std::clamp(pc_setting_get(PC_FMV_QUALITY,0),0,1));
     pc_setting_set(PC_BUTTON_PROMPTS,std::clamp(pc_setting_get(PC_BUTTON_PROMPTS,0),0,2));
+    pc_setting_set(PC_SPEAKER_MODE,std::clamp(pc_setting_get(PC_SPEAKER_MODE,0),0,2));
     {int d=pc_setting_get(PC_FIELD_OF_VIEW,0);pc_setting_set(PC_FIELD_OF_VIEW,d<=0?0:d<60?60:d>130?130:d);}
     init_default_keys(nullptr);
     {int f=pc_setting_get(PC_FRAME_LIMIT,144);if(f<=0)pc_setting_set(PC_FRAME_LIMIT,144);else if(f<30)pc_setting_set(PC_FRAME_LIMIT,30);} // a typo in the ini must not run the game at 5 fps; Unlimited (0) is gone (playtest 11-04: high step rates broke VTOL thrust) -> 144

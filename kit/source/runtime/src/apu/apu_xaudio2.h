@@ -6,6 +6,9 @@
 
 #include <stdint.h>
 
+/* Default render endpoint channel count. Linux or a probe failure returns 2. */
+int xa2_probe_output_channels(void);
+
 /* Initialize XAudio2. Returns 1 on success, 0 on failure. */
 int xa2_init(void);
 
@@ -15,7 +18,7 @@ void xa2_shutdown(void);
 /* Returns 1 if XAudio2 is active. */
 int xa2_is_active(void);
 
-/* Submit interleaved stereo 16-bit samples. Returns 1 if accepted. */
+/* Submit interleaved 16-bit samples for the active channel count. Returns 1 if accepted. */
 int xa2_submit_samples(const int16_t *samples, int num_samples);
 /* Wait for an OnBufferEnd callback. Returns -1 on device failure. */
 int xa2_wait_for_space(int milliseconds);

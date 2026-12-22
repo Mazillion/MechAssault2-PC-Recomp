@@ -11,6 +11,7 @@
 #include "../platform/pc_cpu_topo.h"   /* pc_thread_role_enter */
 #include "../platform/pc_switch.h"     /* T2-8: [Audio] Threads */
 #include <avrt.h>
+#include "apu_speakers.h"
 
 /* A0 counters (apu_core.c): g_apu_ws is on under RECOMP_AUDIO_WAIT_STATS / RECOMP_PERF. */
 extern int g_apu_ws;
@@ -1090,6 +1091,40 @@ static void dsp_native_status(bool gp_ran,bool gp_nat,bool ep_ran,bool ep_nat)
                 g_dsp_native.gp_fault?"; native GP stopped":"");
     }
 }
+/* GP mixbuffer ring {0,2,1,4,5,3} = L, C, R, Ls, Rs, LFE, 32 Q23 samples a frame. */
+static void surround_from_gp(MCPXAPUState *d, unsigned div)
+{
+    static const unsigned ring_bins[6] = { 0, 2, 1, 4, 5, 3 };
+    static float acc[256][6];
+    static ApuHeadroomLimiter limiter;
+    static int limiter_ready;
+    unsigned off = (div % 8) * NUM_SAMPLES_PER_FRAME;
+    int restore = dsp_headroom() ? 1 : 0;
+    unsigned i, ch;
+    if (!d->gp.dsp) return;
+    if (!limiter_ready) { apu_headroom_limiter_init(&limiter, 6); limiter_ready = 1; }
+    for (ch = 0; ch < 6; ch++)
+        for (i = 0; i < NUM_SAMPLES_PER_FRAME; i++) {
+            uint32_t raw = dsp56k_read_memory(&d->gp.dsp->core, DSP_SPACE_X,
+                DSP_MIXBUFFER_BASE + ring_bins[ch] * NUM_SAMPLES_PER_FRAME + i) & 0x00FFFFFFu;
+            int32_t v = (int32_t)(raw << 8) >> 8;
+            acc[off + i][ch] = v / 8388608.0f;
+        }
+    if ((div % 8) != 7) return;
+    {
+        float wave[256 * 6];
+        int16_t pcm[256 * 6];
+        for (i = 0; i < 256; i++) {
+            float ring[6], mapped[6];
+            for (ch = 0; ch < 6; ch++) ring[ch] = acc[i][ch];
+            apu_speakers_map_ring_to_wave51(ring, mapped);
+            for (ch = 0; ch < 6; ch++) wave[i * 6 + ch] = mapped[ch];
+        }
+        apu_headroom_limit_block(&limiter, wave, pcm, 256, 6, restore);
+        memcpy(d->monitor.surround_buf, pcm, sizeof(d->monitor.surround_buf));
+    }
+}
+
 static uint64_t g_ep_runs,g_ep_cycles;
 static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME],
                           bool gp,bool ep_on,bool ep_run,unsigned div)
@@ -1129,6 +1164,8 @@ static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PE
                 d->monitor.frame_buf[off+i][ch]=(int16_t)(dsp56k_read_memory(&d->gp.dsp->core,DSP_SPACE_X,
                     DSP_MIXBUFFER_BASE+ch*NUM_SAMPLES_PER_FRAME+i)>>8);
         }
+        if(apu_speakers_get().used_51)
+            surround_from_gp(d, div);
         QueryPerformanceCounter(&t1);t2=t1;
     }
     if(ep_run) {

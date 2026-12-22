@@ -61,6 +61,8 @@ void xbox_log_redact(char *text, size_t size);
  * topology / thread-role API. pc_cpu_topo.c has no build edge of its own: it compiles here. */
 #include "platform/pc_switch.h"
 #include "platform/pc_wine.h"   /* Wine/Proton facts (own log file, naps) */
+#include "apu/apu_speakers.h"
+#include "apu/apu_xaudio2.h"
 #include "platform/pc_cpu_topo.c"
 /* 1.2.4: the log is written by its own thread (a stalled disk no longer stops the game); no build edge of its
  * own either: it compiles here. */
@@ -366,6 +368,22 @@ static void configure_pc(void)
     }
     pc_setting(ini, "Audio", "Enabled", "RECOMP_AC97_READY", 1, 0, 1, TRUE);
     pc_setting(ini, "Audio", "Volume", "RECOMP_AUDIO_VOLUME", 100, 0, 100, FALSE);
+    pc_setting(ini, "Audio", "SpeakerMode", "RECOMP_AUDIO_SPEAKERS", 0, 0, 2, FALSE);
+    {   /* Resolve once, before the game can query XC_AUDIO. Linux and a failed probe count as 2 channels. */
+        extern void xbox_set_audio_flags(unsigned long flags);
+        const char *mode_env = getenv("RECOMP_AUDIO_SPEAKERS");
+        int mode = mode_env && *mode_env ? atoi(mode_env) : 0;
+        int device_ch = xa2_probe_output_channels();
+        ApuOutputLayout layout;
+        if (device_ch < 1) device_ch = 2;
+        layout = apu_speakers_resolve(apu_speakers_parse(mode), device_ch);
+        apu_speakers_set_mode(mode);
+        apu_speakers_store(layout);
+        xbox_set_audio_flags(layout.xbox_audio_flags);
+        fprintf(stderr, "[AUDIO] SpeakerMode=%d device_ch=%d -> %d ch mask=0x%X XC_AUDIO=0x%X%s\n",
+                apu_speakers_mode(), device_ch, layout.channels, layout.speaker_mask, layout.xbox_audio_flags,
+                (apu_speakers_parse(mode) == APU_SPEAKERS_51 && !layout.used_51) ? " (5.1 fallback to stereo)" : "");
+    }
     ma2_lang_initialize(ini);   /* 1.2.2: [Language] -> XC_LANGUAGE, before the game starts and before the PC text is used */
     ma2_pc_settings_initialize(ini);
     { char shown[MAX_PATH * 2]; fprintf(stderr, "[LAUNCH] settings=%s\n", xbox_log_path(ini, shown, sizeof shown)); }

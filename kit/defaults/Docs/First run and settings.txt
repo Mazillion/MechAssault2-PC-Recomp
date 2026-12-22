@@ -51,6 +51,8 @@ VIDEO SETTINGS (defaults in brackets)
 VOLUME
 ------
 Master, effects, speech and music (all full). Changes are heard at once.
+Speakers: Auto, Stereo, or 5.1 Surround. Auto uses 5.1 when the Windows
+output device has 6 or more channels. A change applies after a restart.
 Audio settings also has Report a problem... (the same page as Report a
 Problem in the pause menu; see Docs\Troubleshooting.txt).
 
