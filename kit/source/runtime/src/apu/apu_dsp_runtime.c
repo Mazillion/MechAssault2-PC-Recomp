@@ -1190,8 +1190,21 @@ static void dsp_run_frame(MCPXAPUState *d,float feed[NUM_MIXBINS][NUM_SAMPLES_PE
         }
         g_dsp_ep_frames++;
         if(!handled_ep) {
-            run_frame(d->ep.dsp);g_dbg.ep.cycles=d->ep.dsp->core.cycle_count;
-            g_ep_runs++;g_ep_cycles+=g_dbg.ep.cycles;
+            if(!apu_speakers_need_ep_interpreter(apu_speakers_get().used_51, 0)) {
+                static int skipped;
+                d->ep.dsp->core.is_idle=true;
+                d->ep.dsp->core.cycle_count=0;
+                d->ep.dsp->executed_frames++;
+                g_dbg.ep.cycles=0;
+                g_ep_runs++;
+                if(!skipped) {
+                    skipped=1;
+                    fprintf(stderr,"[APU] 5.1 PCM from GP bins; EP interpreter skipped\n");
+                }
+            } else {
+                run_frame(d->ep.dsp);g_dbg.ep.cycles=d->ep.dsp->core.cycle_count;
+                g_ep_runs++;g_ep_cycles+=g_dbg.ep.cycles;
+            }
         }
         QueryPerformanceCounter(&t2);
         ep_nat_frame=handled_ep;

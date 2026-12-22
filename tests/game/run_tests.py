@@ -45,6 +45,8 @@ TESTS = {
     'draw_distance_test': ([GAME / 'pc_draw_distance.c'], '', '/O1'),
     # 1.2.5: own dated log only when stderr is a file in our Logs folder (RecompLauncher), not for other redirects
     'own_log_test': ([], 'user32.lib', '/O1', [(GAME / 'main.c', ['stderr_in_own_logs'])]),
+    # 5.1 PCM is mixed from GP bins; the Dolby EP interpreter must not run.
+    'apu_51_ep_path_test': ([], '', '/O1'),
 }
 
 

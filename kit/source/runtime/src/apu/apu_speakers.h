@@ -142,6 +142,14 @@ ApuOutputLayout apu_speakers_get(void);
 void apu_speakers_set_mode(int mode);
 int apu_speakers_mode(void);
 
+/* Stereo PCM comes from the EP. Discrete 5.1 PCM is mixed from the GP bins, so
+ * the Dolby EP interpreter is unused and must not run after a native-EP miss. */
+static inline int apu_speakers_need_ep_interpreter(int used_51, int native_ep_handled)
+{
+    if (native_ep_handled) return 0;
+    return used_51 ? 0 : 1;
+}
+
 #ifdef __cplusplus
 }
 #endif
