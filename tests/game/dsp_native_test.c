@@ -511,6 +511,52 @@ static void test_ep_ring_word_format(void)
     CHECK(l == 0xE00000u || l == 0xE00001u, "EP reads the C ring writer's left-justified ring");
 }
 
+/* Native EP only mixes stereo or mono PCM. Boot, Pro Logic, and AC-3 decline,
+ * which is the 5.1 path that used to fall through to the Dolby interpreter. */
+static int ep_native_accepts(uint32_t mode, uint32_t pl_on, uint32_t ac3_on)
+{
+    static DspNativeCtx ctx;
+    static TestScratch ts;
+    static uint32_t xram[1024], yram[64], mixbuf[64], pram[64];
+    memset(&ctx, 0, sizeof(ctx));
+    memset(&ts, 0, sizeof(ts));
+    memset(xram, 0, sizeof(xram));
+    memset(pram, 0, sizeof(pram));
+    ctx.enabled = true;
+    ctx.params_loaded = true;
+    ctx.ep_hash_matched = true;
+    ctx.params.gp_commit.ring_dma_desc_xram = 0x20u;
+    DspEpParams *ep = &ctx.params.ep;
+    ep->valid = 1u;
+    ep->stereo_l_coeffs[0] = 0x7FFFFFu;
+    ep->stereo_r_coeffs[2] = 0x7FFFFFu;
+    ep->config_xram_base = 0x300u;
+    ep->config_pl_idx = 0u;
+    ep->config_ac3_idx = 1u;
+    ep->config_mode_idx = 2u;
+    ep->config_prescale_idx = 3u;
+    ep->config_prescale_gain_idx = 4u;
+    ep->ring_toc_pram_addr = 1u;
+    ep->pingpong_pram_addr = 2u;
+    ep->peak_rms_pram_base = 10u;
+    ep->out_xram_l = 0x100u;
+    ep->out_xram_r = 0x200u;
+    xram[0x300u] = pl_on;
+    xram[0x301u] = ac3_on;
+    xram[0x302u] = mode;
+    DspMemView mem = { xram, 1024u, yram, 64u, mixbuf, 64u, test_scratch_rw, &ts };
+    return dsp_native_run_ep_frame(&ctx, pram, 64u, &mem, NULL, NULL, NULL) ? 1 : 0;
+}
+
+static void test_ep_declines_non_stereo_pcm(void)
+{
+    CHECK(ep_native_accepts(2u, 0u, 0u) == 1, "native EP still mixes stereo PCM");
+    CHECK(ep_native_accepts(1u, 0u, 0u) == 1, "native EP still mixes mono PCM");
+    CHECK(ep_native_accepts(0u, 0u, 0u) == 0, "native EP declines boot mode");
+    CHECK(ep_native_accepts(2u, 1u, 0u) == 0, "native EP declines Pro Logic");
+    CHECK(ep_native_accepts(2u, 0u, 1u) == 0, "native EP declines AC-3");
+}
+
 int main(void)
 {
     test_arith();
@@ -519,6 +565,7 @@ int main(void)
     test_superexec_doorbell_commit();
     test_hash_fallback_and_ep_ranges();
     test_ep_ring_word_format();
+    test_ep_declines_non_stereo_pcm();
     if (g_failures == 0) {
         printf("dsp_native_test: all checks passed\n");
         return 0;

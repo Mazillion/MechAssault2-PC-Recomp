@@ -55,6 +55,10 @@
 {0, {L"Italiano", L"Italiano", L"Italiano", L"Italiano", L"Italiano", L"Italiano"}}, /* lang_it */
 {0, {L"Japanese", L"Japonais", L"Japanisch", L"Giapponese", L"\u65E5\u672C\u8A9E", L"Japon\u00E9s"}}, /* lang_ja */
 {0, {L"Espa\u00F1ol", L"Espa\u00F1ol", L"Espa\u00F1ol", L"Espa\u00F1ol", L"Espa\u00F1ol", L"Espa\u00F1ol"}}, /* lang_es */
+{0, {L"Speakers", L"Haut-parleurs", L"Lautsprecher", L"Altoparlanti", L"\u30B9\u30D4\u30FC\u30AB\u30FC", L"Altavoces"}}, /* speakers */
+{0, {L"Auto", L"Auto", L"Auto", L"Auto", L"\u81EA\u52D5", L"Auto"}}, /* speakers_auto */
+{0, {L"Stereo", L"St\u00E9r\u00E9o", L"Stereo", L"Stereo", L"Stereo", L"Est\u00E9reo"}}, /* speakers_stereo */
+{0, {L"5.1 Surround", L"Surround 5.1", L"5.1 Surround", L"Surround 5.1", L"5.1", L"Surround 5.1"}}, /* speakers_51 */
 {0, {L"Report a problem...", L"Signaler un probl\u00E8me...", L"Problem melden...", L"Segnala un problema...", L"\u554F\u984C\u3092\u5831\u544A...", L"Informar de un problema..."}}, /* report_problem_row */
 {0, {L"Keyboard controls", L"Commandes clavier", L"Tastatursteuerung", L"Comandi da tastiera", L"\u30AD\u30FC\u30DC\u30FC\u30C9\u64CD\u4F5C", L"Controles de teclado"}}, /* keyboard_controls */
 {0, {L" (no controller connected)", L" (aucune manette branch\u00E9e)", L" (kein Controller)", L" (nessun controller)", L" (\u30B3\u30F3\u30C8\u30ED\u30FC\u30E9\u306A\u3057)", L" (sin mando conectado)"}}, /* no_controller */

@@ -62,7 +62,7 @@ set(RUNTIME_SOURCES
     src/d3d/d3d8_device.c src/d3d/d3d8_gamma.c src/d3d/d3d8_resources.c src/d3d/d3d8_shaders.c
     src/d3d/d3d8_states.c src/d3d/d3d8_combiners.c src/d3d/d3d8_vsh.c
     src/audio/dsound_device.c src/audio/wma_decoder.c
-    src/apu/apu_core.c src/apu/apu_vp.c src/apu/apu_dsp.c src/apu/apu_dsp_runtime.c src/apu/dsp/interp/dsp_cpu.c
+    src/apu/apu_core.c src/apu/apu_vp.c src/apu/apu_dsp.c src/apu/apu_dsp_runtime.c src/apu/apu_speakers.c src/apu/dsp/interp/dsp_cpu.c
     src/apu/dsp/dsp_dma.c src/apu/apu_mmio_hook.c src/apu/apu_xaudio2.c
     src/apu/libsamplerate/samplerate.c src/apu/libsamplerate/src_sinc.c src/apu/libsamplerate/src_linear.c
     src/apu/libsamplerate/src_zoh.c
@@ -74,6 +74,13 @@ set(RUNTIME_SOURCES
 list(TRANSFORM RUNTIME_SOURCES PREPEND "${RT}/")
 add_library(ma2_runtime OBJECT ${RUNTIME_SOURCES})
 target_include_directories(ma2_runtime PRIVATE "${RT}/src/kernel/vendor/directxtex")
+set_property(SOURCE
+    "${RT}/src/apu/libsamplerate/samplerate.c"
+    "${RT}/src/apu/libsamplerate/src_sinc.c"
+    "${RT}/src/apu/libsamplerate/src_linear.c"
+    "${RT}/src/apu/libsamplerate/src_zoh.c"
+    APPEND PROPERTY COMPILE_DEFINITIONS
+    ENABLE_SINC_FAST_CONVERTER ENABLE_SINC_MEDIUM_CONVERTER HAVE_STDBOOL_H)
 
 # The game layer: GAME_SOURCES of game/CMakeLists.txt without the resource script. The Windows launcher stub
 # (launcher.c) is a separate Windows-only program and stays out.

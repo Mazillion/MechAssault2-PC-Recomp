@@ -22,6 +22,7 @@
 #include "apu_state.h"
 #include "apu.h"
 #include "apu_xaudio2.h"
+#include "apu_speakers.h"
 #include "apu_output_check.h"
 #include "../platform/pc_switch.h"
 #include "fpconv.h"
@@ -44,7 +45,7 @@ MCPXAPUState *g_state = NULL;
 
 /* Forward declarations for software mixer */
 static void mixer_init(void);
-static void mixer_render(int16_t frame_buf[][2], int num_samples);
+static void mixer_render(int16_t *frame, int num_samples, int channels);
 static APUMixerVoice g_mixer_voices[APU_MIXER_MAX_VOICES];
 static volatile int g_mixer_active_count = 0;
 static CRITICAL_SECTION g_mixer_cs;
@@ -412,9 +413,11 @@ static uint32_t g_capture_bytes;
  * can terminate without calling the APU finalizer. */
 static void audio_capture_header(void)
 {
+    int ch = apu_speakers_get().channels == 6 ? 6 : 2;
+    uint32_t block = (uint32_t)ch * 2u;
     uint32_t header[11] = {0x46464952, g_capture_bytes + 36, 0x45564157,
-        0x20746d66, 16, 0x00020001, 48000, 192000, 0x00100004,
-        0x61746164, g_capture_bytes};
+        0x20746d66, 16, 0x00010000u | (uint32_t)ch, 48000, 48000u * block,
+        (16u << 16) | block, 0x61746164, g_capture_bytes};
     if (!g_output_capture) return;
     fseek(g_output_capture, 0, SEEK_SET);
     fwrite(header, 1, sizeof(header), g_output_capture);
@@ -436,17 +439,32 @@ void mcpx_apu_monitor_init(MCPXAPUState *d, Error **errp)
         g_output_capture = fopen(capture, "wb+");
         if (g_output_capture) {
             audio_capture_header();
-            fprintf(stderr, "[AUDIO] Capturing 48 kHz PCM to %s%s\n", capture,
-                g_output_silent ? " (device output silent)" : "");
         } else fprintf(stderr, "[AUDIO] Cannot open PCM capture: %s\n", capture);
     }
 
     /* Try XAudio2 first (lower latency) */
     if (xa2_init()) {
         fprintf(stderr, "[APU] Using XAudio2 audio backend\n");
+        if (g_output_capture) {
+            audio_capture_header();
+            fprintf(stderr, "[AUDIO] Capturing 48 kHz %d ch PCM to %s%s\n", apu_speakers_get().channels == 6 ? 6 : 2, capture,
+                g_output_silent ? " (device output silent)" : "");
+        }
         return;
     }
     fprintf(stderr, "[APU] XAudio2 unavailable, falling back to waveOut\n");
+    if (apu_speakers_get().used_51) {
+        ApuOutputLayout stereo = apu_speakers_resolve(APU_SPEAKERS_STEREO, 2);
+        extern void xbox_set_audio_flags(unsigned long flags);
+        apu_speakers_store(stereo);
+        xbox_set_audio_flags(stereo.xbox_audio_flags);
+        fprintf(stderr, "[APU] 5.1 requested but waveOut is stereo; using stereo\n");
+    }
+    if (g_output_capture) {
+        audio_capture_header();
+        fprintf(stderr, "[AUDIO] Capturing 48 kHz %d ch PCM to %s%s\n", apu_speakers_get().channels == 6 ? 6 : 2, capture,
+            g_output_silent ? " (device output silent)" : "");
+    }
 
     WAVEFORMATEX wfx = { 0 };
     wfx.wFormatTag      = WAVE_FORMAT_PCM;
@@ -506,29 +524,31 @@ void mcpx_apu_monitor_finalize(MCPXAPUState *d)
 
 /* Preserve the 256 samples the VP/DSP just rendered. The software mixer
  * adds host DirectSound voices to them; it must not replace guest audio. */
-void mcpx_apu_prepare_output_frame(MCPXAPUState *d, int16_t out[256][2])
+void mcpx_apu_prepare_output_frame(MCPXAPUState *d, int16_t *out, int channels)
 {
     static int volume = -1;
+    int ch = channels == 6 ? 6 : 2;
     if (volume < 0) {
         const char *setting = getenv("RECOMP_AUDIO_VOLUME");
         volume = setting ? atoi(setting) : 100;
         if (volume < 0) volume = 0;
         if (volume > 100) volume = 100;
     }
-    memcpy(out, d->monitor.frame_buf, sizeof(d->monitor.frame_buf));
+    if (ch == 6) memcpy(out, d->monitor.surround_buf, sizeof(d->monitor.surround_buf));
+    else memcpy(out, d->monitor.frame_buf, sizeof(d->monitor.frame_buf));
     if (g_audio_muted) {
-        memset(out, 0, sizeof(d->monitor.frame_buf));
+        memset(out, 0, (size_t)256 * (size_t)ch * sizeof(int16_t));
         return;
     }
     if (g_test_tone.active) {
         for (int i = 0; i < 256; i++) {
             int16_t sample = (int16_t)(sin(g_test_tone.phase) * g_test_tone.amplitude);
-            out[i][0] = out[i][1] = sample;
+            out[i * ch + 0] = out[i * ch + 1] = sample;
             g_test_tone.phase += g_test_tone.phase_inc;
             if (g_test_tone.phase >= 2.0 * M_PI) g_test_tone.phase -= 2.0 * M_PI;
         }
     }
-    mixer_render(out, 256);
+    mixer_render(out, 256, ch);
     /* A live volume change ramps over 27 ms to avoid a discontinuity. */
     static float gain=-1.0f;
     float target=(g_apu_background?0:pc_setting_get(PC_VOLUME,volume))/100.0f;   /* W-10 mute in background */
@@ -537,31 +557,34 @@ void mcpx_apu_prepare_output_frame(MCPXAPUState *d, int16_t out[256][2])
         float difference=target-gain;
         float step=1.0f/1280.0f;
         gain+=difference>step?step:difference < -step?-step:difference;
-        if(gain!=1.0f)for(int c=0;c<2;c++)out[i][c]=(int16_t)(out[i][c]*gain);
+        if(gain!=1.0f)for(int c=0;c<ch;c++)out[i*ch+c]=(int16_t)(out[i*ch+c]*gain);
     }
 }
 
 void mcpx_apu_monitor_frame(MCPXAPUState *d)
 {
-    static int16_t pending[WAVEOUT_BUF_SAMPLES][2];
+    static int16_t pending[WAVEOUT_BUF_SAMPLES * 6];
     static int filled;
-    int16_t frame[256][2];
-    int target;
+    int16_t frame[256 * 6];
+    int target, ch, frame_bytes;
     if ((d->ep_frame_div + 1) % 8) return;
     if (!xa2_is_active() && !g_waveout.initialized) return;
 
-    mcpx_apu_prepare_output_frame(d, frame);
+    ch = apu_speakers_get().channels == 6 ? 6 : 2;
+    frame_bytes = 256 * ch * (int)sizeof(int16_t);
+    mcpx_apu_prepare_output_frame(d, frame, ch);
     if (g_output_capture) {
         uint32_t previous = g_capture_bytes;
-        g_capture_bytes += (uint32_t)fwrite(frame, 1, sizeof(frame), g_output_capture);
-        if (previous / 192000 != g_capture_bytes / 192000)
+        uint32_t rate = 48000u * (uint32_t)ch * 2u;
+        g_capture_bytes += (uint32_t)fwrite(frame, 1, (size_t)frame_bytes, g_output_capture);
+        if (rate && previous / rate != g_capture_bytes / rate)
             audio_capture_header();
     }
     /* One DSP block is 256 samples, regardless of the backend's buffer size.
      * Collect consecutive blocks to keep the original 48 kHz timing. */
     target = xa2_is_active() ? xa2_get_buffer_size() : WAVEOUT_BUF_SAMPLES;
     if (target < 256 || target > WAVEOUT_BUF_SAMPLES || target % 256) return;
-    memcpy(pending + filled, frame, sizeof(frame));
+    memcpy(pending + filled * ch, frame, (size_t)frame_bytes);
     filled += 256;
     if (filled < target) return;
 
@@ -572,18 +595,17 @@ void mcpx_apu_monitor_frame(MCPXAPUState *d)
         static unsigned blocks, peak;
         DWORD now = GetTickCount();
         blocks++;
-        for (int i = 0; i < target; i++)
-            for (int channel = 0; channel < 2; channel++) {
-                unsigned magnitude = (unsigned)abs((int)pending[i][channel]);
-                if (magnitude > peak) peak = magnitude;
-            }
+        for (int i = 0; i < target * ch; i++) {
+            unsigned magnitude = (unsigned)abs((int)pending[i]);
+            if (magnitude > peak) peak = magnitude;
+        }
         if (now - last >= 5000) {
             fprintf(stderr, "[AUDIO] %u output blocks, peak=%u/32768\n", blocks, peak);
             fflush(stderr);
             last = now; blocks = peak = 0;
         }
     }
-    if (g_output_silent) memset(pending, 0, (size_t)target * sizeof(pending[0]));
+    if (g_output_silent) memset(pending, 0, (size_t)target * (size_t)ch * sizeof(int16_t));
     /* Output check (1.2.4, MA2-XRCFPU): the log says whether sound is leaving the game at all, so a
      * "no sound" report separates a silent game from a device the player cannot hear. Log only.
      * [Audio] OutputCheck / RECOMP_AUDIO_OUTPUT_CHECK=0 turns it off. */
@@ -592,7 +614,7 @@ void mcpx_apu_monitor_frame(MCPXAPUState *d)
         static ApuOutputCheck state;
         if (check < 0) check = pc_switch("RECOMP_AUDIO_OUTPUT_CHECK", "Audio", "OutputCheck", 1) != 0;
         if (check) {
-            int event = apu_output_check_feed(&state, (const int16_t *)pending, target);
+            int event = apu_output_check_feed_ch(&state, pending, target, ch);
             if (event) {
                 char line[256];
                 if (apu_output_check_line(&state, event, pc_setting_get(PC_VOLUME, 100), g_apu_background != 0,
@@ -603,7 +625,7 @@ void mcpx_apu_monitor_frame(MCPXAPUState *d)
         }
     }
     if (xa2_is_active()) {
-        while (!xa2_submit_samples((const int16_t *)pending, target)) {
+        while (!xa2_submit_samples(pending, target)) {
             /* Preserve every sample under backpressure; the guest audio
              * worker still needs the APU lock to refill streaming voices. */
             double ws_t0 = g_apu_ws ? apu_ws_now_ms() : 0.0;
@@ -1426,8 +1448,9 @@ void apu_mixer_stop(int slot)
 
 /* Mix all active voices into frame_buf. Called from mcpx_apu_monitor_frame.
  * Keep 16 fractional bits in a wide offset so buffers can exceed 65536 frames. */
-static void mixer_render(int16_t frame_buf[][2], int num_samples)
+static void mixer_render(int16_t *frame, int num_samples, int channels)
 {
+    int chn = channels == 6 ? 6 : 2;
     if (!g_mixer_initialized) return;
     EnterCriticalSection(&g_mixer_cs);
 
@@ -1469,15 +1492,15 @@ static void mixer_render(int16_t frame_buf[][2], int num_samples)
                 left = right = (int32_t)(voice->pcm_data[src_frame] * vol);
             }
 
-            /* Accumulate (mix) into frame_buf with clamping */
-            int32_t mixed_l = frame_buf[i][0] + left;
-            int32_t mixed_r = frame_buf[i][1] + right;
+            /* Accumulate (mix) into FL/FR with clamping */
+            int32_t mixed_l = frame[i * chn + 0] + left;
+            int32_t mixed_r = frame[i * chn + 1] + right;
             if (mixed_l > 32767) mixed_l = 32767;
             if (mixed_l < -32768) mixed_l = -32768;
             if (mixed_r > 32767) mixed_r = 32767;
             if (mixed_r < -32768) mixed_r = -32768;
-            frame_buf[i][0] = (int16_t)mixed_l;
-            frame_buf[i][1] = (int16_t)mixed_r;
+            frame[i * chn + 0] = (int16_t)mixed_l;
+            frame[i * chn + 1] = (int16_t)mixed_r;
 
             pos += inc;
         }

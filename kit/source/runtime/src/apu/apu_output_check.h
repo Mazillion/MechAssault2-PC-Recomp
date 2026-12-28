@@ -45,15 +45,15 @@ static __inline unsigned apu_output_check_percent(unsigned peak)
     return p > 100u ? 100u : p;
 }
 
-/* Feed one block of `frames` interleaved stereo frames. Returns APU_OUTPUT_CHECK_FIRST when this block is
+/* Feed one block of `frames` interleaved frames. `channels` is 2 or 6. Returns APU_OUTPUT_CHECK_FIRST when this block is
  * the first one with sound, APU_OUTPUT_CHECK_PERIOD when a 60 s period just ended (FIRST wins when both
  * happen in one block; the period is then reported with the next block), else NONE. */
-static __inline int apu_output_check_feed(ApuOutputCheck *c, const int16_t *samples, int frames)
+static __inline int apu_output_check_feed_ch(ApuOutputCheck *c, const int16_t *samples, int frames, int channels)
 {
     unsigned peak = 0;
     int event = APU_OUTPUT_CHECK_NONE;
-    if (!c || !samples || frames <= 0) return APU_OUTPUT_CHECK_NONE;
-    for (int i = 0; i < frames * 2; i++) {
+    if (!c || !samples || frames <= 0 || channels <= 0) return APU_OUTPUT_CHECK_NONE;
+    for (int i = 0; i < frames * channels; i++) {
         int v = samples[i];
         unsigned m = (unsigned)(v < 0 ? -v : v);
         if (m > peak) peak = m;
@@ -79,6 +79,11 @@ static __inline int apu_output_check_feed(ApuOutputCheck *c, const int16_t *samp
         event = APU_OUTPUT_CHECK_PERIOD;
     }
     return event;
+}
+
+static __inline int apu_output_check_feed(ApuOutputCheck *c, const int16_t *samples, int frames)
+{
+    return apu_output_check_feed_ch(c, samples, frames, 2);
 }
 
 /* The log line for an event (no newline). `volume` is the [Audio] Volume setting 0..100, `background` is

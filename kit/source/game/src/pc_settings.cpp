@@ -1,5 +1,6 @@
 #include "pc_settings.h"
 #include "platform/pc_frontend.h"
+#include "apu/apu_speakers.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <d3d11.h>
@@ -219,6 +220,7 @@ static void save_settings(HWND window)
     write_int("Display","PreserveAspect",pc_setting_get(PC_ASPECT,1));
     write_int("Display","SmoothScaling",pc_setting_get(PC_FILTER,1));
     write_int("Audio","Volume",pc_setting_get(PC_VOLUME,100));
+    write_int("Audio","SpeakerMode",pc_setting_get(PC_SPEAKER_MODE,0));
     write_int("Input","Keyboard",pc_setting_get(PC_KEYBOARD,1));
     write_int("Input","MouseAim",pc_setting_get(PC_MOUSE_AIM,1));
     write_int("Input","MouseSensitivity",pc_setting_get(PC_MOUSE_SENSITIVITY,100));
@@ -451,6 +453,10 @@ static void render(void *device_ptr,void *context_ptr,void *window_ptr,unsigned 
             if(ImGui::BeginTabItem("Audio",nullptr,tab==1?ImGuiTabItemFlags_SetSelected:0)) {
                 ImGui::Spacing();int volume=pc_setting_get(PC_VOLUME,100);
                 if(setting_slider("Master volume",&volume,0,100,"%d%%"))pc_setting_set(PC_VOLUME,volume);
+                {const char *speakers[]={"Auto","Stereo","5.1 Surround"};
+                int mode=pc_setting_get(PC_SPEAKER_MODE,0);if(mode<0||mode>2)mode=0;
+                if(setting_combo("Speakers",&mode,speakers,3))pc_setting_set(PC_SPEAKER_MODE,mode);
+                if(mode!=apu_speakers_mode())ImGui::TextWrapped("Speaker mode applies after a restart.");}
                 if(menu_kind.load()==0x48BE60 && routed_video_menu.load()) {
                     if(ImGui::Button("Music, dialogue and effects")) {
                         original_submenu=routed_video_menu.load();routed_video_menu=0;
@@ -511,8 +517,9 @@ extern "C" void ma2_pc_settings_initialize(const char *ini)
     GetFullPathNameA(ini,MAX_PATH,ini_path,nullptr);
     output_width=env_int("RECOMP_WINDOW_WIDTH",1280);output_height=env_int("RECOMP_WINDOW_HEIGHT",960);
     const char *env_names[PC_SETTING_COUNT]={"RECOMP_VSYNC","RECOMP_FRAME_LIMIT","RECOMP_PRESERVE_ASPECT","RECOMP_SCALE_FILTER","RECOMP_AUDIO_VOLUME",
-        "RECOMP_MOUSE_AIM","RECOMP_MOUSE_SENSITIVITY","RECOMP_INVERT_Y","RECOMP_KEYBOARD","RECOMP_RENDER_SCALE","RECOMP_SHOW_FPS","RECOMP_DRAW_DISTANCE","RECOMP_TEXTURE_QUALITY"};
-    const int values[PC_SETTING_COUNT]={0,0,1,1,100,1,100,0,1,2,0,50,0};
+        "RECOMP_MOUSE_AIM","RECOMP_MOUSE_SENSITIVITY","RECOMP_INVERT_Y","RECOMP_KEYBOARD","RECOMP_RENDER_SCALE","RECOMP_SHOW_FPS","RECOMP_DRAW_DISTANCE","RECOMP_TEXTURE_QUALITY",
+        "RECOMP_FMV_QUALITY","RECOMP_INVERT_FLIGHT","RECOMP_SHADER_PRELOAD","RECOMP_BUTTON_PROMPTS","RECOMP_FOV","RECOMP_AUDIO_SPEAKERS"};
+    const int values[PC_SETTING_COUNT]={0,0,1,1,100,1,100,0,1,2,0,50,0,0,0,1,0,0,0};
     for(int i=0;i<PC_SETTING_COUNT;i++)pc_setting_set((PcSetting)i,env_int(env_names[i],values[i]));
     for(int i=0;i<PC_BINDING_COUNT;i++) {
         int key=(int)GetPrivateProfileIntA("Bindings",binding_names[i],default_keys[i],ini_path);

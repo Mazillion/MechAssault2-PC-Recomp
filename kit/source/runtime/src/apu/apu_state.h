@@ -430,6 +430,7 @@ struct MCPXAPUState {
     struct {
         McpxApuDebugMonitorPoint point;
         int16_t frame_buf[256][2];
+        int16_t surround_buf[256][6];
         MCPXAPUOutputLimiter limiter;
         void *stream; /* SDL_AudioStream* - stubbed */
         int queued_bytes_low, queued_bytes_high;
@@ -466,4 +467,4 @@ void mcpx_apu_dsp_set_doorbell(MCPXAPUState *d, uint32_t va);
 bool mcpx_apu_dsp_bootstrap(MCPXAPUState *d, bool is_gp, uint32_t *program);
 uint64_t mcpx_apu_dsp_mmio_read(MCPXAPUState *d, uint32_t addr);
 void mcpx_apu_dsp_mmio_write(MCPXAPUState *d, uint32_t addr, uint32_t value);
-void mcpx_apu_prepare_output_frame(MCPXAPUState *d, int16_t out[256][2]);
+void mcpx_apu_prepare_output_frame(MCPXAPUState *d, int16_t *out, int channels);

@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "apu_xaudio2.h"
+#include "apu_speakers.h"
 
 /* The XAudio2 backend is Windows-only. On Linux all xa2_* functions are
  * stubbed to report inactive; real audio output via SDL2 comes later. */
@@ -18,21 +19,26 @@
 
 #define COBJMACROS
 #include <windows.h>
+#include <mmreg.h>
 #include <xaudio2.h>
 #include "../platform/pc_switch.h"   /* [Audio] OutputCheck */
+#include "../kernel/kernel.h"
 
 #pragma comment(lib, "xaudio2.lib")
 #pragma comment(lib, "ole32.lib")
 
 #define XA2_SAMPLE_RATE   48000
-#define XA2_CHANNELS      2
+#define XA2_MAX_CHANNELS  6
 #define XA2_BUF_SAMPLES   1024   /* ~21ms per submission */
 #define XA2_NUM_BUFS      4
 
 static IXAudio2               *g_xa2 = NULL;
 static IXAudio2MasteringVoice *g_xa2_master = NULL;
 static IXAudio2SourceVoice    *g_xa2_source = NULL;
-static int16_t                 g_xa2_bufs[XA2_NUM_BUFS][XA2_BUF_SAMPLES][2];
+static int16_t                 g_xa2_bufs[XA2_NUM_BUFS][XA2_BUF_SAMPLES][XA2_MAX_CHANNELS];
+static int                     g_xa2_channels = 2;
+static unsigned                g_xa2_mask = 0x3;
+static int                     g_xa2_fallback;
 static int                     g_xa2_next_buf = 0;
 static int                     g_xa2_initialized = 0;
 static int                     g_xa2_frames_written = 0;
@@ -85,6 +91,39 @@ static const GUID xa2_clsid_enum = {0xBCDE0395,0xE52F,0x467C,{0x8E,0x3D,0xC4,0x5
 static const GUID xa2_iid_enum   = {0xA95664D2,0x9614,0x4F35,{0xA7,0x46,0xDE,0x8D,0xB6,0x36,0x17,0xE6}};
 static const PROPERTYKEY xa2_pkey_format = {{0xF19F064D,0x082C,0x4E27,{0xBC,0x73,0x68,0x82,0xA1,0xBB,0x8E,0x4C}},0};
 static const PROPERTYKEY xa2_pkey_form   = {{0x1DA5D803,0xD492,0x4EDD,{0x8C,0x23,0xE0,0xC0,0xFF,0xEE,0x7F,0x0E}},0};
+int xa2_probe_output_channels(void)
+{
+    IMMDeviceEnumerator *en = NULL;
+    IMMDevice *dev = NULL;
+    IPropertyStore *ps = NULL;
+    PROPVARIANT v;
+    unsigned ch = 0;
+    HRESULT hr;
+    int com = 0;
+    hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (SUCCEEDED(hr)) com = 1;
+    else if (hr != RPC_E_CHANGED_MODE) return 2;
+    if (FAILED(CoCreateInstance(&xa2_clsid_enum, NULL, CLSCTX_ALL, &xa2_iid_enum, (void **)&en)) || !en) {
+        if (com) CoUninitialize();
+        return 2;
+    }
+    if (SUCCEEDED(en->lpVtbl->GetDefaultAudioEndpoint(en, eRender, eConsole, &dev)) && dev &&
+        SUCCEEDED(dev->lpVtbl->OpenPropertyStore(dev, STGM_READ, &ps)) && ps) {
+        PropVariantInit(&v);
+        if (SUCCEEDED(ps->lpVtbl->GetValue(ps, &xa2_pkey_format, &v)) && v.vt == VT_BLOB &&
+            v.blob.cbSize >= sizeof(WAVEFORMATEX) && v.blob.pBlobData) {
+            const WAVEFORMATEX *w = (const WAVEFORMATEX *)v.blob.pBlobData;
+            ch = w->nChannels;
+        }
+        PropVariantClear(&v);
+    }
+    if (ps) ps->lpVtbl->Release(ps);
+    if (dev) dev->lpVtbl->Release(dev);
+    en->lpVtbl->Release(en);
+    if (com) CoUninitialize();
+    return ch >= 1 ? (int)ch : 2;
+}
+
 static void xa2_log_endpoint(void)
 {
     static const char *const forms[] = {"network","speakers","line","headphones","microphone","headset",
@@ -238,11 +277,69 @@ int xa2_init(void)
     return xa2_open();
 }
 
+static int xa2_open_voices(int channels)
+{
+    HRESULT hr;
+    if (channels == 6) {
+        WAVEFORMATEXTENSIBLE wfx;
+        static const GUID pcm = {0x00000001,0x0000,0x0010,{0x80,0x00,0x00,0xaa,0x00,0x38,0x9b,0x71}};
+        hr = IXAudio2_CreateMasteringVoice(g_xa2, &g_xa2_master,
+            6, XA2_SAMPLE_RATE, 0, NULL, NULL, 0);
+        if (FAILED(hr)) {
+            fprintf(stderr, "[XA2] CreateMasteringVoice 6 ch failed: 0x%08lX\n", hr);
+            return 0;
+        }
+        memset(&wfx, 0, sizeof(wfx));
+        wfx.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+        wfx.Format.nChannels = 6;
+        wfx.Format.nSamplesPerSec = XA2_SAMPLE_RATE;
+        wfx.Format.wBitsPerSample = 16;
+        wfx.Format.nBlockAlign = 12;
+        wfx.Format.nAvgBytesPerSec = XA2_SAMPLE_RATE * 12;
+        wfx.Format.cbSize = 22;
+        wfx.Samples.wValidBitsPerSample = 16;
+        wfx.dwChannelMask = 0x3F;
+        wfx.SubFormat = pcm;
+        hr = IXAudio2_CreateSourceVoice(g_xa2, &g_xa2_source,
+            &wfx.Format, 0, XAUDIO2_DEFAULT_FREQ_RATIO, &g_xa2_callback, NULL, NULL);
+        if (FAILED(hr)) {
+            fprintf(stderr, "[XA2] CreateSourceVoice 5.1 failed: 0x%08lX\n", hr);
+            return 0;
+        }
+        g_xa2_channels = 6;
+        g_xa2_mask = 0x3F;
+        return 1;
+    } else {
+        WAVEFORMATEX wfx = { 0 };
+        hr = IXAudio2_CreateMasteringVoice(g_xa2, &g_xa2_master,
+            2, XA2_SAMPLE_RATE, 0, NULL, NULL, 0);
+        if (FAILED(hr)) {
+            fprintf(stderr, "[XA2] CreateMasteringVoice failed: 0x%08lX\n", hr);
+            return 0;
+        }
+        wfx.wFormatTag      = WAVE_FORMAT_PCM;
+        wfx.nChannels       = 2;
+        wfx.nSamplesPerSec  = XA2_SAMPLE_RATE;
+        wfx.wBitsPerSample  = 16;
+        wfx.nBlockAlign     = 4;
+        wfx.nAvgBytesPerSec = XA2_SAMPLE_RATE * wfx.nBlockAlign;
+        hr = IXAudio2_CreateSourceVoice(g_xa2, &g_xa2_source,
+            &wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, &g_xa2_callback, NULL, NULL);
+        if (FAILED(hr)) {
+            fprintf(stderr, "[XA2] CreateSourceVoice failed: 0x%08lX\n", hr);
+            return 0;
+        }
+        g_xa2_channels = 2;
+        g_xa2_mask = 0x3;
+        return 1;
+    }
+}
+
 static int xa2_open(void)
 {
     HRESULT hr;
     int com_initialized;
-    WAVEFORMATEX wfx = { 0 };
+    ApuOutputLayout layout;
 
     xa2_read_hooks();
     if (!g_xa2_t0) g_xa2_t0 = GetTickCount64();
@@ -284,24 +381,20 @@ static int xa2_open(void)
     else
         fprintf(stderr, "[XA2] RegisterForCallbacks failed; device loss will be caught by the stall timeout only\n");
 
-    hr = IXAudio2_CreateMasteringVoice(g_xa2, &g_xa2_master,
-        XA2_CHANNELS, XA2_SAMPLE_RATE, 0, NULL, NULL, 0);
-    if (FAILED(hr)) {
-        fprintf(stderr, "[XA2] CreateMasteringVoice failed: 0x%08lX\n", hr);
-        goto fail;
-    }
-
-    wfx.wFormatTag      = WAVE_FORMAT_PCM;
-    wfx.nChannels       = XA2_CHANNELS;
-    wfx.nSamplesPerSec  = XA2_SAMPLE_RATE;
-    wfx.wBitsPerSample  = 16;
-    wfx.nBlockAlign     = XA2_CHANNELS * 2;
-    wfx.nAvgBytesPerSec = XA2_SAMPLE_RATE * wfx.nBlockAlign;
-
-    hr = IXAudio2_CreateSourceVoice(g_xa2, &g_xa2_source,
-        &wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, &g_xa2_callback, NULL, NULL);
-    if (FAILED(hr)) {
-        fprintf(stderr, "[XA2] CreateSourceVoice failed: 0x%08lX\n", hr);
+    layout = apu_speakers_get();
+    g_xa2_fallback = 0;
+    if (layout.used_51) {
+        if (!xa2_open_voices(6)) {
+            if (g_xa2_source) { g_xa2_source->lpVtbl->DestroyVoice(g_xa2_source); g_xa2_source = NULL; }
+            if (g_xa2_master) { g_xa2_master->lpVtbl->DestroyVoice(g_xa2_master); g_xa2_master = NULL; }
+            fprintf(stderr, "[XA2] 5.1 output failed; falling back to stereo\n");
+            layout = apu_speakers_resolve(APU_SPEAKERS_STEREO, 2);
+            apu_speakers_store(layout);
+            xbox_set_audio_flags(layout.xbox_audio_flags);
+            g_xa2_fallback = 1;
+            if (!xa2_open_voices(2)) goto fail;
+        }
+    } else if (!xa2_open_voices(2)) {
         goto fail;
     }
 
@@ -310,8 +403,9 @@ static int xa2_open(void)
     g_xa2_frames_written = 0;
     g_xa2_dead = 0;
 
-    fprintf(stderr, "[XA2] XAudio2 initialized (%d Hz stereo 16-bit, %d x %d-sample buffers)\n",
-            XA2_SAMPLE_RATE, XA2_NUM_BUFS, XA2_BUF_SAMPLES);
+    fprintf(stderr, "[XA2] XAudio2 initialized (%d Hz, %d ch, mask=0x%X, 16-bit, SpeakerMode=%d%s, %d x %d-sample buffers)\n",
+            XA2_SAMPLE_RATE, g_xa2_channels, g_xa2_mask, apu_speakers_mode(),
+            g_xa2_fallback ? ", fallback stereo" : "", XA2_NUM_BUFS, XA2_BUF_SAMPLES);
     xa2_log_endpoint();
     if (pc_switch("RECOMP_AUDIO_OUTPUT_CHECK", "Audio", "OutputCheck", 1)) xa2_log_levels_ex(1);
     return 1;
@@ -440,10 +534,10 @@ int xa2_submit_samples(const int16_t *samples, int num_samples)
         if (tried == XA2_NUM_BUFS - 1) { g_xa2_backpressure++; g_xa2_bp_total++; return 0; }
     }
     copy_samples = num_samples;
-    memcpy(g_xa2_bufs[idx], samples, copy_samples * XA2_CHANNELS * sizeof(int16_t));
+    memcpy(g_xa2_bufs[idx], samples, (size_t)copy_samples * (size_t)g_xa2_channels * sizeof(int16_t));
 
     memset(&xbuf, 0, sizeof(xbuf));
-    xbuf.AudioBytes = copy_samples * XA2_CHANNELS * sizeof(int16_t);
+    xbuf.AudioBytes = copy_samples * g_xa2_channels * (int)sizeof(int16_t);
     xbuf.pAudioData = (const BYTE *)g_xa2_bufs[idx];
     xbuf.pContext = (void *)(uintptr_t)(idx + 1);
 
@@ -539,6 +633,7 @@ void xa2_note_idle(void)
 
 #else /* !_WIN32 -- POSIX stubs (no audio output yet) */
 
+int  xa2_probe_output_channels(void)                  { return 2; }
 int  xa2_init(void)                                   { return 0; }
 void xa2_shutdown(void)                               {}
 int  xa2_is_active(void)                              { return 0; }

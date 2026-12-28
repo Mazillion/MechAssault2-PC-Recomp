@@ -22,6 +22,7 @@
 #include <intrin.h>
 #include "apu_state.h"
 #include "fpconv.h"
+#include "apu_speakers.h"
 #include <stdarg.h>
 
 /* Optional, low-frequency integration telemetry. No per-voice clocks. */
@@ -1234,6 +1235,25 @@ static float voice_step_envelope(MCPXAPUState *d, uint16_t v, uint32_t reg_0,
  * Sample fetching from voice buffers
  * ============================================================ */
 
+static int g_apu_src_type = -1;
+
+static int apu_src_converter(void)
+{
+    if (g_apu_src_type < 0) {
+        const char *q = getenv("RECOMP_APU_SRC_QUALITY");
+        int fastest = q && *q && (!strcmp(q, "fastest") || !strcmp(q, "fast") || !strcmp(q, "0"));
+        g_apu_src_type = fastest ? SRC_SINC_FASTEST : SRC_SINC_MEDIUM_QUALITY;
+        fprintf(stderr, "[APU-SRC] quality=%s (%s bandwidth)\n",
+                fastest ? "fastest" : "medium", fastest ? "80%" : "90%");
+    }
+    return g_apu_src_type;
+}
+
+static double apu_src_sinc_support(void)
+{
+    return apu_src_converter() == SRC_SINC_FASTEST ? 2464.0 / 128.0 : 22438.0 / 491.0;
+}
+
 static int voice_get_samples(MCPXAPUState *d, uint32_t v, float samples[][2],
                        int num_samples_requested)
 {
@@ -1306,7 +1326,7 @@ static int voice_get_samples(MCPXAPUState *d, uint32_t v, float samples[][2],
                 d->vp.ssl[v].ssl_index = 0;
                 d->vp.filters[v].ended_by_data = true;
                 d->vp.filters[v].tail_input_remaining = (int)ceilf(
-                    (2464.0f / 128.0f) / fminf(1.0f, fminf(d->vp.filters[v].resample_rate, d->vp.filters[v].resample_previous_rate))) + 2;
+                    (float)apu_src_sinc_support() / fminf(1.0f, fminf(d->vp.filters[v].resample_rate, d->vp.filters[v].resample_previous_rate))) + 2;
                 voice_off(d, (uint16_t)v);
             } else {
                 if (!voice_trace_dry[v]) { voice_trace_dry[v] = true; voice_trace(d, (uint16_t)v, "dry", __LINE__); }
@@ -1447,7 +1467,7 @@ static int voice_get_samples(MCPXAPUState *d, uint32_t v, float samples[][2],
                 cbo = ebo;
                 d->vp.filters[v].ended_by_data = true;
                 d->vp.filters[v].tail_input_remaining = (int)ceilf(
-                    (2464.0f / 128.0f) / fminf(1.0f, fminf(d->vp.filters[v].resample_rate, d->vp.filters[v].resample_previous_rate))) + 2;
+                    (float)apu_src_sinc_support() / fminf(1.0f, fminf(d->vp.filters[v].resample_rate, d->vp.filters[v].resample_previous_rate))) + 2;
                 voice_off(d, (uint16_t)v);
             }
         }
@@ -1523,8 +1543,22 @@ static int voice_resample(MCPXAPUState *d, uint16_t v, float samples[][2],
         int error;
         filter->owner = d;
         filter->voice = v;
-        filter->resampler = src_callback_new(voice_resample_callback,
-            SRC_SINC_FASTEST, 2, &error, filter);
+        {
+            int converter = apu_src_converter();
+            filter->resampler = src_callback_new(voice_resample_callback,
+                converter, 2, &error, filter);
+            if (!filter->resampler && converter != SRC_SINC_FASTEST) {
+                static int fallback_logged;
+                if (!fallback_logged) {
+                    fallback_logged = 1;
+                    fprintf(stderr, "[APU-SRC] converter failed (%s); falling back to fastest\n",
+                            src_strerror(error));
+                }
+                g_apu_src_type = SRC_SINC_FASTEST;
+                filter->resampler = src_callback_new(voice_resample_callback,
+                    SRC_SINC_FASTEST, 2, &error, filter);
+            }
+        }
         if (!filter->resampler) {
             fprintf(stderr, "[APU] Voice resampler: %s\n", src_strerror(error));
             return -1;
@@ -1632,7 +1666,7 @@ static int voice_tail_budget(MCPXAPUVoiceFilter *f)
     double rate = f->resample_rate;
     double previous = f->resample_previous_rate;
     double small = fmin(1.0, fmin(rate, previous));
-    double support = ceil((2464.0 / 128.0) / small) + 2;
+    double support = ceil(apu_src_sinc_support() / small) + 2;
     /* One callback block can remain saved_data; one can be in the sinc FIFO. */
     double frames = ceil((2 * NUM_SAMPLES_PER_FRAME + 2 * support) * fmax(rate, previous));
     double settle = HRTF_BUFLEN + NUM_SAMPLES_PER_FRAME;
@@ -2044,6 +2078,14 @@ void mcpx_apu_vp_frame(MCPXAPUState *d,
         for (int i = 0; i < NUM_SAMPLES_PER_FRAME; i++) {
             d->monitor.frame_buf[off + i][0] = isamp[2 * i];
             d->monitor.frame_buf[off + i][1] = isamp[2 * i + 1];
+            if (apu_speakers_get().used_51) {
+                d->monitor.surround_buf[off + i][0] = isamp[2 * i];
+                d->monitor.surround_buf[off + i][1] = isamp[2 * i + 1];
+                d->monitor.surround_buf[off + i][2] = 0;
+                d->monitor.surround_buf[off + i][3] = 0;
+                d->monitor.surround_buf[off + i][4] = 0;
+                d->monitor.surround_buf[off + i][5] = 0;
+            }
         }
         memset(d->vp.sample_buf, 0, sizeof(d->vp.sample_buf));
         memset(mixbins, 0, sizeof(float) * NUM_MIXBINS * NUM_SAMPLES_PER_FRAME);

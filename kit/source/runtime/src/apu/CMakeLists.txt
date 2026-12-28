@@ -10,6 +10,7 @@ add_library(xbox_apu STATIC
     apu_vp.c
     apu_dsp.c
     apu_dsp_runtime.c
+    apu_speakers.c
     dsp/interp/dsp_cpu.c
     dsp/dsp_dma.c
     native/dsp_params.c
