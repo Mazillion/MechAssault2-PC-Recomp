@@ -20,6 +20,8 @@ RT = REPO / 'kit' / 'source' / 'runtime' / 'src'
 NOWIN = 0x08000000
 SDLP = RT / 'input' / 'sdl_pads.c'      # 1.2.2: xinput_device.c also reads SDL3 pads; without SDL3.dll beside the test it finds none
 TESTS = {
+    'scn_profile_swap_test': ([], '', '/std:c11', [(GAME / 'scenario/ma2_scenario.c', ['PROFILE_SIZE', 'PROFILE_SNAP_OFF',
+        'PROFILE_SNAP_LEN', 'PROFILE_FLAGS_OFF', 'PROFILE_CKPT_BIT', 'prof_swap', 'prof_custom'])]),   # 1.2.8: custom missions keep off the campaign record
     'host_clock_overflow_test': ([], '', '/O1', [   # the sound's, the SDL pads' and the graphics chip's clock past 10 days 16 h of Windows
         (RT / 'apu' / 'apu_shim.h', ['qemu_clock_get_us']), (RT / 'input' / 'sdl_pads.c', ['sdlp_us']),
         (RT / 'nv2a' / 'qemu_shim.h', ['qemu_clock_get_ns'])]),
