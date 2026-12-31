@@ -1127,6 +1127,24 @@ class Uninstall(unittest.TestCase):
         self.assertFalse((d / 'game_files').exists(), 'everything inside the game\'s own folders goes')
         self.assertIn('dxgi.dll', res['text'])
 
+    def test_uninstall_keeps_a_players_names_that_only_begin_with_previous(self):
+        # 1.2.8 (second read): only the update's own _previous and _previous.old are ours; "_previous saves" (a folder of the
+        # player's, with a backup inside) and "_previous_notes.txt" stay, even when saves are deleted too.
+        self.assertTrue(install.is_own_entry('_previous')); self.assertTrue(install.is_own_entry('_Previous.old'))
+        for name in ('_previous saves', '_previous_notes.txt', '_previousx', '_previous.txt'):
+            self.assertFalse(install.is_own_entry(name), name)
+        for keep_saves in (True, False):
+            d, _ = self.make_install('Games/MA2-%s' % keep_saves)
+            for folder in ('_previous', '_previous.old', '_previous saves'):
+                (d / folder / 'sub').mkdir(parents=True); (d / folder / 'sub' / 'backup.sav').write_text('x')
+            (d / '_previous_notes.txt').write_text('x')
+            res = install.uninstall(d, keep_saves, log=lambda s: None)
+            self.assertEqual(res['failed'], [])
+            self.assertFalse((d / '_previous').exists()); self.assertFalse((d / '_previous.old').exists())
+            self.assertTrue((d / '_previous saves' / 'sub' / 'backup.sav').is_file())
+            self.assertTrue((d / '_previous_notes.txt').is_file())
+            self.assertIn('_previous saves', res['text'])
+
     def test_uninstall_screens_say_what_is_deleted(self):
         import gui, gui_legacy
         for mod in (gui, gui_legacy):

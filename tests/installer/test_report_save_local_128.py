@@ -34,6 +34,11 @@ class SaveStaysLocal(unittest.TestCase):
         self.assertIn('ma2_text(send?MA2_T_REPORT_SEND:MA2_T_REPORT_SAVE)', GAME)
         self.assertIn('static std::atomic<int> report_shown_send{0};', GAME)
 
+    def test_only_a_left_click_confirms_on_the_report_page(self):
+        # 1.2.8 (second read): a right, middle or side click on Send confirmed it too; 2.0 takes only the left button there.
+        self.assertIn('if(e.type!=WM_MOUSEMOVE&&(page!=5||e.type==WM_LBUTTONDOWN))', GAME)
+        self.assertNotIn('if(e.type!=WM_MOUSEMOVE)result=activate(', GAME)
+
     def test_one_capability_check_at_a_time(self):
         # 1.2.8 (second read): reopening the page during a check started a second one, whose late "yes" could turn a drawn Save into
         # a send. Only one runs; it clears the flag when done, and a thread that can't start clears it too.

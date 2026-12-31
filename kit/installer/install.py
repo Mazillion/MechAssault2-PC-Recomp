@@ -974,7 +974,7 @@ def is_own_entry(name):
     """True when a top-level entry of the install folder is ours by name: one of OWN_NAMES, the installer copy (any of its names),
     an FFmpeg or MSVC runtime DLL, the _previous folder of an update, a settings backup, or a temporary or kept copy of any of these."""
     n = name.casefold()
-    if (n in OWN_NAMES or n.startswith(PREVIOUS) or n in {c.casefold() for c in (INSTALLER_COPY, *OLD_INSTALLER_COPIES)}
+    if (n in OWN_NAMES or n == PREVIOUS.casefold() or n in {c.casefold() for c in (INSTALLER_COPY, *OLD_INSTALLER_COPIES)}
             or OWN_DLL.fullmatch(n) or OWN_SETTINGS_BACKUP.fullmatch(n)):
         return True
     m = OWN_COPY.fullmatch(n)
@@ -4371,6 +4371,8 @@ def run_launcher(a, textures):
         print('\nINSTALL STOPPED: unexpected error (above). The log is %s' % inst.session_log, file=sys.stderr); return stopped()
     stop.set()
     for note in inst.notes: write('Note: %s' % note)
+    if launcher_exit(dest, None):           # 1.2.8: the window's recheck: never "Ready to play" unless this version is installed now
+        write('RecompLauncher setup: the run ended but %s does not hold this version, finished' % dest); return stopped()
     if gaps: return launcher_ready(dest, gaps, report, True)
     report.finish('Ready to play')
     return 0

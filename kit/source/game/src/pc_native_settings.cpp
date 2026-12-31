@@ -1962,7 +1962,8 @@ extern "C" int ma2_pc_submenu_update(uint32_t object,uint32_t vtable)
                 }
                 if(x>=70&&x<570&&valid_row(row)){
                     if(selection!=row){selection=row;page_dirty=true;}
-                    if(e.type!=WM_MOUSEMOVE)result=activate(e.type==WM_RBUTTONDOWN?-1:1,true);
+                    if(e.type!=WM_MOUSEMOVE&&(page!=5||e.type==WM_LBUTTONDOWN))   // 1.2.8: on the report page only a left click confirms (as 2.0)
+                        result=activate(e.type==WM_RBUTTONDOWN?-1:1,true);
                 }
                 if(e.type==WM_LBUTTONDOWN&&esc_back_hit(x,y))result=page_key(VK_ESCAPE);
             }

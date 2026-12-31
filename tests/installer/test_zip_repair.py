@@ -241,6 +241,28 @@ class ZipRepair(unittest.TestCase):
             lines, _ = self.launch(expected=1)
         self.assertEqual([i.update for i in self.runs], [True]); self.assertIn(FF, lines[-1])
 
+    def test_a_resumed_run_that_leaves_the_old_version_is_never_ready(self):
+        # 1.2.8 (second read): a 1.2.7 run whose core finished but whose extras did not leaves state.json; the hidden 1.2.8 setup
+        # resumed it, trusted the old core and said "Ready to play" with 1.2.7 still installed. Now it checks as the window does.
+        stamp = json.loads((self.d / precheck.STAMP).read_text(encoding='utf-8')); stamp['kit_id'] = 'a56ae282e6dd820b'; stamp['version'] = '2026.12.15'   # 1.2.7's
+        (self.d / precheck.STAMP).write_text(json.dumps(stamp), encoding='utf-8')
+        put(self.d, '_work/state.json', json.dumps({'done': ['check', 'core'], 'core_done': True}).encode('ascii'))
+        def resumed(inst):                          # the old run's core is trusted; the state is retired, the old stamp stays
+            self.runs.append(inst); (self.d / '_work' / 'state.json').unlink()
+        with mock.patch.object(install.Installer, 'run', resumed):
+            lines, err = self.launch(expected=1)
+        self.assertEqual(len(self.runs), 1)
+        self.assertNotIn('Ready to play', '\n'.join(lines))
+        self.assertTrue(lines[-1].endswith(install.LAUNCHER_STOPPED), lines[-1])
+
+    def test_a_resumed_run_that_finishes_this_version_is_ready(self):
+        put(self.d, '_work/state.json', json.dumps({'done': ['check']}).encode('ascii'))
+        def resumed(inst):
+            self.runs.append(inst); (self.d / '_work' / 'state.json').unlink()
+        with mock.patch.object(install.Installer, 'run', resumed):
+            lines, _ = self.launch()
+        self.assertEqual(lines[-1], 'progress 1 Ready to play')
+
     def test_saved_progress_that_cannot_be_read_beside_an_install_is_none(self):
         state = self.d / '_work' / 'state.json'
         put(self.d, '_work/state.json', b'{"done": [')

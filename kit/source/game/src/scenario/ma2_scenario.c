@@ -3083,6 +3083,7 @@ static void live_close(void)
     g_live_task = LT_NONE; g_live_testing = 0;
     InterlockedExchange(&g_live_idle, 0);
     mcpx_apu_hold(0);   /* live_thread released it already; this covers a thread that did not end in time */
+    ma2_scn_audio_mute_process(0);   /* 1.2.8: the link is gone, the game's sound comes back (a missed last poll left it at 0) */
 }
 
 /* ---- the game thread's part ---- */
