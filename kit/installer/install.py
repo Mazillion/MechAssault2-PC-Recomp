@@ -195,6 +195,16 @@ BUILD_TOOLS_ARGS = ['--passive', '--wait', '--norestart', '--nocache',
                     '--add', 'Microsoft.VisualStudio.Component.VC.CMake.Project',
                     '--add', 'Microsoft.VisualStudio.Component.VC.Redist.14.Latest',   # the runtime DLLs copied beside the game
                     '--includeRecommended']
+REDIST_COMPONENT = 'Microsoft.VisualStudio.Component.VC.Redist.14.Latest'
+
+def build_tools_args_without_redist(args):
+    """BUILD_TOOLS_ARGS without the Redistributable component (its '--add' too): the retry after a 1603."""
+    out = list(args)
+    while REDIST_COMPONENT in out:
+        i = out.index(REDIST_COMPONENT)
+        j = i - 1 if i and out[i - 1] == '--add' else i
+        del out[j:i + 1]
+    return out
 
 class Stop(Exception):
     """A problem the user can act on; the message says what. `kind` picks the wizard's failure advice:
@@ -708,12 +718,24 @@ def install_build_tools(work, log, cancelled=lambda: False):
             % ' and '.join(k for k in ('windows', 'vs') if pending[k]))
     log('  installing Microsoft C++ Build Tools (about 6 GB; approve the administrator prompt; '
         'their own window shows progress, 10-30 minutes)')
-    code = run_elevated(boot, BUILD_TOOLS_ARGS, cancelled, 'Build Tools installer',
-                        lambda: Stop('The Build Tools installation was cancelled at the administrator prompt (Windows asks for approval; '
-                                     'choose Yes to install them). ' + NO_COMPILER, 'compiler', 'uac'),
-                        lambda err: Stop('The Build Tools installer could not be started (Windows error %d). ' % err + NO_COMPILER, 'compiler'))
-    boot.unlink(missing_ok=True)
-    log('  Build Tools installer exit code %d' % code)
+    def run(args):
+        return run_elevated(boot, args, cancelled, 'Build Tools installer',
+                            lambda: Stop('The Build Tools installation was cancelled at the administrator prompt (Windows asks for '
+                                         'approval; choose Yes to install them). ' + NO_COMPILER, 'compiler', 'uac'),
+                            lambda err: Stop('The Build Tools installer could not be started (Windows error %d). ' % err + NO_COMPILER,
+                                             'compiler'))
+    try:
+        code = run(BUILD_TOOLS_ARGS)
+        log('  Build Tools installer exit code %d' % code)
+        if code == 1603:
+            # 1.2.8 (report K7T67N): a damaged Visual C++ runtime already on the PC makes Microsoft's Redistributable part end in
+            # 1603, and with it the whole install. The game does not need that part: without it the runtime installed on the PC is
+            # used (see "no MSVC redistributable folder" below). So the install runs once more without it (one more prompt).
+            log('  installing the Build Tools once more without the Visual C++ Redistributable part')
+            code = run(build_tools_args_without_redist(BUILD_TOOLS_ARGS))
+            log('  Build Tools installer (without the Redistributable part) exit code %d' % code)
+    finally:
+        boot.unlink(missing_ok=True)
     if code in (3010, 1641):
         mark_build_tools_installed(); log('  ' + REBOOT)
         raise Stop(REBOOT, 'compiler', 'reboot')
