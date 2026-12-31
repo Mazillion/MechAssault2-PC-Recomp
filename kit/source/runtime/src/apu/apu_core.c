@@ -411,6 +411,11 @@ typedef struct {
 
 static WaveOutState g_waveout = { 0 };
 static int g_output_silent;
+
+/* 1.2.8: the Windows power mode query can take 100-200 ms, longer than the sound queue; a worker reads it once a minute
+ * and the [HEALTH] line on the sound thread only copies the stored text (report "X29AUDIOGAP", a short gap every minute). */
+#include "apu_diag.h"
+static void apu_diag_atexit(void) { apu_diag_stop(750); }
 static FILE *g_output_capture;
 static uint32_t g_capture_bytes;
 
@@ -918,8 +923,8 @@ static void apu_health_tick(void)
     unsigned long long free_mb = GlobalMemoryStatusEx(&ms) ? ms.ullAvailPhys >> 20 : 0;
     char plan[160];
     apu_dsp_health(plan, sizeof plan);
-    pc_power_state pw; char power[160];    /* 1.1.8: power mode, plan, clocks now (a drop mid-match shows) */
-    pc_power_state_read(&pw); pc_power_state_text(&pw, power, sizeof power);
+    char power[160];                       /* 1.1.8: power mode, plan, clocks (a drop mid-match shows); 1.2.8: read by the worker */
+    apu_diag_power(power, sizeof power);
     char line[640];
     snprintf(line, sizeof line,
              "[HEALTH] t=%llu why=%s fps=%.1f p50=%.1f p99=%.1f underruns=%u resyncs=%ld bp=%u dropped=%u stalls=%u "
@@ -1161,6 +1166,9 @@ MCPXAPUState *mcpx_apu_init_standalone(uint8_t *ram_ptr)
     /* Init software mixer for DirectSound bridge */
     mixer_init();
 
+    if (apu_diag_start()) { static int registered; if (!registered) { registered = 1; atexit(apu_diag_atexit); } }
+    else fprintf(stderr, "[APU] diagnostic worker unavailable, power readings unavailable\n");
+
     /* Init monitor (waveOut output) */
     Error *local_err = NULL;
     mcpx_apu_monitor_init(d, &local_err);
@@ -1195,6 +1203,7 @@ void mcpx_apu_shutdown(MCPXAPUState *d)
     qemu_mutex_unlock(&d->lock);
 
     qemu_thread_join(&d->apu_thread);
+    apu_diag_stop(750);
     mcpx_apu_vp_finalize(d);
     mcpx_apu_monitor_finalize(d);
     mcpx_apu_dsp_finalize(d);
