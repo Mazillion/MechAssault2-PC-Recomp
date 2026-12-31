@@ -451,6 +451,7 @@ class App:
         if self.mode == 'install': return 'install'
         if self.mode == 'update': return 'update'
         if self.mode == 'resume': return 'resume'
+        if self.launcher and not self.lw.get('ran') and getattr(self.launcher.get('report'), 'repair_required', False): return 'repair'      # 1.2.8: launcher_gaps
         return 'addons' if self.new_extras() else 'repair'
 
     def new_extras(self):

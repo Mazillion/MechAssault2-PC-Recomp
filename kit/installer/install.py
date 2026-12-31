@@ -4020,6 +4020,99 @@ def launcher_missing_extras(dest, textures, videos):
     if videos and not have.get('videos'): out.append('enhanced cutscenes')
     return out
 
+# 1.2.8 (from 2.0): RecompLauncher's zip brings no installer program, so its setup step is the repair those players have. A file that a
+# finished install of this release lists (recomp-manifest.json) and that is missing or cut off (by name and size only) comes back from the
+# kit when the kit has it (the report helper, SDL3.dll, the editor, documents, licences); anything the build or the disc makes starts the
+# update that Repair runs. Edited documents and settings, files behind links and the player's own files are left alone.
+LAUNCHER_LEFTOVER = re.compile(r'(?:\.part)?\.(?:previous|new|part|rollback-new|(?:\d+\.){0,2}tmp)$')   # a run that was cut off; an update's replaced files
+LAUNCHER_SYSTEM_FILES = ('desktop.ini', 'thumbs.db')                                             # Windows' own
+LAUNCHER_SETTINGS = 'pc_settings.ini'
+
+def launcher_source(rel):
+    """A path inside this kit, None for the normal Repair run, False for everything else."""
+    name = rel.lower()
+    if name == REPORT_EXE.lower(): return KIT / 'report' / rel
+    if name == SDL3_DLL.lower(): return KIT / 'defaults/SDL3' / rel
+    if name == 'ma2 scenario editor.exe':
+        editor = KIT / 'editor' / rel
+        return editor if kit_has(editor) and editor.is_file() else None
+    if name == 'licenses/enhancer/fmv-notice.txt': return KIT / 'enhancer/FMV/NOTICE.txt'
+    if name.startswith('licenses/enhancer/'):
+        sub = rel.split('/', 2)[2]
+        return False if '/' in sub else KIT / 'enhancer' / 'LICENSES' / sub
+    if name == 'licenses/ffmpeg-readme.txt': return None
+    if name in ('readme.txt', 'controls.txt') or name.startswith(('docs/', 'licenses/')): return KIT / 'defaults' / rel
+    if name == LAUNCHER_SETTINGS: return False if wine_host.is_wine() else None
+    if name in (precheck.INSTALL_FILES[0].lower(), 'pc_assets/common.mgf', 'pc_assets/cache.version',
+                'pc_assets/qte-glyphs.txt', 'pc_assets/game-names.bin', 'pc_assets/' + NDSP_FILE) or name in FFMPEG_DLLS: return None
+    if name.startswith(('msvcp', 'concrt', 'vccorlib', 'vcruntime')) and OWN_DLL.fullmatch(name) and not wine_host.use_clang(): return None
+    return False
+
+def launcher_short(dest, rel, size):
+    """Only regular files at their own path. Documents and settings may be edited."""
+    import stat
+    try:
+        p = dest
+        for part in Path(rel).parts:
+            p /= part
+            st = p.lstat()
+            if stat.S_ISLNK(st.st_mode) or getattr(st, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT: return False
+        if rel.lower().startswith(('docs/', 'licenses/')) or rel.lower() in (LAUNCHER_SETTINGS, 'controls.txt', 'readme.txt'): return False
+        return stat.S_ISREG(st.st_mode) and st.st_size != size
+    except FileNotFoundError: return True
+    except OSError: return False
+
+def launcher_list(dest):
+    """Only a complete list from this release can request work. Never hash the installed game here. Nothing while a run is unfinished
+    (its saved progress decides) or a going back was cut off."""
+    if _is_link(dest / MANIFEST) or _is_link(dest / precheck.STAMP) or (dest / '_work' / 'state.json').exists(): return {}
+    try:
+        if any(e.name.lower().endswith('.rollback-new') for e in os.scandir(dest)): return {}
+    except OSError: return {}
+    m = read_manifest(dest)
+    if not m or m.get('kit_id') != KIT_ID or m.get('version') != PUBLIC_VERSION or (precheck.read_stamp(dest) or {}).get('kit_id') != KIT_ID: return {}
+    for rel, entry in m['files'].items():
+        if (not isinstance(rel, str) or not isinstance(entry, list) or len(entry) != 2 or type(entry[0]) is not int or entry[0] < 0 or
+                not isinstance(entry[1], str) or not re.fullmatch('[0-9a-fA-F]{64}', entry[1])): return {}
+    return m['files']
+
+def launcher_gaps(dest):
+    """{path: (size, launcher_source)} of the listed files that are missing or cut off."""
+    gaps = {}
+    for rel, entry in launcher_list(dest).items():
+        if '\\' in rel or ':' in rel or rel.startswith('/') or '..' in rel.split('/') or LAUNCHER_LEFTOVER.search(rel.lower()) or \
+                rel.lower().split('/')[-1] in LAUNCHER_SYSTEM_FILES: continue
+        src = launcher_source(rel)
+        if src is not False and launcher_short(dest, rel, entry[0]): gaps[rel] = (entry[0], src)
+    return gaps
+
+def launcher_restore(dest, gaps):
+    """The gaps that the kit has, put back as the install wrote them. One attempt each; launcher_ready checks the result."""
+    for rel, (size, src) in gaps.items():
+        if not src: continue
+        try:
+            if not kit_has(src) or any(_is_link(p) for p in (src, *src.parents) if KIT in p.parents): continue
+            data = src.read_bytes()
+            if src.suffix.lower() in ('.txt', '.md') and not rel.lower().startswith('licenses/'): data = render_doc(data)
+            if len(data) == size and launcher_short(dest, rel, size):
+                (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+                write_whole(dest / rel, data)
+        except OSError: pass                 # one attempt. Check the result even when the write succeeded.
+
+def launcher_ready(dest, gaps, report, ran=False):
+    """'Ready to play', naming what is still missing; the setup stops (1) only when the game can't start without it."""
+    # Repair can build a different size. A new list that omits a lost file must not hide its loss.
+    files = launcher_list(dest) if ran else {}
+    left = [r for r, entry in gaps.items() if launcher_short(dest, r, files.get(r, entry)[0])]
+    text = 'Could not restore %s.' % ', '.join(left) if left else ''
+    system = Path(os.environ.get('SystemRoot') or 'C:/Windows') / 'System32'
+    if left and (not is_install(dest) or any(r.lower() in (precheck.INSTALL_FILES[0].lower(), 'pc_assets/common.mgf') or
+            r.lower() in ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') and
+            ((dest / r).exists() or not (system / r).is_file()) for r in left)):
+        report.stopped(text); return 1
+    report.finish('Ready to play. ' + text if text else 'Ready to play')
+    return 0
+
 def launcher_plan(dest):
     """'resume' (an unfinished run: its state decides), 'built' (this installer's version is installed), 'update', 'install'."""
     dest = Path(precheck.clean_path(str(dest)))
@@ -4121,7 +4214,7 @@ def launcher_exit(dest, last):
     if launcher_plan(dest) != 'built': return 1
     return 2 if last == 'extras' else 0
 
-def run_launcher_window(a, textures, dest, plan, write, report):
+def run_launcher_window(a, textures, dest, plan, write, report, gaps=None):
     """--recomplauncher --window: the installer window, locked to dest. Returns the exit code, or None when the window could not
     start (the caller then runs the hidden step: the launcher always gets an answer)."""
     try:
@@ -4146,6 +4239,7 @@ def run_launcher_window(a, textures, dest, plan, write, report):
     code = launcher_exit(dest, res.get('last'))
     report.waiting = None
     if code == 0:
+        if gaps: return launcher_ready(dest, gaps, report, res.get('ran'))
         report.finish('Ready to play' if res.get('ran') else 'Already built')
     elif code == 2:
         print('\n%s' % (res.get('extras') or 'The optional content did not finish.'), file=sys.stderr)
@@ -4170,17 +4264,31 @@ def run_launcher(a, textures):
     out = sys.stdout                              # --window: the window's own "ui:" lines go to its log, these stay on stdout
     def write(line):
         with lock: print(line, file=out, flush=True)
-    dest = Path(precheck.clean_path(a.dest)).resolve()
+    given = Path(precheck.clean_path(a.dest))
+    dest = given.resolve()
     plan = launcher_plan(dest)
     write('RecompLauncher setup: %s in %s (%s)%s' % (plan, dest, build_label(), ' with the installer window' if a.window else ''))
     report = LauncherProgress(write)
     textures = sorted(set(textures))              # one tick per pack (--textures 2x --textures 4x): both ticked = both packs
+    gaps = {}                                     # 1.2.8: files of this release's install that are gone (launcher_gaps)
+    if plan in ('built', 'update') and not any(_is_link(p) for p in (given, *given.parents)):
+        try:
+            with FolderGuard(dest):
+                plan = launcher_plan(dest)
+                if plan in ('built', 'update'): gaps = launcher_gaps(dest)
+                if any(src is None for size, src in gaps.values()):
+                    report.repair_required = True     # the window's Repair (gui.App.action), or the update that Repair runs
+                    plan = 'update'
+                elif gaps and plan == 'built': launcher_restore(dest, gaps)
+        except Stop as e:
+            report.stopped(str(e)); return 1
     if a.window:
-        code = run_launcher_window(a, textures, dest, plan, write, report)
+        code = run_launcher_window(a, textures, dest, plan, write, report, gaps)
         if code is not None: return code
     if plan == 'built':
         missing = launcher_missing_extras(dest, textures, a.videos)
         if not missing:
+            if gaps: return launcher_ready(dest, gaps, report)
             report.finish('Already built'); return 0
         plan = 'extras'                           # Set Up Again with a new tick: add only that, no rebuild (addons_only)
         write('RecompLauncher setup: adding %s to the installed game' % ' and '.join(missing))
@@ -4218,6 +4326,7 @@ def run_launcher(a, textures):
         print('\nINSTALL STOPPED: unexpected error (above). The log is %s' % inst.session_log, file=sys.stderr); return stopped()
     stop.set()
     for note in inst.notes: write('Note: %s' % note)
+    if gaps: return launcher_ready(dest, gaps, report, True)
     report.finish('Ready to play')
     return 0
 
