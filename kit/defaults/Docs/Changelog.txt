@@ -15,10 +15,10 @@ You have version {{VERSION}} (build {{BUILD}}).
 - Playing a custom mission no longer changes your campaign pilot. The
   'Mech, armour, upgrades, paint and checkpoint from a custom mission
   stayed with the pilot in the campaign.
-- Uninstalling no longer deletes files and folders of your own in the
-  game folder, such as backups, notes or videos, and says which ones
-  it kept. It also no longer says your settings and saves were kept
-  when they were removed.
+- Uninstalling no longer deletes files and folders of your own at the
+  top of the game folder, such as backups, notes or a ReShade setup,
+  and says which ones it kept. It also no longer says your settings
+  and saves were kept when they were removed.
 - When Report a problem shows Save instead of Send, the report now
   stays on your PC.
 - When Microsoft's compiler itself crashes during the install, the
