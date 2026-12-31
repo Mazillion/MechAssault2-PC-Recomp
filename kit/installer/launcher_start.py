@@ -32,7 +32,7 @@ _mutex = None
 
 
 def clean_environment(env=os.environ):
-    for v in CLEAN + ('MA2_INSTALLER_EXE', 'MA2_HANDOFF_WAIT', 'MA2_UNINSTALL_PAGE'): env.pop(v, None)
+    for v in CLEAN + ('MA2_INSTALLER_EXE', 'MA2_HANDOFF_WAIT'): env.pop(v, None)
     env['PYTHONNOUSERSITE'] = env['PYTHONDONTWRITEBYTECODE'] = '1'
     sys.dont_write_bytecode = True
 

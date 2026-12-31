@@ -105,7 +105,7 @@ Updates come through RecompLauncher. If you'd rather see each step, or something
 3. Wait while it builds the game. This takes around 15 minutes on a decent 8-core CPU, and an hour or more with 4 cores or 8 GB of memory.
 4. Launch MechAssault 2 from the shortcut.
 
-The installer isn't signed, so Windows SmartScreen will warn you about it. Click "More info", then "Run anyway". If you have Smart App Control turned on, it will block the installer completely. The [install guide](kit/defaults/Docs/Install%20guide.txt) covers that, and installing without internet.
+The installer isn't signed, so Windows SmartScreen may show a notice before it starts. The [install guide](kit/defaults/Docs/Install%20guide.txt) says how to check that your file is the published one; whether you run it is your decision. The game is compiled on your PC and isn't signed either, so with Smart App Control on, Windows may block it ([Microsoft's help page](https://support.microsoft.com/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003)). The install guide also covers installing without internet.
 
 You can run the installer again later to update, repair or uninstall.
 

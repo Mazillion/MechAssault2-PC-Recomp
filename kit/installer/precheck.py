@@ -754,7 +754,6 @@ def smart_app_control():
     except OSError:
         return None
 
-SAC_HELP = 'https://support.microsoft.com/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003'       # Microsoft's own page
 SAC_NOTICE = ("Windows Smart App Control is on. This game is compiled on your PC and isn't signed, so it can't run with that setting on. "
               "The installer never changes it.")
 

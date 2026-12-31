@@ -119,7 +119,7 @@ MEMWAIT_TITLE = 'Waiting for memory'
 MEMWAIT_NOTE = 'Close other programs, such as web browsers and Discord. The build carries on by itself when memory frees up.'
 MEMWAIT_HINT = ('If it keeps waiting, check that Windows manages the page file size automatically (Settings > System > About > Advanced '
                 'system settings > Performance Settings > Advanced > Virtual memory), and free a few GB on C: if it is nearly full.')
-SAC_TEXT = 'Windows Smart App Control is on. If it blocks the game, setup will help.'
+SAC_TEXT = "Windows Smart App Control is on. It may block programs built on this PC, and there is no exception for one program."
 # 1.1.7 self-update: an existing install, a newer release announced by the project's server (selfupdate.py)
 SU_OFFER = 'Version %s is available.'
 SU_LINK = 'Update to %s'

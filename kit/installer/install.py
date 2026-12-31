@@ -2301,10 +2301,14 @@ class Installer:
             for f in clean_stale_build_folders(build_bases(self.work.anchor)): self.log('  removed an old build folder: %s' % f)
         except Exception as e:
             self.log('  (old build folders were not checked: %s)' % e)
-        if state_file.is_file():
+        resume, unreadable = state_file.is_file(), progress_unreadable(self.dest, state_file)
+        if unreadable is not None:
+            self.log('  (the saved progress could not be read: %s; the installed game is checked as if there were none)' % unreadable)
+            resume = self.resumed = False
+        if resume:
             try:
                 self.state = json.loads(state_file.read_text(encoding='utf-8'))
-            except ValueError:
+            except (OSError, ValueError):
                 self.state = {'done': []}
             if not isinstance(self.state, dict) or not isinstance(self.state.get('done', []), list):
                 # 1.2.4: a damaged record (valid JSON, wrong shape). Only the damaged part is reset: an object keeps its other
@@ -4044,7 +4048,7 @@ def launcher_source(rel):
     if name in ('readme.txt', 'controls.txt') or name.startswith(('docs/', 'licenses/')): return KIT / 'defaults' / rel
     if name == LAUNCHER_SETTINGS: return False if wine_host.is_wine() else None
     if name in (precheck.INSTALL_FILES[0].lower(), 'pc_assets/common.mgf', 'pc_assets/cache.version',
-                'pc_assets/qte-glyphs.txt', 'pc_assets/game-names.bin', 'pc_assets/' + NDSP_FILE) or name in FFMPEG_DLLS: return None
+                'pc_assets/qte-glyphs.txt', 'pc_assets/' + NDSP_FILE) or name in FFMPEG_DLLS: return None
     if name.startswith(('msvcp', 'concrt', 'vccorlib', 'vcruntime')) and OWN_DLL.fullmatch(name) and not wine_host.use_clang(): return None
     return False
 
@@ -4075,6 +4079,25 @@ def launcher_list(dest):
         if (not isinstance(rel, str) or not isinstance(entry, list) or len(entry) != 2 or type(entry[0]) is not int or entry[0] < 0 or
                 not isinstance(entry[1], str) or not re.fullmatch('[0-9a-fA-F]{64}', entry[1])): return {}
     return m['files']
+
+def progress_unreadable(dest, state_file):
+    """1.2.8: the error when the saved progress can't be read while an installed game is beside it (Repair, an update), else None.
+    The run then goes on as if there were none and writes the record anew; without an installed game it resumes as before."""
+    if not state_file.is_file(): return None
+    try:
+        json.loads(state_file.read_text(encoding='utf-8')); return None
+    except (OSError, ValueError) as e:
+        return e if is_install(dest) or precheck.damaged_install(dest) else None
+
+def launcher_unfinished(dest):
+    """1.2.8: what keeps launcher_list from checking an installed game: an unfinished run whose saved progress can't be read, or files
+    left by a going back that was cut off. Then the setup never says "Already built" (it can't know); it names them and stops."""
+    if (dest / '_work' / 'state.json').exists() and precheck.read_state(dest) is None:
+        return [str(Path('_work') / 'state.json')]
+    try: return sorted(e.name for e in os.scandir(dest) if e.name.lower().endswith('.rollback-new'))[:3]
+    except OSError: return []
+
+LAUNCHER_UNFINISHED = 'An earlier run in this folder did not finish (%s is left). '
 
 def launcher_gaps(dest):
     """{path: (size, launcher_source)} of the listed files that are missing or cut off."""
@@ -4107,6 +4130,7 @@ def launcher_ready(dest, gaps, report, ran=False):
     text = 'Could not restore %s.' % ', '.join(left) if left else ''
     system = Path(os.environ.get('SystemRoot') or 'C:/Windows') / 'System32'
     if left and (not is_install(dest) or any(r.lower() in (precheck.INSTALL_FILES[0].lower(), 'pc_assets/common.mgf') or
+            r.lower() in FFMPEG_DLLS or                          # 1.2.8: the game is linked to them, it can't start without them
             r.lower() in ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') and
             ((dest / r).exists() or not (system / r).is_file()) for r in left)):
         report.stopped(text); return 1
@@ -4275,6 +4299,10 @@ def run_launcher(a, textures):
         try:
             with FolderGuard(dest):
                 plan = launcher_plan(dest)
+                left = launcher_unfinished(dest) if plan == 'built' else []
+                if left:
+                    report.stopped(LAUNCHER_UNFINISHED % ', '.join(left) + LAUNCHER_STOPPED)
+                    print(LAUNCHER_UNFINISHED % ', '.join(left) + LAUNCHER_STOPPED, file=sys.stderr); return 1
                 if plan in ('built', 'update'): gaps = launcher_gaps(dest)
                 if any(src is None for size, src in gaps.values()):
                     report.repair_required = True     # the window's Repair (gui.App.action), or the update that Repair runs

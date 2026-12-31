@@ -73,9 +73,16 @@ class ZipRepair(unittest.TestCase):
         for name, data in self.mine.items():
             put(self.d, name, data)
         self.runs = []
-        self.enterContext(mock.patch.object(install.Installer, 'run', lambda inst: self.runs.append(inst)))
+        self.enterContext(mock.patch.object(install.Installer, 'run', lambda inst: self.update_run(inst)))
         self.window = mock.Mock(return_value={'last': None, 'ran': False})
         self.enterContext(mock.patch.dict(sys.modules, gui=types.SimpleNamespace(launcher_window=self.window)))
+
+    def update_run(self, inst):
+        """The update Repair runs, without building: it brings FFmpeg back (kept or downloaded), as a real one does (1.2.8: the game
+        is linked to FFmpeg, so a setup that ends without it stops)."""
+        self.runs.append(inst)
+        for name in install.FFMPEG_DLLS:
+            if not (self.d / name).is_file() or (self.d / name).read_bytes() != self.original[name]: put(self.d, name, self.original[name])
 
     def launch(self, window=False, textures=(), expected=0):
         a = types.SimpleNamespace(dest=str(self.d), xiso=None, textures=list(textures), videos=False, window=window,
@@ -194,6 +201,36 @@ class ZipRepair(unittest.TestCase):
         self.assertNotIn(EXE, lines[-1])
         self.assertIn(REPORT, lines[-1])
 
+    # 1.2.8 (review): a run whose list can't be trusted never ends on "Already built"
+    def test_unreadable_saved_progress_is_named_and_never_already_built(self):
+        (self.d / REPORT).unlink()
+        put(self.d, '_work/state.json', b'{"done": [')
+        lines, err = self.launch(expected=1)
+        self.assertNotIn('Already built', '\n'.join(lines) + err)
+        self.assertIn('did not finish', lines[-1]); self.assertIn('state.json', lines[-1]); self.assertEqual(self.runs, [])
+
+    def test_a_cut_off_going_back_is_named_and_never_already_built(self):
+        put(self.d, EXE + '.rollback-new', b'MZ newer')
+        lines, err = self.launch(expected=1)
+        self.assertNotIn('Already built', '\n'.join(lines) + err)
+        self.assertIn(EXE + '.rollback-new', lines[-1]); self.assertEqual(self.runs, [])
+        self.assertTrue((self.d / (EXE + '.rollback-new')).is_file())          # never deleted by the setup
+
+    def test_ffmpeg_still_missing_after_the_update_stops(self):
+        (self.d / FF).unlink()
+        with mock.patch.object(install.Installer, 'run', lambda inst: self.runs.append(inst)):    # an update that doesn't bring it back
+            lines, _ = self.launch(expected=1)
+        self.assertEqual([i.update for i in self.runs], [True]); self.assertIn(FF, lines[-1])
+
+    def test_saved_progress_that_cannot_be_read_beside_an_install_is_none(self):
+        state = self.d / '_work' / 'state.json'
+        put(self.d, '_work/state.json', b'{"done": [')
+        self.assertIsInstance(install.progress_unreadable(self.d, state), ValueError)
+        state.write_text('{"done": ["check"]}', encoding='utf-8')
+        self.assertIsNone(install.progress_unreadable(self.d, state))       # readable: resumed as before
+        bare = self.tmp / 'fresh'; put(bare, '_work/state.json', b'{"done": [')
+        self.assertIsNone(install.progress_unreadable(bare, bare / '_work' / 'state.json'))   # no game beside it: as before
+
     def test_another_setup_has_the_folder(self):
         (self.d / REPORT).unlink()
         with mock.patch.object(install.FolderGuard, 'acquire', return_value=False):
@@ -294,8 +331,8 @@ class ZipRepair(unittest.TestCase):
         self.assertEqual((self.d / REPORT).read_bytes(), self.original[REPORT])
         self.assertEqual(lines[-1], 'progress 1 Ready to play')
         (self.d / FF).unlink()
-        lines, _ = self.repair(window=True)
-        self.assertIn(FF, lines[-1])
+        lines, err = self.launch(window=True, expected=1)     # closed without Repair: the game can't start without FFmpeg
+        self.assertNotIn('Already built', '\n'.join(lines) + err); self.assertIn(FF, lines[-1])
         self.assertEqual(self.window.call_count, 3)
 
 

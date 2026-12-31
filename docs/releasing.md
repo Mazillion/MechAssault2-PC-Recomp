@@ -116,6 +116,25 @@ only after setup). Started that way, the installer opens its window locked to th
 installer's own window instead of running hidden (`tests/installer/test_v120_launcher_window.py`).
 Upload both files (and `SHA256SUMS.txt`) to the GitHub release; the commands `preview` and `rc` write out do.
 
+## Scans and false alarms
+
+The installer isn't code-signed, and some scanners flag it. RecompLauncher holds back a release that three or more scanners flag.
+
+1. Before publishing, compare the stub, the editor and the report helper with a rebuild from the release commit. Every difference has to
+   be explained; a difference in code bytes stops the release.
+2. Publish on GitHub. Keep the RecompLauncher release on hold.
+3. Scan the published zip through RecompLauncher (or paste the VirusTotal link). A scan gives the file to security companies, so only a
+   file that is already public is scanned, and only by the maintainer.
+4. Write a row for each of the two files into the scan ledger: SHA-256, how many scanners flagged it, the date of the analysis, their
+   names, and any report sent with its answer. A zip's number says nothing about the installer's, and both change with each new scan.
+5. Three or more flags: the maintainer reports the false alarms to the companies, and presses "I Fixed It" after they answered.
+   Fewer: the limit is met. That is a condition of its own beside step 1: few flags don't prove a file is clean, and a clean rebuild
+   doesn't lift the limit.
+
+Never change the installer only to look different to a scanner, and never tell players to add an exception or restore a file, or
+how to switch off or override a Windows protection (SmartScreen, Smart App Control, Controlled Folder Access).
+The install guide (kit/defaults/Docs/Install guide.txt) is the page to link.
+
 ## The gate
 
 ```bat

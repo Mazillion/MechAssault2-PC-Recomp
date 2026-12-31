@@ -71,7 +71,7 @@ class Texts(unittest.TestCase):
         for head in ("('Windows warned me about the installer', '", "('Smart App Control', '"):
             body = gui[gui.index(head):]; body = body[:body.index("'),")]
             for w in ('your decision', 'never changes', MS): self.assertIn(w, body, head)
-        self.assertIn('SHA256SUMS.txt', gui); self.assertIn(precheck.SAC_HELP, gui)
+        self.assertIn('SHA256SUMS.txt', gui)
 
     # 1.2.8: the game's own save-file box (2.0 kernel_bridge.c) is not in 1.x, so its check is left out here.
     def test_no_text_asks_for_an_exception(self):
