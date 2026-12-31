@@ -211,10 +211,29 @@ class ZipRepair(unittest.TestCase):
 
     def test_a_cut_off_going_back_is_named_and_never_already_built(self):
         put(self.d, EXE + '.rollback-new', b'MZ newer')
+        (self.d / REPORT).unlink()                         # a file of the install is missing: the leftover counts
         lines, err = self.launch(expected=1)
         self.assertNotIn('Already built', '\n'.join(lines) + err)
         self.assertIn(EXE + '.rollback-new', lines[-1]); self.assertEqual(self.runs, [])
         self.assertTrue((self.d / (EXE + '.rollback-new')).is_file())          # never deleted by the setup
+
+    def test_a_leftover_beside_a_complete_install_is_only_a_file(self):
+        put(self.d, EXE + '.rollback-new', b'MZ newer')       # e.g. after the Repair: every listed file is there again
+        self.built()
+        self.assertTrue((self.d / (EXE + '.rollback-new')).is_file())
+
+    def test_the_window_opens_for_an_unfinished_run_and_closing_it_stops(self):
+        (self.d / REPORT).unlink()
+        put(self.d, '_work/state.json', b'{"done": [')
+        lines, err = self.launch(window=True, expected=1)
+        self.assertEqual(self.window.call_count, 1)          # its Repair is offered
+        self.assertNotIn('Already built', '\n'.join(lines) + err)
+        self.assertIn('did not finish', lines[-1]); self.assertIn('state.json', lines[-1])
+        def repaired(*a, **k):                              # the window's Repair: the record is finished, the file is back
+            (self.d / '_work' / 'state.json').unlink(); put(self.d, REPORT, self.original[REPORT]); return {'last': None, 'ran': True}
+        self.window.side_effect = repaired
+        lines, _ = self.launch(window=True)
+        self.assertEqual(lines[-1], 'progress 1 Ready to play')
 
     def test_ffmpeg_still_missing_after_the_update_stops(self):
         (self.d / FF).unlink()

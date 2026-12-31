@@ -4094,10 +4094,26 @@ def launcher_unfinished(dest):
     left by a going back that was cut off. Then the setup never says "Already built" (it can't know); it names them and stops."""
     if (dest / '_work' / 'state.json').exists() and precheck.read_state(dest) is None:
         return [str(Path('_work') / 'state.json')]
-    try: return sorted(e.name for e in os.scandir(dest) if e.name.lower().endswith('.rollback-new'))[:3]
+    try: left = sorted(e.name for e in os.scandir(dest) if e.name.lower().endswith('.rollback-new'))[:3]
     except OSError: return []
+    return [] if left and launcher_complete(dest) else left      # after a Repair the leftover is only a file; nothing is deleted
+
+def launcher_complete(dest):
+    """1.2.8: every file this release's list names is there at its size (no hashing; documents and settings may be edited)."""
+    m = read_manifest(dest)
+    if not m or m.get('kit_id') != KIT_ID or m.get('version') != PUBLIC_VERSION or (precheck.read_stamp(dest) or {}).get('kit_id') != KIT_ID:
+        return False
+    for rel, entry in m['files'].items():
+        if not isinstance(rel, str) or not isinstance(entry, list) or len(entry) != 2 or type(entry[0]) is not int: return False
+        if '\\' in rel or ':' in rel or rel.startswith('/') or '..' in rel.split('/') or LAUNCHER_LEFTOVER.search(rel.lower()): continue
+        if launcher_short(dest, rel, entry[0]): return False
+    return True
 
 LAUNCHER_UNFINISHED = 'An earlier run in this folder did not finish (%s is left). '
+
+def launcher_unfinished_stop(left, report):
+    text = LAUNCHER_UNFINISHED % ', '.join(left) + LAUNCHER_STOPPED
+    report.stopped(text); print(text, file=sys.stderr); return 1
 
 def launcher_gaps(dest):
     """{path: (size, launcher_source)} of the listed files that are missing or cut off."""
@@ -4235,7 +4251,7 @@ LAUNCHER_WAITING = 'Continue in the MechAssault 2 installer window.'   # owner-a
 def launcher_exit(dest, last):
     """--window: the exit code when the player closes the window. 0 when this version is installed in dest (built now or already
     built), 2 when it is but the last run's optional content failed, 1 otherwise (closed before finishing, or stopped)."""
-    if launcher_plan(dest) != 'built': return 1
+    if launcher_plan(dest) != 'built' or launcher_unfinished(dest): return 1    # 1.2.8: closed while a run is still unfinished
     return 2 if last == 'extras' else 0
 
 def run_launcher_window(a, textures, dest, plan, write, report, gaps=None):
@@ -4268,6 +4284,8 @@ def run_launcher_window(a, textures, dest, plan, write, report, gaps=None):
     elif code == 2:
         print('\n%s' % (res.get('extras') or 'The optional content did not finish.'), file=sys.stderr)
     else:
+        left = launcher_unfinished(dest) if launcher_plan(dest) == 'built' else []
+        if left: return launcher_unfinished_stop(left, report)
         report.stopped(LAUNCHER_STOPPED)
         print(LAUNCHER_STOPPED, file=sys.stderr)
     return code
@@ -4294,16 +4312,14 @@ def run_launcher(a, textures):
     write('RecompLauncher setup: %s in %s (%s)%s' % (plan, dest, build_label(), ' with the installer window' if a.window else ''))
     report = LauncherProgress(write)
     textures = sorted(set(textures))              # one tick per pack (--textures 2x --textures 4x): both ticked = both packs
-    gaps = {}                                     # 1.2.8: files of this release's install that are gone (launcher_gaps)
+    gaps, left = {}, []                           # 1.2.8: files of this release's install that are gone (launcher_gaps); unfinished
     if plan in ('built', 'update') and not any(_is_link(p) for p in (given, *given.parents)):
         try:
             with FolderGuard(dest):
                 plan = launcher_plan(dest)
                 left = launcher_unfinished(dest) if plan == 'built' else []
-                if left:
-                    report.stopped(LAUNCHER_UNFINISHED % ', '.join(left) + LAUNCHER_STOPPED)
-                    print(LAUNCHER_UNFINISHED % ', '.join(left) + LAUNCHER_STOPPED, file=sys.stderr); return 1
-                if plan in ('built', 'update'): gaps = launcher_gaps(dest)
+                if left and not a.window: return launcher_unfinished_stop(left, report)     # (--window: its Repair is offered)
+                if plan in ('built', 'update') and not left: gaps = launcher_gaps(dest)
                 if any(src is None for size, src in gaps.values()):
                     report.repair_required = True     # the window's Repair (gui.App.action), or the update that Repair runs
                     plan = 'update'
@@ -4313,6 +4329,7 @@ def run_launcher(a, textures):
     if a.window:
         code = run_launcher_window(a, textures, dest, plan, write, report, gaps)
         if code is not None: return code
+        if left: return launcher_unfinished_stop(left, report)          # the window could not start: the hidden step's answer
     if plan == 'built':
         missing = launcher_missing_extras(dest, textures, a.videos)
         if not missing:
