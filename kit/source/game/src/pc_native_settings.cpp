@@ -594,7 +594,7 @@ static DWORD WINAPI report_send_thread(LPVOID){
 }
 static void report_send(){
     if(report_state==1)return;
-    report_words=report_text;report_words_send=report_can_send==1;
+    report_words=report_text;report_words_send=report_can_send!=0;   // exactly what the button read (line ~1407: Save only at 0)
     while(!report_words.empty()&&iswspace(report_words.back()))report_words.pop_back();
     report_state=1;report_shown_outcome=false;
     fprintf(stderr,"[REPORT] in-game report: sending (%zu characters typed)\n",report_words.size());

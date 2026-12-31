@@ -25,7 +25,7 @@ class SaveStaysLocal(unittest.TestCase):
         self.assertNotRegex(body, r'run_report\(g_relay\[0\] != 0,')
 
     def test_game_passes_save_unless_button_said_send(self):
-        self.assertRegex(GAME, r'report_words_send=report_can_send==1;')
+        self.assertIn('report_words_send=report_can_send!=0;', GAME)   # the same condition as the button's label below
         self.assertRegex(GAME, r'report_words_send\?L"--game":L"--game-save"')
         self.assertNotIn('args=L"--game --kind manual', GAME)
         # the button's label and the decision use the same flag
