@@ -4385,7 +4385,9 @@ def run_launcher(a, textures):
         stop.set()
         if e.kind == 'extras':
             print('\n%s' % e, file=sys.stderr)
-            return 2 if launcher_exit(dest, 'extras') == 2 else stopped()     # 1.2.8: only with this version's game installed
+            # 1.2.8: 2 only with this version's game installed. The engine keeps _work/state.json after an optional-content stop
+            # (Resume runs only the optional steps), so the stamp decides here, not launcher_exit (which sees an unfinished run).
+            return 2 if is_install(dest) and install_relation(dest) == 'same' else stopped()
         print('\nINSTALL STOPPED: %s' % e, file=sys.stderr); return stopped()
     except Exception:
         stop.set()

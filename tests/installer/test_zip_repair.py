@@ -275,7 +275,9 @@ class ZipRepair(unittest.TestCase):
 
     def test_optional_content_failing_is_exit_2_only_with_this_version_installed(self):
         def extras_fail(inst):
-            self.runs.append(inst); (self.d / '_work' / 'state.json').unlink(missing_ok=True); raise install.Stop('No textures.', 'extras')
+            self.runs.append(inst)          # as the engine does: state.json stays so Resume runs only the optional steps
+            put(self.d, '_work/state.json', json.dumps({'done': ['check'], 'core_done': True}).encode('ascii'))
+            raise install.Stop('No textures.', 'extras')
         with mock.patch.object(install.Installer, 'run', extras_fail):
             self.launch(textures=['2x'], expected=2)
             stamp = json.loads((self.d / precheck.STAMP).read_text(encoding='utf-8')); stamp['kit_id'] = 'a56ae282e6dd820b'
