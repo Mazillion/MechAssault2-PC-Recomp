@@ -51,6 +51,7 @@ TESTS = {
     # 1.2.5: own dated log only when stderr is a file in our Logs folder (RecompLauncher), not for other redirects
     'own_log_test': ([], 'user32.lib', '/O1', [(GAME / 'main.c', ['stderr_in_own_logs'])]),
     # 1.2.8 (report S7FBMW): the editor on screen never mutes the game in Windows' volume mixer; a 1.2.7 leftover goes
+    'empty_picture_test': ([], '', '/O1'),   # 1.2.8 (report PD4GMM): a radar icon without a picture is left out
     'audio_diag_test': ([], 'user32.lib', '/O1'),   # 1.2.8 (X29AUDIOGAP): the power reading for [HEALTH] runs on a worker
     'editor_sound_test': ([GAME / 'scenario' / 'ma2_scenario_audio.cpp'], 'xaudio2.lib ole32.lib user32.lib', '/O1 /EHsc'),
 }
