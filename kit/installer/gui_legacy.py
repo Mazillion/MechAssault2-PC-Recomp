@@ -74,8 +74,8 @@ FAILURES = {
     'compile_error': ('Compiling the game failed.', 'The compiler or linker reported an error (below, and in the log). If the install folder\'s '
                       'name has commas, brackets or other unusual characters, install to a simple folder such as C:\\Games\\MechAssault 2 Expanded. '
                       'Otherwise try Resume once; if it fails again, {report}.'),
-    'compiler_crash': ('Microsoft\'s compiler crashed.', 'Microsoft\'s compiler itself crashed; it is not an error in the game\'s code. '
-                       'Restart the PC, then press Resume (finished files are kept). If it happens again, repair the Build Tools in the '
+    'compiler_crash': ('The compiler crashed.', 'The compiler itself crashed; it is not an error in the game\'s code. '
+                       'Restart the PC, then press Resume. If it happens again on Windows, repair the Build Tools in the '
                        'Visual Studio Installer.'),          # 1.2.8 (report TOPJMO)
     'access_denied': ('Windows or your antivirus blocked a file.', 'If your antivirus reported a threat in this folder, restore the file or '
                       'allow the folder, then Resume. Controlled Folder Access can also cause this.'),
@@ -338,7 +338,7 @@ class App:
         win = tk.Toplevel(self.root); win.title(TITLE); win.configure(bg=C['bg']); win.transient(self.root); win.resizable(False, False)
         S = self.t.S; wipe = tk.BooleanVar(value=False); answer = {'go': False}
         self.t.label(win, 'Uninstall MechAssault 2 from %s?' % precheck.short(dest, 60), 'h2', 'text', bg='bg', wraplength=S(520), justify='left').pack(anchor='w', padx=S(20), pady=(S(16), S(6)))
-        self.t.label(win, 'This deletes the game folder, its Desktop and Start-menu shortcuts and the shader and route caches. Your own scenarios in Documents\\MechAssault 2\\Scenarios are never deleted, nor are files you added to the game folder yourself.',
+        self.t.label(win, 'This deletes the game folder, its Desktop and Start-menu shortcuts and the shader and route caches. Your own scenarios in Documents\\MechAssault 2\\Scenarios are never deleted. Files and folders you added at the top of the game folder are kept, but everything inside its game_files, pc_assets, Docs and Licenses folders is deleted.',
                      'body', 'muted', bg='bg', wraplength=S(520), justify='left').pack(anchor='w', padx=S(20))
         ttk.Checkbutton(win, text='Also delete my settings and saves', variable=wipe).pack(anchor='w', padx=S(20), pady=(S(10), S(4)))
         row = tk.Frame(win, bg=C['bg']); row.pack(anchor='e', padx=S(20), pady=(S(8), S(16)))

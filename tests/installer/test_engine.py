@@ -1104,9 +1104,36 @@ class Uninstall(unittest.TestCase):
             (d / f).parent.mkdir(parents=True, exist_ok=True); (d / f).write_text('x')
         res = install.uninstall(d, False, log=lambda s: None)
         self.assertEqual(res['failed'], [])
-        self.assertEqual(sorted(p.name for p in d.iterdir()), ['Mods', 'my backup.zip'])
+        self.assertEqual(sorted(p.name for p in d.iterdir()), ['Mods', 'game.log', 'my backup.zip'])   # a .log at the top is not ours
         self.assertTrue((d / 'Mods' / 'notes.txt').is_file())
         self.assertIn('were kept in %s: ' % d, res['text']); self.assertIn('my backup.zip', res['text'])
+
+    def test_uninstall_deletes_only_what_the_package_ships_at_the_top(self):
+        # 1.2.8 review: a .dll/.exe is deleted only by the names our package ships; a player's dxgi.dll (ReShade) or own
+        # d3dcompiler_47.dll stays, and so does a settings file of their own. Our own copies (.previous, .new, a write's .tmp) go.
+        d, _ = self.make_install()
+        ours = ('MechAssault 2.exe', 'MA2 Report.exe', 'SDL3.dll', 'avcodec-63.dll', 'avcodec-61.dll', 'msvcp140_2.dll', 'vcruntime140_1.dll',
+                'MechAssault 2.exe.previous', 'MechAssault 2.exe.new', 'pc_settings.ini.4242.tmp', 'pc_settings.ini.bak-20261231-101500',
+                'MechAssault 2 Expanded Installer.exe', 'MechAssault 2 Recomp Installer.exe', '_previous.old', 'previous.json')
+        mine = ('dxgi.dll', 'd3dcompiler_47.dll', 'ReShade.ini', 'pc_settings_backup.ini', 'my tool.exe', 'notes.txt.old', 'dxgi.dll.previous')
+        for f in ours + mine:
+            (d / f).write_text('x')
+        (d / 'game_files' / 'my_mod.txt').parent.mkdir(parents=True, exist_ok=True); (d / 'game_files' / 'my_mod.txt').write_text('x')
+        for f in ours: self.assertTrue(install.is_own_entry(f), f)
+        for f in mine: self.assertFalse(install.is_own_entry(f), f)
+        res = install.uninstall(d, False, log=lambda s: None)
+        self.assertEqual(res['failed'], [])
+        self.assertEqual(sorted(p.name for p in d.iterdir()), sorted(mine))
+        self.assertFalse((d / 'game_files').exists(), 'everything inside the game\'s own folders goes')
+        self.assertIn('dxgi.dll', res['text'])
+
+    def test_uninstall_screens_say_what_is_deleted(self):
+        import gui, gui_legacy
+        for mod in (gui, gui_legacy):
+            src = Path(mod.__file__).read_text(encoding='utf-8')
+            self.assertNotIn('nor are files you added to the game folder yourself', src)
+            self.assertIn('Files and folders you added at the top of the game folder are kept, but everything inside its game_files, '
+                          'pc_assets, Docs and Licenses folders is deleted.', src)
 
     def test_build_tools_sentence_only_when_we_installed_them(self):
         d, _ = self.make_install(); install.mark_build_tools_installed()

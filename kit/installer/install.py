@@ -741,7 +741,7 @@ def install_build_tools(work, log, cancelled=lambda: False):
     try:
         code = run(BUILD_TOOLS_ARGS)
         log('  Build Tools installer exit code %d' % code)
-        if code == 1603:
+        if code == 1603 and not cancelled():
             # 1.2.8 (report K7T67N): a damaged Visual C++ runtime already on the PC makes Microsoft's Redistributable part end in
             # 1603, and with it the whole install. The game does not need that part: without it the runtime installed on the PC is
             # used (see "no MSVC redistributable folder" below). So the install runs once more without it (one more prompt).
@@ -749,7 +749,10 @@ def install_build_tools(work, log, cancelled=lambda: False):
             code = run(build_tools_args_without_redist(BUILD_TOOLS_ARGS))
             log('  Build Tools installer (without the Redistributable part) exit code %d' % code)
     finally:
-        boot.unlink(missing_ok=True)
+        try:
+            boot.unlink(missing_ok=True)
+        except OSError as e:                     # 1.2.8: a bootstrapper still held never hides why the run ended (Cancel)
+            log('  (the Build Tools bootstrapper could not be removed: %s)' % e)
     if code in (3010, 1641):
         mark_build_tools_installed(); log('  ' + REBOOT)
         raise Stop(REBOOT, 'compiler', 'reboot')
@@ -932,19 +935,28 @@ def _is_link(path):
     except OSError:
         return False
 
-# 1.2.8: the top-level names in an install folder that the installer or the game itself writes. Uninstall keeps every other top-level
-# entry (the player's own files); keeping one by mistake leaves a harmless file behind.
+# 1.2.8: the top-level names in an install folder that the installer or the game itself writes. Uninstall deletes only these at the
+# top and keeps every other entry (the player's own files: a ReShade dxgi.dll, their own d3dcompiler_47.dll, backups, notes). In doubt
+# a file stays. Inside the game's own folders (game_files, pc_assets, Docs, Licenses, _work) everything goes.
 OWN_NAMES = frozenset(n.casefold() for n in (
     'game_files', 'pc_assets', 'Docs', 'Licenses', '_work', 'recomp-install.json', 'recomp-manifest.json', 'disc-manifest.json',
-    'README.txt', 'Controls.txt', 'PC_CONTROLS.md', 'NOTICE.txt', 'FMV-NOTICE.txt', 'FFmpeg-README.txt', 'pc_settings.ini',
-    'pc_settings.default.ini'))
-OWN_SUFFIXES = ('.exe', '.dll', '.pdb', '.log', '.new', '.old', '.tmp')
+    'previous.json', 'README.txt', 'Controls.txt', 'PC_CONTROLS.md', 'NOTICE.txt', 'FMV-NOTICE.txt', 'FFmpeg-README.txt',
+    'pc_settings.ini', 'pc_settings.default.ini',
+    'MechAssault 2.exe', 'MA2 Scenario Editor.exe', 'MA2 Report.exe', SDL3_DLL, *FFMPEG_DLLS))
+OWN_DLL = re.compile(r'(?:(?:avcodec|avformat|avutil|avdevice|avfilter|swresample|swscale|postproc)-\d+'       # FFmpeg, any version
+                     r'|msvcp140(?:_\w+)?|vcruntime140(?:_\w+)?|concrt140|vccorlib140|vcomp140)\.dll')             # the MSVC runtime
+OWN_COPY = re.compile(r'(.+?)(?:\.\d+\.tmp|\.tmp|\.new|\.old|\.previous|\.sync)')    # our temporary and kept copies of one of our files
+OWN_SETTINGS_BACKUP = re.compile(r'pc_settings\.ini\.bak-\d{8}(?:-\d{6})?')
 
 def is_own_entry(name):
-    """True when a top-level entry of the install folder is ours by name (see OWN_NAMES)."""
+    """True when a top-level entry of the install folder is ours by name: one of OWN_NAMES, the installer copy (any of its names),
+    an FFmpeg or MSVC runtime DLL, the _previous folder of an update, a settings backup, or a temporary or kept copy of any of these."""
     n = name.casefold()
-    return (n in OWN_NAMES or n.startswith('_previous') or n.endswith(OWN_SUFFIXES)
-            or (n.startswith('pc_settings') and n.endswith('.ini')))
+    if (n in OWN_NAMES or n.startswith(PREVIOUS) or n in {c.casefold() for c in (INSTALLER_COPY, *OLD_INSTALLER_COPIES)}
+            or OWN_DLL.fullmatch(n) or OWN_SETTINGS_BACKUP.fullmatch(n)):
+        return True
+    m = OWN_COPY.fullmatch(n)
+    return bool(m) and m.group(1) != n and is_own_entry(m.group(1))
 
 def safe_rmtree(path, failed, keep=None):
     """Delete a folder tree. Links and junctions inside it are removed as links (what they point to is never touched).

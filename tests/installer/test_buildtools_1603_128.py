@@ -84,5 +84,49 @@ class Retry(unittest.TestCase):
         self.assertEqual(stop.kind, 'compiler')
 
 
+class CancelKept(unittest.TestCase):
+    """1.2.8 review: Cancel while the bootstrapper is still held (the elevated Build Tools installer runs on): removing it fails,
+    and that must neither hide 'cancelled' nor start the retry."""
+    def run_cancel(self, first_code=None):
+        work = WORK / 'tmp' / ('bt128c-%d' % os.getpid()); work.mkdir(parents=True, exist_ok=True)
+        calls, lines = [], []
+        def fake_run(exe, args, *a, **k):
+            calls.append(list(args))
+            if first_code is None: raise install.Stop('Cancelled.', 'cancelled')
+            return first_code
+        def fake_fetch(url, dest, *a, **k):
+            Path(dest).write_bytes(b'MZ')
+        real_unlink = Path.unlink
+        def held_unlink(self, missing_ok=False):
+            if self.name == 'vs_buildtools.exe': raise PermissionError(13, 'The process cannot access the file', str(self))
+            return real_unlink(self, missing_ok=missing_ok)
+        try:
+            with mock.patch.object(install.dl, 'fetch', fake_fetch), \
+                 mock.patch.object(install.wine_host, 'use_clang', lambda: False), \
+                 mock.patch.object(install.shutil, 'disk_usage', lambda p: U(100 * precheck.GB, 50 * precheck.GB, 50 * precheck.GB)), \
+                 mock.patch.object(install, 'microsoft_signed', lambda p: True), \
+                 mock.patch.object(install, 'reboot_pending', lambda: {'windows': False, 'vs': False}), \
+                 mock.patch.object(install, 'mark_build_tools_installed', lambda: None), \
+                 mock.patch.object(install, 'run_elevated', fake_run), mock.patch.object(Path, 'unlink', held_unlink):
+                try:
+                    install.install_build_tools(work, lines.append, cancelled=lambda: first_code is not None)
+                    stop = None
+                except install.Stop as e:
+                    stop = e
+            return calls, lines, stop
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def test_cancel_stays_cancel_when_the_bootstrapper_is_held(self):
+        calls, lines, stop = self.run_cancel()
+        self.assertIsNotNone(stop)
+        self.assertEqual(stop.kind, 'cancelled')
+        self.assertTrue(any('could not be removed' in l for l in lines), lines)
+
+    def test_no_retry_after_cancel(self):
+        calls, lines, stop = self.run_cancel(first_code=1603)
+        self.assertEqual(len(calls), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

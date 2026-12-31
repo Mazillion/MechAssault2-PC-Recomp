@@ -27,6 +27,9 @@ class Classify(unittest.TestCase):
     def test_every_window_has_advice(self):
         self.assertIn('not an error in the game', gui.FAILED['compiler_crash'][1])
         self.assertIn('Resume', gui_legacy.FAILURES['compiler_crash'][1])
+        for text in (gui.FAILED['compiler_crash'], gui_legacy.FAILURES['compiler_crash']):   # 1.2.8 review: build/ is wiped after the
+            self.assertNotIn('kept', ' '.join(text))                                         # last crash, and clang crashes too
+            self.assertNotIn("Microsoft's compiler", ' '.join(text))
 
 
 class Retry(BuildRecovery):
