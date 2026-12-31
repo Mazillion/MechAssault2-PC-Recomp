@@ -869,6 +869,33 @@ void recomp_icall_fail_log(uint32_t va)
     fflush(stderr);
 }
 
+#include "ma2_empty_picture.h"
+/* 1.2.8 (report PD4GMM): a radar icon whose picture is gone ended the game in mission 10.
+ * Hook in MovieSpriteInstance_RenderFrame (sub_000B25F0) before it draws: 1 = the texture of this frame (`entry` in the movie's
+ * table) is no object, so the sprite is left out this time; up to 1.2.7 the game crashed on it. The first four are logged.
+ * RECOMP_TEST_EMPTY_PICTURE=<n> (test hook, off by default): the n-th sprite drawn has no picture. */
+int ma2_movie_frame_empty(uint32_t inst, uint32_t entry)
+{
+    static long test_at = -1, calls, said;
+    uint32_t tex;
+    if (test_at < 0) { const char *t = getenv("RECOMP_TEST_EMPTY_PICTURE"); test_at = t && atol(t) > 0 ? atol(t) : 0; }
+    tex = ma2_pic_in_ram(entry) ? GUEST32(entry) : 0;
+    if (test_at && ++calls == test_at) { fprintf(stderr, "[EMPTY-PICTURE] test: sprite %ld has no picture\n", calls); tex = 0; }
+    if (ma2_pic_is_object(tex, ma2_pic_in_ram(tex) ? GUEST32(tex) : 0)) return 0;
+    if (said < 4) {
+        said++;
+        fprintf(stderr, "[EMPTY-PICTURE] sprite %08X frame entry %08X texture %08X: left out\n", inst, entry, tex);
+        fflush(stderr);
+    }
+    return 1;
+}
+
+/* Hook at the start of MAComponentRadar's shutdown (sub_00203BD1), which deletes the pictures its icons point at. */
+void ma2_radar_icons_forget(uint32_t radar)
+{
+    ma2_icons_forget((uint8_t *)g_xbox_mem_offset, radar);
+}
+
 /* An indirect call whose target is not code: a null or wild function pointer.
  *
  * Skipping these is right -- calling a data address is worse -- but skipping
