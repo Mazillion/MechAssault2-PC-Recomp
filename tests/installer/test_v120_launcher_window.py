@@ -160,7 +160,8 @@ class ExitCodes(Base):
         class Engine:
             def __init__(eng, xiso, dest, *a, **kw):
                 made.update(kw=kw); eng.notes = []; eng.session_log = 'x.log'; eng.on_plan = eng.on_reuse = lambda *a: None
-            def run(eng): pass
+                eng.dest = Path(dest)
+            def run(eng): fake_install(eng.dest)                # 1.2.8: a finished run leaves this version installed (the recheck)
         a = self.args('--window', '--xiso=C:/discs/MA2.xiso')
         out = []
         with mock.patch.object(gui, 'launcher_window', lambda *x, **k: None), mock.patch.object(install, 'Installer', Engine), \
@@ -177,6 +178,7 @@ class ExitCodes(Base):
         with mock.patch.object(gui, 'launcher_window', side_effect=AssertionError('window')), \
              mock.patch.object(install, 'Installer') as eng, mock.patch('builtins.print'):
             eng.return_value.notes = []
+            eng.return_value.run.side_effect = lambda: fake_install(self.dest)    # 1.2.8: as a finished run (the recheck)
             self.assertEqual(install.run_launcher(a, []), 0)
 
 

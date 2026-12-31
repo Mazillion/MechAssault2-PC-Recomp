@@ -969,16 +969,25 @@ OWN_DLL = re.compile(r'(?:(?:avcodec|avformat|avutil|avdevice|avfilter|swresampl
                      r'|msvcp140(?:_\w+)?|vcruntime140(?:_\w+)?|concrt140|vccorlib140|vcomp140)\.dll')             # the MSVC runtime
 OWN_COPY = re.compile(r'(.+?)(?:\.\d+\.tmp|\.tmp|\.new|\.old|\.previous|\.sync)')    # our temporary and kept copies of one of our files
 OWN_SETTINGS_BACKUP = re.compile(r'pc_settings\.ini\.bak-\d{8}(?:-\d{6})?')
+# 1.2.8 (third read): the folders we create at the top, by exact name only: a player's "_previous.new" or a folder called
+# README.txt stays. Everything inside one of these goes.
+OWN_DIRS = frozenset(n.casefold() for n in ('game_files', 'pc_assets', 'Docs', 'Licenses', '_work', '_previous', '_previous.old'))
+PLAYER_SETTINGS = 'pc_settings.ini'      # only our write's .tmp of it is ours; a .previous/.old/.new of it stays with the player
 
-def is_own_entry(name):
-    """True when a top-level entry of the install folder is ours by name: one of OWN_NAMES, the installer copy (any of its names),
-    an FFmpeg or MSVC runtime DLL, the _previous folder of an update, a settings backup, or a temporary or kept copy of any of these."""
+def is_own_entry(name, is_dir=False):
+    """True when a top-level entry of the install folder is ours by name. A folder: exactly one of OWN_DIRS. A file: one of OWN_NAMES,
+    the installer copy (any of its names), an FFmpeg or MSVC runtime DLL, a settings backup, or a temporary or kept copy of
+    one of these (of the player's pc_settings.ini only our write's .tmp)."""
     n = name.casefold()
-    if (n in OWN_NAMES or n == PREVIOUS.casefold() or n in {c.casefold() for c in (INSTALLER_COPY, *OLD_INSTALLER_COPIES)}
+    if is_dir: return n in OWN_DIRS
+    if n in OWN_DIRS: return False
+    if (n in OWN_NAMES or n in {c.casefold() for c in (INSTALLER_COPY, *OLD_INSTALLER_COPIES)}
             or OWN_DLL.fullmatch(n) or OWN_SETTINGS_BACKUP.fullmatch(n)):
         return True
     m = OWN_COPY.fullmatch(n)
-    return bool(m) and m.group(1) != n and is_own_entry(m.group(1))
+    if not m or m.group(1) == n: return False
+    if m.group(1) == PLAYER_SETTINGS.casefold() and not n.endswith('.tmp'): return False
+    return is_own_entry(m.group(1))
 
 def safe_rmtree(path, failed, keep=None):
     """Delete a folder tree. Links and junctions inside it are removed as links (what they point to is never touched).
@@ -991,7 +1000,7 @@ def safe_rmtree(path, failed, keep=None):
         failed.append((str(path), e.strerror or str(e))); return
     for entry in entries:
         p = entry.path
-        if keep is not None and not is_own_entry(entry.name):
+        if keep is not None and not is_own_entry(entry.name, entry.is_dir(follow_symlinks=False)):
             keep.append(p); continue
         try:
             if _is_link(p):
@@ -4111,6 +4120,15 @@ def launcher_complete(dest):
 
 LAUNCHER_UNFINISHED = 'An earlier run in this folder did not finish (%s is left). '
 
+def launcher_core_unproven(dest):
+    """1.2.8 (third read): a saved run that would only add optional content (its core done, or add-ons only) to a game this
+    version's stamp does not vouch for (stamp missing, unreadable or of another kit). Resuming it would write this version's stamp
+    on a core it never built; the hidden setup stops instead (nothing is written)."""
+    st = precheck.read_state(dest) or {}
+    if not (st.get('core_done') or st.get('addons_only')): return False
+    stamp = precheck.read_stamp(dest)
+    return not stamp or stamp.get('kit_id') != KIT_ID
+
 def launcher_unfinished_stop(left, report):
     text = LAUNCHER_UNFINISHED % ', '.join(left) + LAUNCHER_STOPPED
     report.stopped(text); print(text, file=sys.stderr); return 1
@@ -4341,6 +4359,9 @@ def run_launcher(a, textures):
         report.stopped(LAUNCHER_STOPPED)
         print(LAUNCHER_STOPPED, file=sys.stderr)
         return 1
+    if plan == 'resume' and launcher_core_unproven(dest):
+        write('RecompLauncher setup: the saved run in %s only adds optional content to a game this version did not install' % dest)
+        return stopped()
     if plan == 'install' and not a.xiso:
         print('INSTALL STOPPED: no disc image was given and %s holds no MechAssault 2 Expanded install to update.' % dest, file=sys.stderr)
         return stopped()
@@ -4363,7 +4384,8 @@ def run_launcher(a, textures):
     except Stop as e:
         stop.set()
         if e.kind == 'extras':
-            print('\n%s' % e, file=sys.stderr); return 2
+            print('\n%s' % e, file=sys.stderr)
+            return 2 if launcher_exit(dest, 'extras') == 2 else stopped()     # 1.2.8: only with this version's game installed
         print('\nINSTALL STOPPED: %s' % e, file=sys.stderr); return stopped()
     except Exception:
         stop.set()

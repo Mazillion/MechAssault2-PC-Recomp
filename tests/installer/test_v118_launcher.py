@@ -144,9 +144,10 @@ class Run(Base):
         class Engine:
             def __init__(eng, xiso, dest, *a, **kw):
                 made.update(xiso=xiso, dest=dest, kw=kw, args=a); eng.notes = []; eng.session_log = 'x.log'
-                eng.on_plan = eng.on_reuse = lambda *a: None; eng.kw = kw
+                eng.on_plan = eng.on_reuse = lambda *a: None; eng.kw = kw; eng.dest = Path(dest)
             def run(eng):
                 if engine_run: engine_run(eng)
+                fake_install(eng.dest, kit_id=install.KIT_ID)       # 1.2.8: a finished run leaves this version installed (the recheck)
         a = self.args(*extra)
         with mock.patch.object(install, 'Installer', Engine), mock.patch('builtins.print', lambda *x, **k: out.append(' '.join(map(str, x)))):
             code = install.run_launcher(a, list(textures))
@@ -221,10 +222,13 @@ class Run(Base):
 
     def test_exit_codes(self):
         def stop(kind):
-            def f(eng): raise install.Stop('it stopped', kind)
+            def f(eng):
+                if kind == 'extras': fake_install(eng.dest, kit_id=install.KIT_ID)   # optional content fails after the game is final
+                raise install.Stop('it stopped', kind)
             return f
         self.assertEqual(self.run_with(stop('build_failed'), '--xiso=x')[0], 1)
         self.assertEqual(self.run_with(stop('extras'), '--xiso=x')[0], 2)
+        shutil.rmtree(self.dest)                                       # (the extras run left the game installed)
         def crash(eng): raise RuntimeError('boom')
         with mock.patch('traceback.print_exc'):
             self.assertEqual(self.run_with(crash, '--xiso=x')[0], 1)

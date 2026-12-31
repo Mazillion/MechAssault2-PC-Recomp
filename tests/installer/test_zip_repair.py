@@ -251,8 +251,36 @@ class ZipRepair(unittest.TestCase):
             self.runs.append(inst); (self.d / '_work' / 'state.json').unlink()
         with mock.patch.object(install.Installer, 'run', resumed):
             lines, err = self.launch(expected=1)
-        self.assertEqual(len(self.runs), 1)
+        self.assertEqual(len(self.runs), 0)               # third read: stopped before it runs (its core is not this version's)
         self.assertNotIn('Ready to play', '\n'.join(lines))
+        self.assertTrue(lines[-1].endswith(install.LAUNCHER_STOPPED), lines[-1])
+
+    def test_an_extras_only_resume_on_an_unvouched_game_never_stamps_it(self):
+        # 1.2.8 (third read): core done in the saved run, but the stamp is missing, unreadable or of another kit: the run is never
+        # resumed (it would write this version's stamp on a core it did not build), nothing is written, and Setup again is asked for.
+        stamp_file = self.d / precheck.STAMP
+        good = stamp_file.read_bytes()
+        for stamp in (None, b'{"kit_id": ', json.dumps({'kit_id': 'a56ae282e6dd820b', 'version': '2026.12.15'}).encode('ascii')):
+            for done in ({'core_done': True}, {'addons_only': True}):
+                if stamp is None: stamp_file.unlink(missing_ok=True)
+                else: stamp_file.write_bytes(stamp)
+                put(self.d, '_work/state.json', json.dumps(dict(done=['check'], **done)).encode('ascii'))
+                with mock.patch.object(install.Installer, 'run', lambda inst: self.fail('resumed')):
+                    lines, _ = self.launch(expected=1)
+                self.assertTrue(lines[-1].endswith(install.LAUNCHER_STOPPED), lines[-1])
+                self.assertEqual(stamp_file.read_bytes() if stamp is not None else stamp_file.exists(), stamp if stamp is not None else False)
+        stamp_file.write_bytes(good)
+        put(self.d, '_work/state.json', json.dumps({'done': ['check'], 'addons_only': True}).encode('ascii'))
+        self.assertFalse(install.launcher_core_unproven(self.d))           # this version's own add-on run resumes as before
+
+    def test_optional_content_failing_is_exit_2_only_with_this_version_installed(self):
+        def extras_fail(inst):
+            self.runs.append(inst); (self.d / '_work' / 'state.json').unlink(missing_ok=True); raise install.Stop('No textures.', 'extras')
+        with mock.patch.object(install.Installer, 'run', extras_fail):
+            self.launch(textures=['2x'], expected=2)
+            stamp = json.loads((self.d / precheck.STAMP).read_text(encoding='utf-8')); stamp['kit_id'] = 'a56ae282e6dd820b'
+            (self.d / precheck.STAMP).write_text(json.dumps(stamp), encoding='utf-8')
+            lines, _ = self.launch(textures=['2x'], expected=1)
         self.assertTrue(lines[-1].endswith(install.LAUNCHER_STOPPED), lines[-1])
 
     def test_a_resumed_run_that_finishes_this_version_is_ready(self):

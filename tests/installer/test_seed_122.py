@@ -168,9 +168,12 @@ class Flags(Base):
         made = []
         class Engine:
             def __init__(eng, *a, **kw):
-                made.append(kw); eng.notes = []; eng.session_log = 'x.log'; eng.dest = self.d; eng.until = None
+                made.append(kw); eng.notes = []; eng.session_log = 'x.log'; eng.dest = Path(a[1]) if len(a) > 1 else self.d; eng.until = None
                 eng.on_plan = eng.on_reuse = lambda *x: None
-            def run(eng): pass
+            def run(eng):                                  # 1.2.8: a finished run leaves this version installed (the setup rechecks it)
+                for rel in ('MechAssault 2.exe', 'game_files/ma2.xbe', 'pc_assets/common.mgf'):
+                    (eng.dest / rel).parent.mkdir(parents=True, exist_ok=True); (eng.dest / rel).write_bytes(b'x')
+                (eng.dest / precheck.STAMP).write_text(json.dumps({'kit_id': install.KIT_ID, 'version': install.VERSION}), encoding='utf-8')
         return Engine, made
 
     def test_cli_passes_the_choice_to_the_engine(self):
@@ -188,6 +191,7 @@ class Flags(Base):
         mock.patch('builtins.print', lambda *a, **k: None).start()
         dest = self.tmp / 'library' / 'MechAssault 2 Expanded'
         for extra, want in (((), False), (('--shader-seed',), True)):
+            shutil.rmtree(dest, ignore_errors=True)                    # (each pass starts from an empty folder)
             a = self.args('--recomplauncher', '--xiso=' + str(self.tmp / 'x.iso'), '--dest', str(dest), *extra)
             with mock.patch.object(install, 'Installer', Engine):
                 self.assertEqual(install.run_launcher(a, []), 0)
@@ -196,6 +200,7 @@ class Flags(Base):
         def window(dest, xiso, tex, videos, report=None, waiting=None, **kw):
             seen.append(kw); return {'last': None, 'ran': False}
         for extra, want in (((), {}), (('--shader-seed',), {'shaders': True})):
+            shutil.rmtree(dest, ignore_errors=True)
             a = self.args('--recomplauncher', '--window', '--dest', str(dest), *extra)
             with mock.patch.object(gui, 'launcher_window', window), \
                  mock.patch.object(install, 'Installer', side_effect=AssertionError('the hidden step ran')):

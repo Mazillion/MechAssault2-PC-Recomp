@@ -1114,7 +1114,7 @@ class Uninstall(unittest.TestCase):
         d, _ = self.make_install()
         ours = ('MechAssault 2.exe', 'MA2 Report.exe', 'SDL3.dll', 'avcodec-63.dll', 'avcodec-61.dll', 'msvcp140_2.dll', 'vcruntime140_1.dll',
                 'MechAssault 2.exe.previous', 'MechAssault 2.exe.new', 'pc_settings.ini.4242.tmp', 'pc_settings.ini.bak-20261231-101500',
-                'MechAssault 2 Expanded Installer.exe', 'MechAssault 2 Recomp Installer.exe', '_previous.old', 'previous.json')
+                'MechAssault 2 Expanded Installer.exe', 'MechAssault 2 Recomp Installer.exe', 'previous.json')
         mine = ('dxgi.dll', 'd3dcompiler_47.dll', 'ReShade.ini', 'pc_settings_backup.ini', 'my tool.exe', 'notes.txt.old', 'dxgi.dll.previous')
         for f in ours + mine:
             (d / f).write_text('x')
@@ -1130,19 +1130,25 @@ class Uninstall(unittest.TestCase):
     def test_uninstall_keeps_a_players_names_that_only_begin_with_previous(self):
         # 1.2.8 (second read): only the update's own _previous and _previous.old are ours; "_previous saves" (a folder of the
         # player's, with a backup inside) and "_previous_notes.txt" stay, even when saves are deleted too.
-        self.assertTrue(install.is_own_entry('_previous')); self.assertTrue(install.is_own_entry('_Previous.old'))
-        for name in ('_previous saves', '_previous_notes.txt', '_previousx', '_previous.txt'):
+        # 1.2.8 (third read): a folder is ours only by its exact name (no suffix stripping): "_previous.new", "_previous.old.old",
+        # "_work.previous" and a folder called NOTICE.txt (one of our file names) stay; so does the player's pc_settings.ini.previous.
+        self.assertTrue(install.is_own_entry('_previous', True)); self.assertTrue(install.is_own_entry('_Previous.old', True))
+        players_dirs = ('_previous saves', '_previous.new', '_previous.old.old', '_work.previous', 'NOTICE.txt', 'game_files.old')
+        for name in players_dirs: self.assertFalse(install.is_own_entry(name, True), name)
+        for name in ('_previous saves', '_previous_notes.txt', '_previousx', '_previous.txt', '_previous', 'pc_settings.ini.previous',
+                     'pc_settings.ini.old', 'pc_settings.ini.new'):
             self.assertFalse(install.is_own_entry(name), name)
+        self.assertTrue(install.is_own_entry('pc_settings.ini.4242.tmp'))
         for keep_saves in (True, False):
             d, _ = self.make_install('Games/MA2-%s' % keep_saves)
-            for folder in ('_previous', '_previous.old', '_previous saves'):
+            for folder in ('_previous', '_previous.old') + players_dirs:
                 (d / folder / 'sub').mkdir(parents=True); (d / folder / 'sub' / 'backup.sav').write_text('x')
-            (d / '_previous_notes.txt').write_text('x')
+            (d / '_previous_notes.txt').write_text('x'); (d / 'pc_settings.ini.previous').write_text('x')
             res = install.uninstall(d, keep_saves, log=lambda s: None)
             self.assertEqual(res['failed'], [])
             self.assertFalse((d / '_previous').exists()); self.assertFalse((d / '_previous.old').exists())
-            self.assertTrue((d / '_previous saves' / 'sub' / 'backup.sav').is_file())
-            self.assertTrue((d / '_previous_notes.txt').is_file())
+            for folder in players_dirs: self.assertTrue((d / folder / 'sub' / 'backup.sav').is_file(), folder)
+            self.assertTrue((d / '_previous_notes.txt').is_file()); self.assertTrue((d / 'pc_settings.ini.previous').is_file())
             self.assertIn('_previous saves', res['text'])
 
     def test_uninstall_screens_say_what_is_deleted(self):
