@@ -37,7 +37,8 @@ static LONGLONG sdlp_us(void)
 {
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
-    return sdlp_qpf ? t.QuadPart * 1000000 / sdlp_qpf : 0;
+    /* whole seconds and the rest apart: t * 1000000 left 64 bits after 10 days 16 h of Windows, and the pads froze */
+    return sdlp_qpf ? t.QuadPart / sdlp_qpf * 1000000 + t.QuadPart % sdlp_qpf * 1000000 / sdlp_qpf : 0;
 }
 
 #include "sdl_pads_test.h"

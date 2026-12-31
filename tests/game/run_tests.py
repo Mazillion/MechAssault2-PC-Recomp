@@ -20,6 +20,9 @@ RT = REPO / 'kit' / 'source' / 'runtime' / 'src'
 NOWIN = 0x08000000
 SDLP = RT / 'input' / 'sdl_pads.c'      # 1.2.2: xinput_device.c also reads SDL3 pads; without SDL3.dll beside the test it finds none
 TESTS = {
+    'host_clock_overflow_test': ([], '', '/O1', [   # the sound's, the SDL pads' and the graphics chip's clock past 10 days 16 h of Windows
+        (RT / 'apu' / 'apu_shim.h', ['qemu_clock_get_us']), (RT / 'input' / 'sdl_pads.c', ['sdlp_us']),
+        (RT / 'nv2a' / 'qemu_shim.h', ['qemu_clock_get_ns'])]),
     'ft_rt_test': ([RT / 'platform' / 'pc_frontend.c', GAME / 'pc_storage.c', SDLP],
                    'xinput.lib user32.lib gdi32.lib shell32.lib ole32.lib', '/O1'),
     'prune_dumps_test': ([], 'user32.lib', ''),
