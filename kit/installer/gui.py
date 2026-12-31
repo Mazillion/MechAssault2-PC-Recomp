@@ -79,8 +79,7 @@ FAILED = {
     'compiler_crash': ('The compiler crashed', 'The compiler itself crashed; it is not an error in the game\'s code. '
                        'Restart the PC, then press Try again. If it happens again on Windows, repair the Build Tools in the '
                        'Visual Studio Installer.'),          # 1.2.8 (report TOPJMO)
-    'access_denied': ('Windows or your antivirus blocked a file', 'If your antivirus reported a threat in the install folder and you trust '
-                      'this game, restore the file from its protection history, then try again.'),
+    'access_denied': ('Windows or your antivirus blocked a file', precheck.BLOCKED_NEXT if IMPORT_ERROR is None else ''),
     'out_of_memory': ('This PC ran out of memory', 'Close other programs, especially web browsers and Discord.'
                       ' Check that Windows manages the page file size automatically: Settings > System > About > '
                       'Advanced system settings > Performance Settings > Advanced > Virtual memory. If drive C: is nearly full, free a '
@@ -151,9 +150,11 @@ RP_NOT_NOW = 'The developer can\'t take an answer to this message any more.'
 RP_DONE = 'DONE'
 RP_NEXT = 'NEXT REPLY'
 HELP_TEXT = [
-    ('Windows warned me about the installer', 'Windows SmartScreen warns about programs it does not recognize, and this installer is not '
-     'code-signed. If you downloaded it from where you expected, choose More info, then Run anyway. The installer never changes your '
-     'security settings.'),
+    ('Windows warned me about the installer', 'Windows SmartScreen shows a notice for programs it doesn\'t know, and this installer isn\'t signed. To check '
+     'that your file is the published one, run Get-FileHash -LiteralPath \'path of the installer\' in PowerShell and compare the hash with '
+     'SHA256SUMS.txt on the release page (https://github.com/Mazillion/MechAssault2-PC-Recomp/releases ). If it differs, delete the file. Whether you '
+     'run the installer is your decision. It never changes your security settings. Microsoft\'s help page: '
+     'https://support.microsoft.com/windows/app-browser-control-in-the-windows-security-app-8f68fb65-ebb4-3cfb-4bd7-ef0f376f3dc3'),
     ('Where do I get a disc image?', 'You need your own copy of MechAssault 2 for the original Xbox (the US / NTSC retail disc), copied to a '
      'disc image (.iso or .xiso) or a folder. Tools that copy original Xbox discs are widely documented. This installer never links to '
      'download sites and carries no game files: the game\'s program, art, sound and levels all come from your disc.'),
@@ -162,9 +163,14 @@ HELP_TEXT = [
      'the parts that changed are compiled again. HD textures and upscaled movies are made on your graphics '
      'card afterwards and take hours. You can keep using the PC, play while they finish later, or add them any time by running the '
      'installer again.'),
-    ('Smart App Control', 'If Windows Smart App Control is on, it can block programs that were built on this PC, including this game. If '
-     'it does, setup tells you. Smart App Control can be turned off in Windows Security, but it can\'t be turned back on afterwards, so '
-     'decide carefully. The installer never changes it.'),
+    ('My antivirus blocked a file', 'Keep your antivirus on, and don\'t add an exception. First check that your installer is the published one: in '
+     'PowerShell, run Get-FileHash -LiteralPath \'path of the installer\', and compare the hash with SHA256SUMS.txt on the release page. If it differs, delete '
+     'the file and download it again from there. If it is the same, run the installer again: it repairs a missing game file. If the file is blocked '
+     'again, send a report. The installer\'s own start log is stub-*.log in %%LOCALAPPDATA%%\\MechAssault2\\Logs. Issues page: %s.'),
+    ('Smart App Control', 'The game is compiled on your PC, so it isn\'t signed. With Windows Smart App Control on, it can\'t run, and there is '
+     'no exception for one program. The installer isn\'t signed either and may be blocked too. What you do about this is your decision. The '
+     'installer never changes that setting. Microsoft\'s help page: '
+     'https://support.microsoft.com/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003'),
     ('Settings, saves and logs', 'They are kept in %LOCALAPPDATA%\\MechAssault2. Updating, repairing and uninstalling keep them unless '
      'you ask otherwise. Your own scenarios in Documents\\MechAssault 2 are never deleted.'),
     ('Something went wrong', 'Press Send report on the screen that stopped, or open Help > Report a problem. It sends the installer and '
@@ -2011,11 +2017,10 @@ class App:
         code = getattr(e, 'winerror', None) or getattr(e, 'errno', None)
         name = Path(str(path)).name
         if code in (2, 225):
-            body = ('Your antivirus removed %s from %s. If you trust it, restore it from your antivirus\'s protection history, '
-                    'or run this installer again and choose Repair.' % (name, precheck.short(Path(str(path)).parent, 40)))
+            body = ('Your antivirus most likely removed %s from %s. %s Run this installer again and choose Repair. If the file is removed again, '
+                    'send a report.' % (name, precheck.short(Path(str(path)).parent, 40), precheck.KEEP_ANTIVIRUS))
         else:
-            body = ('Windows security or your antivirus stopped MechAssault 2 from starting. If you trust it, restore the game from your '
-                    'security app\'s protection history, then try again.')
+            body = ('Windows security or your antivirus stopped MechAssault 2 from starting. ' + precheck.BLOCKED_NEXT)
         self.show_stop(style='failed', icon='blocked', kicker='COULDN\'T START', head='Windows blocked the game', body=body,
                        primary=('TRY AGAIN', self.play), details=install.launch_advice(path, e), help=True)
 

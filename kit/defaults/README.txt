@@ -76,19 +76,34 @@ Microsoft's C++ Build Tools, remove them in Windows Settings > Apps.
 
 WINDOWS WARNINGS
 ----------------
-"Windows protected your PC" when you start the installer is SmartScreen, which
-warns about any new program that is not code-signed. This installer is not
-signed. If you got it from where you expected, choose More info, then Run
-anyway. Windows Smart App Control, when it is on, can block unsigned programs
-without a way around; the installer never turns it off. The installer needs
-no administrator rights, except for Microsoft's C++ Build Tools if you let it
-install them (Microsoft's own installer asks).
+"Windows protected your PC" when you start the installer comes from Windows
+SmartScreen. It shows this for programs it doesn't know, and this installer
+isn't signed. Docs\Install guide.txt says how to check that your installer is
+the published one. Whether you run it is your decision.
+Microsoft's help page:
+https://support.microsoft.com/windows/app-browser-control-in-the-windows-security-app-8f68fb65-ebb4-3cfb-4bd7-ef0f376f3dc3
 
-If your antivirus quarantines a file during the install, the install stops
-with a message; restore the file (or allow the folder) and run the installer
-again, it resumes. Windows "Controlled Folder Access", if you turned it on,
-can also block the game or the Scenario Editor from writing to Documents or
-Desktop: allow them there.
+The game is compiled on your PC, so it isn't signed either. With Windows Smart
+App Control on, it can't run, and there is no exception for one program. The
+installer may be blocked too. What you do about this is your decision.
+Microsoft's help page:
+https://support.microsoft.com/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003
+
+The installer never changes these settings. It needs no administrator rights,
+except for Microsoft's C++ Build Tools if you let it install them (Microsoft's
+own installer asks).
+
+If your antivirus blocks a file during the install, the install stops with a
+message. Keep the antivirus on, and don't add an exception; run the installer
+again, it resumes. Docs\Troubleshooting.txt says how to check that your
+installer is the published one and what to do if it happens again.
+
+Windows Controlled Folder Access, if it is on, keeps programs Windows doesn't
+know from changing files in protected folders, such as Documents and Desktop.
+The game or the Scenario Editor then can't save there. What you do about this
+is your decision; the installer never changes that setting.
+Microsoft's help page:
+https://support.microsoft.com/windows/virus-and-threat-protection-in-the-windows-security-app-1362f4cd-d71a-b52a-0b66-c2820032b65e
 
 
 GETTING HELP AND REPORTING A PROBLEM

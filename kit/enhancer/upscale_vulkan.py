@@ -132,8 +132,8 @@ class VulkanUpscaler:
             result = subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_CONSOLE,
                                     cwd=str(self.exe.parent))        # a plain working folder too (a non-ASCII one crashes the tool)
         except OSError as error:
-            raise VulkanError(f"realesrgan-ncnn-vulkan could not be started ({error}). Antivirus software may be blocking it: "
-                              "allow the install folder in it, then try again.") from error
+            raise VulkanError(f"realesrgan-ncnn-vulkan could not be started ({error}). Antivirus software may be blocking it. "
+                              "Keep it on, without an exception, and try again; if it stops again, send a report.") from error
         lines = [line.strip() for line in (result.stderr + result.stdout).decode("utf-8", "replace").splitlines()
                  if line.strip() and not PROGRESS.match(line)]
         for line in lines:

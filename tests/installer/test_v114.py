@@ -584,7 +584,8 @@ class SilentSecurity(Base):
                 self.assertEqual(precheck.sac_notice(), want)
         with mock.patch.object(precheck, 'smart_app_control', side_effect=OSError('injected')):
             self.assertIsNone(precheck.sac_notice())
-        self.assertIn("can't be turned back on", precheck.SAC_NOTICE)
+        self.assertIn('compiled on your PC', precheck.SAC_NOTICE)
+        self.assertIn('never changes it', precheck.SAC_NOTICE)
 
 
 STUB = WORK.parent / 'installer-exe' / 'stub.exe'

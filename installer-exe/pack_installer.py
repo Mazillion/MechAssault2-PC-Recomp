@@ -13,7 +13,7 @@ tools/build_release.py.
 
   py -3.13 installer-exe/pack_installer.py     (or set MA2_PYTHON_HOME to the Python 3.13 folder to bundle)
 """
-import concurrent.futures, ctypes, hashlib, lzma, os, struct, sys, time
+import concurrent.futures, ctypes, fnmatch, hashlib, lzma, os, struct, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -34,7 +34,10 @@ PY_DIRS = ['DLLs', 'Lib', 'tcl']
 # developer fetched a copy into the kit to build locally.
 KIT_SKIP = ('source/game/vendor/ffmpeg-',)
 PY_SKIP = {('Lib', 'site-packages'), ('Lib', 'test'), ('Lib', 'idlelib'), ('Lib', 'turtledemo'),
-           ('tcl', 'tk8.6', 'demos')}
+           ('tcl', 'tk8.6', 'demos'), ('tcl', 'nmake')}         # nmake: for building Tcl extensions; its nmakehlp.exe is a program nobody signed
+# Python's own test modules and Tcl's test package: nothing outside Lib/test loads them (tests/installer/test_kit_contents.py). unittest and
+# doctest stay: PyTorch and NumPy import them, and the enhancer's environment runs on this Python when the PC has none.
+PY_SKIP_FILES = ('DLLs/_test*.pyd', 'DLLs/_ctypes_test.pyd', 'tcl/tcl8/*/tcltest-*.tm')
 
 def files():
     out = []
@@ -50,6 +53,7 @@ def files():
             rel = p.relative_to(PYTHON).parts
             if not p.is_file() or '__pycache__' in rel or p.suffix == '.pyc': continue
             if any(rel[:len(skip)] == skip for skip in PY_SKIP): continue
+            if any(fnmatch.fnmatch('/'.join(rel), pat) for pat in PY_SKIP_FILES): continue
             out.append(('python/' + '/'.join(rel), p))
     # 1.2.1: run by every Python the kit starts; under Wine/Proton it keeps shutil off CopyFile2 (not in Wine 9). Nothing on Windows.
     out.append(('python/Lib/sitecustomize.py', KIT / 'installer' / 'data' / 'sitecustomize.py'))

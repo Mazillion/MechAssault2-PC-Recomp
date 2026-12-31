@@ -19,6 +19,10 @@ You have version {{VERSION}} (build {{BUILD}}).
   top of the game folder, such as backups, notes or a ReShade setup,
   and says which ones it kept. It also no longer says your settings
   and saves were kept when they were removed.
+- When your antivirus blocks or removes one of its files, the
+  installer no longer tells you to restore it from quarantine or to
+  allow a folder. It asks you to keep the antivirus on and shows how
+  to check that your installer is the published one.
 - A problem report now only leaves your PC when the button you press
   says Send. Before, a report you saved could be sent too.
 - When Microsoft's compiler itself crashes during the install, the

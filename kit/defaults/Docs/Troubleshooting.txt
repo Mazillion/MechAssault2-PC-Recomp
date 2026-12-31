@@ -26,9 +26,16 @@ INSTALLER
 ---------
 "Windows protected your PC" / the antivirus complains
   The installer is not code-signed. See "Windows warnings" in
-  Docs\Install guide.txt. If an antivirus quarantines a file during the
-  install, restore it or allow the folder, then run the installer again; it
-  resumes.
+  Docs\Install guide.txt. If an antivirus blocks or removes a file, keep it on
+  and don't add an exception. First check that your installer is the
+  published one: in PowerShell, run
+  Get-FileHash -LiteralPath 'path of the installer'
+  (if the path has a ' in it, type that character twice)
+  and compare the hash with SHA256SUMS.txt on the release page. If it
+  differs, delete the file and download it again from there. If it is the
+  same, run the installer again; it resumes. If the file is blocked again,
+  send a report. The installer's own start log is stub-*.log in
+  %LOCALAPPDATA%\MechAssault2\Logs.
 
 The installer closes after "Unpacking" without a window
   Look for %LOCALAPPDATA%\MechAssault2\Logs\installer-ui-*.log and send it with
@@ -75,6 +82,14 @@ A download failed
   enhanced content when they are needed. On a PC without internet, download
   the FFmpeg zip named in the message on another PC and put it next to the
   installer.
+
+Windows blocks the game, and the message names Smart App Control
+  The game is compiled on your PC, so it isn't signed. With Windows Smart App
+  Control on, it can't run, and there is no exception for one program. Trying
+  again or repairing the game doesn't change that. What you do about it is
+  your decision; the installer never changes that setting.
+  Microsoft's help page:
+  https://support.microsoft.com/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003
 
 The game does not start after an update
   The files the update replaced are kept until the new version has run for a

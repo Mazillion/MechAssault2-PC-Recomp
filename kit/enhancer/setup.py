@@ -24,7 +24,7 @@ NTSTATUS = {
     0xC0000142: "could not start: a DLL failed to initialise (security software can cause this)",
     0xC0000022: "was refused access (security software can cause this)",
 }
-ANTIVIRUS = ("Antivirus software may be blocking Python: allow the install folder in it, then try again. "
+ANTIVIRUS = ("Antivirus software may be blocking Python. Keep it on, without an exception, and try again; if it stops again, send a report. "
              "The game itself is installed and not affected.")
 
 

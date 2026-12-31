@@ -62,11 +62,31 @@ static std::wstring self_path() {
     return p;
 }
 
+static std::wstring g_log_path;            // this run's stub log (the start-up report copies it, blocked_text names it)
 static void slog(std::wstring line);
 static void fail(const std::wstring &message, bool console) {
     slog(L"stopped: " + message);
     if (console) fwprintf(stderr, L"%s\n", message.c_str());
     else MessageBoxW(nullptr, message.c_str(), TITLE, MB_ICONERROR | MB_OK);
+}
+
+// A file of the installer is blocked or gone: missing (2, 3), access denied (5) or a threat reported (225).
+static bool blocked_code(DWORD e) { return e == 2 || e == 3 || e == 5 || e == 225; }
+
+// What a player reads then. The antivirus stays on and no exception is asked for: an exception for a folder in %TEMP% would also
+// cover whatever else is put there. They can check that the file is the published one, and the start log says what happened.
+static std::wstring blocked_text(DWORD e) {
+    std::wstring exe = self_path(), quoted;
+    for (wchar_t c : exe) { quoted += c; if (c == L'\'') quoted += c; }                  // PowerShell: '' is a ' inside '...'
+    return L"A file the installer needs was blocked or removed, most likely by your antivirus (Windows error " + std::to_wstring(e) +
+           L"). The installer stopped before it changed the game.\n\n"
+           L"Keep your antivirus on, and don't add an exception. First check that this installer is the published one. In PowerShell, run:\n"
+           L"Get-FileHash -LiteralPath '" + quoted + L"'\n"
+           L"and compare the hash with SHA256SUMS.txt on the release page (capital letters don't matter):\n"
+           L"https://github.com/Mazillion/MechAssault2-PC-Recomp/releases\n\n"
+           L"If it differs, delete this file and download the installer again from that page. If it is the same, report the problem at\n"
+           L"https://github.com/Mazillion/MechAssault2-PC-Recomp/issues\n"
+           L"and attach the start log:\n" + (g_log_path.empty() ? std::wstring(L"%LOCALAPPDATA%\\MechAssault2\\Logs\\stub-*.log") : g_log_path);
 }
 
 // ---------------------------------------------------------------- unpacking
@@ -86,7 +106,6 @@ struct Unpack {
 // folder is written as %USERPROFILE%. The newest 10 are kept.
 static FILE *g_log = nullptr;
 static std::wstring g_profile;
-static std::wstring g_log_path;            // this run's stub log (the start-up report copies it)
 
 // 1.1.6: the profile folder (any case) becomes %USERPROFILE%, and the user, machine and domain names (whole words, 3 characters or
 // more, any case) become %USERNAME% / %COMPUTERNAME% / %USERDOMAIN%, as the installer's redact() does for everything else.
@@ -346,15 +365,16 @@ static void unpack_files(Unpack *u, Trailer t) {
         fs::path target = fs::path(u->dest) / fs::path(widen(e.path));
         std::error_code ec; fs::create_directories(target.parent_path(), ec);
         HANDLE o = CreateFileW(target.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (o == INVALID_HANDLE_VALUE) { u->code = GetLastError(); return finish(L"Cannot write to the temporary folder. If your antivirus is blocking it, allow %TEMP%\\MA2RecompInstaller-* and run the installer again."); }
+        if (o == INVALID_HANDLE_VALUE) { u->code = GetLastError(); return finish(L"Cannot write to the temporary folder."); }
         uint64_t left = e.size; const uint8_t *p = bytes; bool ok = true;
         while (left && ok) {
             DWORD chunk = (DWORD)std::min<uint64_t>(left, 1u << 30), wrote = 0;
             ok = WriteFile(o, p, chunk, &wrote, nullptr) && wrote == chunk;
             p += chunk; left -= chunk;
         }
+        DWORD wrong = ok ? 0 : GetLastError();
         CloseHandle(o);
-        if (!ok) { u->code = GetLastError(); return finish(L"Cannot write to the temporary folder (disk full?)."); }
+        if (!ok) { u->code = wrong; return finish(L"Cannot write to the temporary folder (disk full?)."); }
         u->done += e.size;
     }
     // Marks a complete unpack so a second run of the same installer can reuse it.
@@ -551,7 +571,8 @@ static bool unpack_kit(Unpack &u, const Trailer &t, bool console) {
     if (!u.error.empty()) {
         slog(L"unpack failed: " + u.error + L" (Win32 error " + std::to_wstring(u.code) + L")");
         fs::remove(fs::path(u.dest) / L".unpacked", ec); fs::remove_all(u.dest, ec);
-        if (u.error != L"Cancelled.") fail(u.error, console);
+        if (u.error != L"Cancelled.") fail(u.code == 5 || u.code == 225 ? blocked_text(u.code) :      // (2 and 3 here: a path that is gone, no antivirus)
+                                         u.code ? u.error + L" (Windows error " + std::to_wstring(u.code) + L")" : u.error, console);
         return false;
     }
     return true;
@@ -594,9 +615,7 @@ static DWORD run(const std::wstring &cmd, const std::wstring &cwd, bool console)
         DWORD e = GetLastError();
         slog(L"could not start it: Win32 error " + std::to_wstring(e));
         export_startup_logs(L"Python could not be started (Win32 error " + std::to_wstring(e) + L")");
-        if (e == 2 || e == 3 || e == 5 || e == 225)
-            fail(L"Your antivirus removed or blocked a file the installer needs (error " + std::to_wstring(e) + L"). Restore it from quarantine, "
-                 L"or allow %TEMP%\\MA2RecompInstaller-*, then run the installer again.", console);
+        if (blocked_code(e)) fail(blocked_text(e), console);
         else
             fail(L"Could not start the installer (" + std::to_wstring(e) + L").", console);
         return console ? 1 : 3;                   // 3: the message was shown already (see wWinMain)

@@ -20,6 +20,12 @@ SUPPORTED_TITLE_ID, SUPPORTED_VERSION, SUPPORTED_REGION = 0x4D53006B, 6, 7
 STAMP = 'recomp-install.json'
 # D-11: the user fills in the support/issue-tracker URL here (one place for the whole installer)
 MA2_SUPPORT_URL = 'https://github.com/Mazillion/MechAssault2-PC-Recomp/issues'
+# 2.0: a file blocked or taken by an antivirus. The antivirus stays on: no text of ours asks for an exception, an allowed folder or a
+# file back from quarantine (installer-exe/stub.cpp blocked_text says the same before Python runs; tests/installer/test_blocked_advice.py).
+# The same goes for SmartScreen, Smart App Control and Controlled Folder Access: our texts say what happens and why, how to check the file,
+# that the decision is the player's, and name Microsoft's help page. No steps to switch one off or to run a program anyway.
+KEEP_ANTIVIRUS = 'Keep your antivirus on, and don\'t add an exception.'
+BLOCKED_NEXT = KEEP_ANTIVIRUS + ' Try again; if the file is blocked again, send a report.'
 SUPPORT_FALLBACK = 'the page you downloaded the installer from'
 # The one wording for "what the installer carries" (W-53; the same sentences are in stub.rc, install.py's docstring and the README).
 NO_GAME_DATA = ('No game data files are included: the game\'s program, art, sound and levels come from your own disc.')
@@ -748,8 +754,9 @@ def smart_app_control():
     except OSError:
         return None
 
-SAC_NOTICE = ("Windows Smart App Control may block programs built on this PC, including this game. It can't be turned back on once off, "
-              "so check before installing.")
+SAC_HELP = 'https://support.microsoft.com/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003'       # Microsoft's own page
+SAC_NOTICE = ("Windows Smart App Control is on. This game is compiled on your PC and isn't signed, so it can't run with that setting on. "
+              "The installer never changes it.")
 
 def sac_notice():
     """B2 (silent): the ONE plain notice to show before the long build, only when Smart App Control is enforcing; else None.
@@ -816,7 +823,7 @@ def dxgi_adapters():
 
 def detect_gpus():
     """[{'name','vram'(bytes),'vendor', ...}]: DXGI's real adapters (dedicated memory, vendor ids; right on hybrid laptops), plus any
-    registry entry of a vendor DXGI did not list; the registry alone (the 1.1.3 way) when DXGI fails or lists nothing. nvidia-smi refines."""
+    registry entry of a vendor DXGI did not list; the registry alone (the 1.1.3 way) when DXGI fails or lists nothing. nvidia-smi refines NVIDIA cards."""
     reg = _registry_gpus()
     try:
         dx = dxgi_adapters()
@@ -826,7 +833,8 @@ def detect_gpus():
     for g in gpus:                                            # the driver version (diagnostics), from the registry entry of that name
         r = next((x for x in reg if x['name'] == g['name'] and x.get('driver')), None)
         if r and not g.get('driver'): g['driver'] = r['driver']
-    return _nvidia_smi(gpus)
+    # nvidia-smi is a program of NVIDIA's driver: it is started only for an NVIDIA card, or when DXGI could not say which cards there are.
+    return _nvidia_smi(gpus) if not dx or any(g['vendor'] == 'nvidia' for g in gpus) else gpus
 
 def _registry_gpus():
     """The 1.1.3 list: display adapters from the registry (any vendor, no admin)."""

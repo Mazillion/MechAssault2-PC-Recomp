@@ -61,10 +61,10 @@ KICKER = {'welcome': ('PILOT BRIEFING', 'Build MechAssault 2 for PC'), 'systems'
 TECH = ('The installer reads your disc image, translates the original Xbox program to C with the open-source xboxrecomp toolkit, applies '
         'the PC release\'s fixes and features, compiles the game on this PC with Microsoft\'s C++ tools and builds its PC menus from '
         'your disc. The result is a ready-to-play folder. ' + precheck.NO_GAME_DATA + ' ' + precheck.SHADER_LINE)
-SMARTSCREEN = ('Windows may have said "Windows protected your PC". That is SmartScreen: it warns about programs it does not recognise, and a new installer '
-               'that is not code-signed is one of those. This installer is not code-signed (certificates cost money). If you downloaded it from where you '
-               'expected, choose More info, then Run anyway. Windows Smart App Control, if it is on, can block an unsigned program outright, with no Run anyway '
-               'choice; the installer never turns it off. Antivirus programs may also ask about it.')
+SMARTSCREEN = ('Windows may have said "Windows protected your PC". That is SmartScreen: it shows a notice for programs it doesn\'t know, and this installer '
+               'isn\'t signed. To check that your file is the published one, compare its SHA-256 with SHA256SUMS.txt on the release page. Whether you run it is '
+               'your decision. The game is compiled on your PC and isn\'t signed either, so with Windows Smart App Control on it can\'t run. The installer '
+               'never changes these settings. Microsoft explains them on support.microsoft.com. Antivirus programs may also ask about it.')
 FAILURES = {
     'cancelled': ('Install paused.', 'Run the installer again and choose Resume.'),
     'disk_full': ('The drive ran out of space.', 'Free up space on {drive} and press Resume.'),
@@ -77,8 +77,8 @@ FAILURES = {
     'compiler_crash': ('The compiler crashed.', 'The compiler itself crashed; it is not an error in the game\'s code. '
                        'Restart the PC, then press Resume. If it happens again on Windows, repair the Build Tools in the '
                        'Visual Studio Installer.'),          # 1.2.8 (report TOPJMO)
-    'access_denied': ('Windows or your antivirus blocked a file.', 'If your antivirus reported a threat in this folder, restore the file or '
-                      'allow the folder, then Resume. Controlled Folder Access can also cause this.'),
+    'access_denied': ('Windows or your antivirus blocked a file.', precheck.KEEP_ANTIVIRUS + ' Press Resume; if the file is blocked again, '
+                      '{report}. Controlled Folder Access can also cause this.'),
     'out_of_memory': ('The PC ran out of memory while compiling.', 'Close other programs (web browsers, Discord),'
                       ' check that Windows manages the page file size automatically (Settings > System > '
                       'About > Advanced system settings > Performance Settings > Advanced > Virtual memory) and, if drive C: is nearly '
@@ -735,8 +735,8 @@ class Systems(Page):
         def sac():
             s = precheck.smart_app_control()
             if s == 'enforce':
-                self.post('sac', 'action', 'Smart App Control is on. It may block the game this installer builds (it isn\'t signed). Turning it off is a one-way Windows '
-                          'setting, so decide carefully. The installer never changes it.')
+                self.post('sac', 'action', 'Smart App Control is on. The game is compiled on your PC and isn\'t signed, so it can\'t run with that setting on. '
+                          'The installer never changes it.')
             else:
                 self.post('sac', 'info', 'Not blocking.' if s in ('off', None) else 'In evaluation mode.')
 

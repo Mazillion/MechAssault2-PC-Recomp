@@ -35,13 +35,24 @@ disc again.
 
 WINDOWS WARNINGS
 ----------------
-The installer is not code-signed, so Windows SmartScreen may say "Windows
-protected your PC". If you got the installer from where you expected (compare
-its SHA-256 with the one published beside the download), choose More info,
-then Run anyway. Smart App Control, if it is on, can block unsigned programs
-with no way around; the installer never changes it. The installer needs no
-administrator rights except for Microsoft's Build Tools (their own installer
-asks).
+The installer isn't signed, so Windows SmartScreen may say "Windows protected
+your PC". It shows this for programs it doesn't know. To check that your file
+is the published one, run this in PowerShell, with the path of your file:
+  Get-FileHash -LiteralPath 'C:\Downloads\MechAssault 2 Expanded Installer.exe'
+and compare the hash with SHA256SUMS.txt on the release page:
+  https://github.com/Mazillion/MechAssault2-PC-Recomp/releases
+If it differs, delete the file. Whether you run the installer is your decision.
+Microsoft's help page:
+  https://support.microsoft.com/windows/app-browser-control-in-the-windows-security-app-8f68fb65-ebb4-3cfb-4bd7-ef0f376f3dc3
+
+The game is compiled on your PC, so it isn't signed either. With Windows Smart
+App Control on, it can't run, and there is no exception for one program. The
+installer may be blocked too. What you do about this is your decision.
+Microsoft's help page:
+  https://support.microsoft.com/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003
+
+The installer never changes these settings. It needs no administrator rights
+except for Microsoft's Build Tools (their own installer asks).
 
 
 THE INSTALLER WINDOW

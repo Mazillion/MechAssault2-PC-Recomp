@@ -1,7 +1,7 @@
 # Linux and Steam Deck through Proton (1.2.1)
 
 The game is a Windows program. On Linux it is installed and played through Proton or Wine with the **same installer exe**
-as on Windows; native Linux builds are a 2.0 goal. This page says how the installer behaves there and how it is tested.
+as on Windows; there is no native Linux build and none is planned. This page says how the installer behaves there and how it is tested.
 Everything here is tested headless under Wine 9.0 (WSL Ubuntu 24.04, Xvfb) and, for the game, GE-Proton 11; **nothing
 here has been run on a real Linux PC or a Steam Deck yet.**
 

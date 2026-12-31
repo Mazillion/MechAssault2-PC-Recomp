@@ -227,8 +227,8 @@ SEED_FAILED = 'Shaders could not be built ahead of time (%s); the game builds th
 SEED_NOTE = 'Shaders were not built ahead of time; the game builds them while you play, as before.'
 NO_CONSOLE = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)   # no window to close, no shared Ctrl+C
 
-ENHANCER_HINT = ('Antivirus software may be blocking Python, which makes the enhanced content: allow the install folder in it, then try again. '
-                 'The game itself is installed and not affected.')
+ENHANCER_HINT = ('Antivirus software may be blocking Python, which makes the enhanced content. %s '
+                 'The game itself is installed and not affected.') % precheck.BLOCKED_NEXT
 
 NTSTATUS = {
     0xC000013A: 'stopped from outside: its window was closed or security software ended it',
@@ -1210,6 +1210,11 @@ def holders_text(holders, name):
     return '%s %s using %s. Close %s, then press Resume (finished steps are kept).' % (
         ' and '.join(holders[:3]), 'is' if len(holders) == 1 else 'are', name, 'it' if len(holders) == 1 else 'them')
 
+def blocked_next(code):
+    """What to do about a blocked file: Smart App Control has no exception for one program and trying again changes nothing."""
+    return ('It has no exception for one program; Help > Smart App Control says more. The installer never changes it.' if code == 4551
+            else precheck.BLOCKED_NEXT)
+
 def retry_io(fn, what, log=lambda s: None, owned=None, path=None):
     """Run fn() (a copy, replace, rename, unlink or rmtree of an installer-owned file); on WinError 5/32/33 wait and try again,
     0.2 s doubling up to 5 s (about 11 s in all). `owned`: a staged file of ours whose read-only flag may be cleared. WinError 225
@@ -1222,8 +1227,7 @@ def retry_io(fn, what, log=lambda s: None, owned=None, path=None):
             code = getattr(e, 'winerror', None)
             if code in BLOCKED_CODES:
                 log('  %s: %s' % (what, BLOCKED_CODES[code]))
-                raise Stop('Could not %s: %s. Allow the install folder in your antivirus (or turn Smart App Control off), then try again.'
-                           % (what, BLOCKED_CODES[code]), 'access_denied', code) from e
+                raise Stop('Could not %s: %s. %s' % (what, BLOCKED_CODES[code], blocked_next(code)), 'access_denied', code) from e
             if code in LOCK_CODES and delay > 5 and path is not None:          # still locked after ~11 s: name who holds it
                 holders = lock_holders([path])
                 if holders:
@@ -1261,12 +1265,11 @@ def os_stop(e, what):
         return Stop('The drive ran out of space during "%s" (%s). Free up some space, then try again; finished steps are kept.'
                     % (what, why), 'disk_full', code)
     if code in BLOCKED_CODES:
-        return Stop('A file was blocked during "%s": %s. Allow the install folder in your antivirus (or turn Smart App Control off), '
-                    'then try again.' % (what, BLOCKED_CODES[code]), 'access_denied', code)
+        return Stop('A file was blocked during "%s": %s. %s' % (what, BLOCKED_CODES[code], blocked_next(code)), 'access_denied', code)
     if code in LOCK_CODES or no == 13:
         name = Path(e.filename).name if getattr(e, 'filename', None) else 'a file'
         return Stop('Windows or another program (often antivirus) blocked %s during "%s" (%s). Close MechAssault 2 and the Scenario '
-                    'Editor, allow the install folder in your antivirus, then try again; finished steps are kept.' % (name, what, why),
+                    'Editor, then try again; finished steps are kept. %s If it is blocked again, send a report.' % (name, what, why, precheck.KEEP_ANTIVIRUS),
                     'access_denied', code)
     return None
 
@@ -2526,9 +2529,10 @@ class Installer:
                 self.skip_extras(('textures', 'videos'), e)
         if self.opts['textures'] or self.opts['videos']:
             self.log('  Enhancer Python: %s' % self.epy)
-            gpu = nvidia_gpu()
+            cards = precheck.detect_gpus()
+            gpu = nvidia_gpu() if not cards or any(g['vendor'] == 'nvidia' for g in cards) else None      # no nvidia-smi for other makers' cards
             if gpu: self.log('  GPU: %s' % gpu)
-            others = [] if gpu else precheck.detect_gpus()
+            others = [] if gpu else cards
             if self.opts['videos']:                   # NVIDIA: RealBasicVSR (PyTorch); any other card: Real-ESRGAN through Vulkan
                 self.vid_engine = texture_engine(gpu, others, self.allow_cpu, os.environ.get('MA2_VIDEO_ENGINE'))
                 if not self.vid_engine:
@@ -2557,8 +2561,8 @@ class Installer:
         except Exception:
             pass
         if precheck.smart_app_control() == 'enforce':
-            self.log('  WARNING: Smart App Control is on. It may block the game this installer builds, because the build is not signed. '
-                     'Turning Smart App Control off is a one-way Windows setting; the installer never changes it.')
+            self.log('  WARNING: Smart App Control is on. The game this installer builds is not signed, so it cannot run with that setting on. '
+                     'The installer never changes it.')
         done = set(self.state.get('done', []))
         if self.game_ok: done.add('extract')
         if self.game_installed(): done |= {'extract', 'build'}
@@ -3237,7 +3241,7 @@ class Installer:
             self.log('  (low-memory note: %s)' % x)
         if not (build / 'mechassault2_recomp.exe').is_file():
             raise Stop('The build finished, but the game program it made (%s) is gone: antivirus software most likely removed '
-                       '(quarantined) it.' % (build / 'mechassault2_recomp.exe'), 'access_denied')
+                       '(quarantined) it. %s' % (build / 'mechassault2_recomp.exe', precheck.BLOCKED_NEXT), 'access_denied')
 
     def assets(self):
         sys.path.insert(0, str(HERE))
@@ -3894,13 +3898,13 @@ def launch_advice(path, e):
     code = getattr(e, 'winerror', None) or getattr(e, 'errno', None)
     name = Path(str(path)).name
     if code == 4551:
-        why = ('Windows Smart App Control blocked it, because the game is built on your PC and is not signed. Smart App Control can only be '
-               'turned off (Windows Security > App & browser control); the installer never changes it.')
+        why = ('Windows Smart App Control blocked it, because the game is built on your PC and is not signed, and there is no exception for '
+               'one program. The installer never changes that setting; Help > Smart App Control in the installer says more.')
     elif code in (225, 2):
-        why = ('the file was quarantined or removed, most likely by antivirus software. Restore it from the antivirus quarantine and allow the '
-               'install folder, or run the installer again to repair the install.')
+        why = ('the file was quarantined or removed, most likely by antivirus software. %s Run the installer again and '
+               'choose Repair; if the file is taken again, send a report.' % precheck.KEEP_ANTIVIRUS)
     elif code == 5:
-        why = 'Windows refused access (antivirus software or folder protection). Allow the install folder in it, then try again.'
+        why = 'Windows refused access (antivirus software or folder protection). ' + precheck.BLOCKED_NEXT
     else:
         why = str(getattr(e, 'strerror', None) or e)
     return 'Could not start %s (Windows error %s): %s' % (name, code if code is not None else '?', why)
