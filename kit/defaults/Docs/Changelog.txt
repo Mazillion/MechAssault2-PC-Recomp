@@ -13,22 +13,22 @@ You have version {{VERSION}} (build {{BUILD}}).
   1.2.8 takes that leftover mute away once. While the editor is open
   the game now fades its own sound out instead.
 - Playing a custom mission no longer changes your campaign pilot. The
-  'Mech, armour, upgrades, paint and checkpoint from a custom mission
+  'Mech, armor, upgrades, paint and checkpoint from a custom mission
   stayed with the pilot in the campaign.
 - Uninstalling no longer deletes files and folders of your own at the
   top of the game folder, such as backups, notes or a ReShade setup,
   and says which ones it kept. It also no longer says your settings
   and saves were kept when they were removed.
-- When Report a problem shows Save instead of Send, the report now
-  stays on your PC.
+- A problem report now only leaves your PC when the button you press
+  says Send. Before, a report you saved could be sent too.
 - When Microsoft's compiler itself crashes during the install, the
   installer builds again with fewer files at once and says what to do
   if it keeps happening.
 - When Microsoft's Build Tools stop with error 1603 because the Visual
   C++ runtime on the PC is damaged, the installer tries once more
   without that part, which the game doesn't need.
-- Sound and PlayStation or Nintendo controllers no longer stop after
-  Windows has been running for more than 10 days.
+- Fixed sound stopping and PlayStation or Nintendo controllers
+  dropping out once Windows has been running for more than 10 days.
 
 
 1.2.7
