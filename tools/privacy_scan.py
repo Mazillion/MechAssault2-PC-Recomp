@@ -196,7 +196,7 @@ def scan_zip(path):
         for name in names:
             tmp.write_bytes(z.read(name))
             where = '%s!%s' % (Path(path).name, name)
-            hits += [(where, what) for _, what in scan([tmp], emails=False)]
+            hits += [(where, what) for _, what in scan([tmp], emails=False, names_in_paths_only=name.startswith('Setup/python/'))]      # as scan_payload
             more, n = scan_payload(tmp)
             hits += [(where + what_name[len(tmp.name):], what) for what_name, what in more]
             if n:

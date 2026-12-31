@@ -395,7 +395,7 @@ class Manifest(unittest.TestCase):
         dest = p['args'][p['args'].index('--dest') + 1]
         self.assertEqual(s['program'][0], dest[len('{install}/'):] + '/MechAssault 2.exe')   # tried first: Play starts the built game
         self.assertEqual(s['program'][1], 'MechAssault 2/MechAssault 2.exe')     # 1.2.0 rename: a setup made before it still plays
-        self.assertEqual(s['program'][2:], p['program'])                       # the file in the zip: the Developer tab finds it
+        self.assertEqual(s['program'][2:], ['Setup/python/pythonw.exe'])                       # the file in the zip: the Developer tab finds it
         self.assertEqual(s['env']['MA2_RECOMPLAUNCHER_DEST'], dest)
         self.assertFalse(any(k.upper().startswith('RECOMPLAUNCHER') for k in s['env']))
         src = (REPO / 'kit' / 'installer' / 'gui.py').read_text(encoding='utf-8')

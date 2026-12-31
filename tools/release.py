@@ -1224,12 +1224,12 @@ def st_grepbin(g):
     runtime = [k for k, v in files.items() if upstream(k, v)]
     blobs += [('packed ' + k, v) for k, v in files.items() if not upstream(k, v)]
     z = need_zip(g)
-    if z:                                         # the RecompLauncher zip's members (its installer is the exe above, byte for byte)
+    if z:                                         # the RecompLauncher zip's members, but for the files of the kit above (byte for byte)
         import zipfile
         with zipfile.ZipFile(z) as zf:
-            exe_sha = sha_file(exe)
+            same = {hashlib.sha256(v).hexdigest() for v in files.values()}
             blobs += [('%s!%s' % (z.name, m), zf.read(m)) for m in zf.namelist()
-                      if hashlib.sha256(zf.read(m)).hexdigest() != exe_sha]
+                      if hashlib.sha256(zf.read(m)).hexdigest() not in same]
     for name, data in blobs:
         n += 1
         low = data.lower()
@@ -2023,7 +2023,7 @@ STEPS = {                       # name: (function, modes, what it checks)
     'privacy_tree': (st_privacy_tree, 'task rc', 'tools/privacy_scan.py over the tree'),
     'privacy_bin': (st_privacy_bin, 'task rc', 'privacy_scan --binaries: installer (+ every packed file), the RecompLauncher zip (every member), stub, editor, helper'),
     'grepbin': (st_grepbin, 'task rc', 'configured words + profile path + user/PC name in every binary, packed file and zip member (ASCII, UTF-16)'),
-    'launcher_zip': (st_launcher_zip, 'task rc', 'the RecompLauncher zip: recomplauncher.json + the installer byte for byte, nothing else; '
+    'launcher_zip': (st_launcher_zip, 'task rc', 'the RecompLauncher zip: recomplauncher.json + the installer\'s kit as files, byte for byte, nothing else; '
                      'the profile parses (and passes the schema in recomplauncher_schema, when configured)'),
     'relay_packed': (st_relay_packed, 'task rc', 'the relay address from report.json is in the packed report.json and MA2 Report.exe; no staging or empty address'),
     'helper_build': (st_helper_build, 'task rc', 'the suites\' own report helper, built without any relay address'),

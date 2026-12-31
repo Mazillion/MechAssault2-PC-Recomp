@@ -318,8 +318,8 @@ class Shortcuts(Base):
 class Launcher(unittest.TestCase):
     def test_manifest(self):
         m = json.loads((REPO / 'recomplauncher.json').read_text(encoding='utf-8'))
-        self.assertEqual(m['prepare']['program'], [NEW])
-        self.assertEqual(m['start']['program'], ['MechAssault 2 Expanded/MechAssault 2.exe', 'MechAssault 2/MechAssault 2.exe', NEW])
+        self.assertEqual(m['prepare']['program'], ['Setup/python/python.exe'])       # 1.2.8: the kit as plain files
+        self.assertEqual(m['start']['program'], ['MechAssault 2 Expanded/MechAssault 2.exe', 'MechAssault 2/MechAssault 2.exe', 'Setup/python/pythonw.exe'])
         self.assertEqual(m['start']['env']['MA2_RECOMPLAUNCHER_DEST'], '{install}/MechAssault 2 Expanded')
         self.assertEqual(m['folders']['game'], [{'path': '{install}/MechAssault 2 Expanded'}])
         # 1.2.1 (owner: "the small fix is fine"): an install made before the rename keeps its Settings tab; the old folder is
@@ -341,12 +341,14 @@ class Launcher(unittest.TestCase):
             sys.path.pop(0)
         tmp = Path(tempfile.mkdtemp(prefix='ma2ren-zip-', dir=str(WORK / 'tmp')))
         try:
-            exe = tmp / NEW; exe.write_bytes(b'MZ' + os.urandom(64))
+            from test_launcher_plain import installer
+            exe = tmp / NEW; installer(exe, [('installer/a.py', os.urandom(64))])
             prof = (REPO / 'recomplauncher.json').read_text(encoding='utf-8')
             def zipped(name, text):
                 z = tmp / name
                 with zipfile.ZipFile(z, 'w') as zf:
-                    zf.writestr('recomplauncher.json', text); zf.write(exe, NEW)
+                    zf.writestr('recomplauncher.json', text)
+                    for n, b in build_release.setup_files(exe).items(): zf.writestr(n, b)
                 return z
             self.assertEqual(build_release.check_launcher_zip(zipped('good.zip', prof), exe), [])
             bad = prof.replace('"MA2_RECOMPLAUNCHER_DEST": "{install}/MechAssault 2 Expanded"', '"MA2_RECOMPLAUNCHER_DEST": "{install}/MechAssault 2"')

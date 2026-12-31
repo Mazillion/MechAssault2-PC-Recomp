@@ -12,8 +12,8 @@
     }
   ],
   "prepare": {
-    "program": ["MechAssault 2 Expanded Installer.exe"],
-    "args": ["--recomplauncher", "--xiso={input:game}", "--dest", "{install}/MechAssault 2 Expanded"],
+    "program": ["Setup/python/python.exe"],
+    "args": ["-E", "-B", "-s", "{install}/Setup/installer/launcher_start.py", "--recomplauncher", "--xiso={input:game}", "--dest", "{install}/MechAssault 2 Expanded"],
     "label": "Building the game from your disc (about 15 to 35 minutes)",
     "done": ["{install}/MechAssault 2 Expanded/MechAssault 2.exe", "{install}/MechAssault 2 Expanded/recomp-install.json"],
     "keeps_copy": true,
@@ -84,7 +84,7 @@
     ]
   },
   "start": {
-    "program": ["MechAssault 2 Expanded/MechAssault 2.exe", "MechAssault 2/MechAssault 2.exe", "MechAssault 2 Expanded Installer.exe"],
+    "program": ["MechAssault 2 Expanded/MechAssault 2.exe", "MechAssault 2/MechAssault 2.exe", "Setup/python/pythonw.exe"],
     "env": { "RECOMP_UPDATE_CHECK": "0", "MA2_RECOMPLAUNCHER_DEST": "{install}/MechAssault 2 Expanded" }
   },
   "folders": {

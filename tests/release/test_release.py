@@ -218,7 +218,10 @@ class LauncherZip(unittest.TestCase):
         import build_release
         self.br = build_release
         self.tmp = Path(tempfile.mkdtemp(prefix='ma2-zip-'))
-        self.exe = self.tmp / self.br.INSTALLER_EXE; self.exe.write_bytes(b'MZ' + b'installer bytes' * 1000)
+        sys.path.insert(0, str(REPO / 'tests' / 'installer'))
+        try: from test_launcher_plain import installer
+        finally: sys.path.pop(0)
+        self.exe = self.tmp / self.br.INSTALLER_EXE; installer(self.exe, [('installer/a.py', b'print(1)\n' * 1000), ('python/python.exe', b'MZ')])
         self.prof = REPO / 'recomplauncher.json'
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -228,8 +231,8 @@ class LauncherZip(unittest.TestCase):
         z = self.br.make_launcher_zip(self.exe, self.prof, self.tmp / 'a.zip', '2026.11.30')
         import zipfile
         with zipfile.ZipFile(z) as zf:
-            self.assertEqual(sorted(zf.namelist()), sorted([self.br.INSTALLER_EXE, 'recomplauncher.json']))
-            self.assertEqual(zf.read(self.br.INSTALLER_EXE), self.exe.read_bytes())
+            self.assertEqual(sorted(zf.namelist()), ['Setup/installer/a.py', 'Setup/kit.json', 'Setup/python/python.exe', 'recomplauncher.json'])
+            self.assertEqual(zf.read('Setup/installer/a.py'), b'print(1)\n' * 1000)
             self.assertEqual({i.date_time for i in zf.infolist()}, {(2026, 11, 30, 0, 0, 0)})
         again = self.br.make_launcher_zip(self.exe, self.prof, self.tmp / 'b.zip', '2026.11.30')
         self.assertEqual(z.read_bytes(), again.read_bytes())                        # same inputs, same zip
@@ -239,9 +242,9 @@ class LauncherZip(unittest.TestCase):
         import zipfile
         bad = self.tmp / 'bad.zip'
         with zipfile.ZipFile(bad, 'w') as zf:
-            zf.write(self.prof, 'recomplauncher.json'); zf.writestr(self.br.INSTALLER_EXE, b'other'); zf.writestr('pc_settings.ini', b'[Display]')
+            zf.write(self.prof, 'recomplauncher.json'); zf.writestr('Setup/installer/a.py', b'other'); zf.writestr(self.br.INSTALLER_EXE, b'packed twice'); zf.writestr('pc_settings.ini', b'[Display]')
         probs = ' | '.join(self.br.check_launcher_zip(bad, self.exe))
-        self.assertIn('members', probs); self.assertIn('pc_settings.ini', probs); self.assertIn('differs', probs)
+        self.assertIn('members', probs); self.assertIn('pc_settings.ini', probs); self.assertIn('1 files differ', probs); self.assertIn(self.br.INSTALLER_EXE, probs)
         self.assertTrue(self.br.check_launcher_zip(self.tmp / 'missing.zip', self.exe))
 
     def test_check_wants_a_start_program_the_zip_has(self):
@@ -250,7 +253,7 @@ class LauncherZip(unittest.TestCase):
         prof['start']['program'] = ['MechAssault 2/MechAssault 2.exe']             # preview 1: red in the Developer tab
         bad = self.tmp / 'nostart.zip'
         with zipfile.ZipFile(bad, 'w') as zf:
-            zf.writestr('recomplauncher.json', json.dumps(prof)); zf.write(self.exe, self.br.INSTALLER_EXE)
+            zf.writestr('recomplauncher.json', json.dumps(prof))
         self.assertIn('start.program must also list', ' | '.join(self.br.check_launcher_zip(bad, self.exe)))
 
     def test_broken_profile_stops_the_build(self):

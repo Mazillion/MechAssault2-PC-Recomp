@@ -13,7 +13,7 @@ tools/build_release.py.
 
   py -3.13 installer-exe/pack_installer.py     (or set MA2_PYTHON_HOME to the Python 3.13 folder to bundle)
 """
-import concurrent.futures, ctypes, fnmatch, hashlib, lzma, os, struct, sys, time
+import concurrent.futures, ctypes, fnmatch, hashlib, json, lzma, os, struct, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -85,6 +85,32 @@ def lzma_pack(data):
     if len(data) < 64: return 0, data
     packed = lzma.compress(data, format=lzma.FORMAT_ALONE, preset=9 | lzma.PRESET_EXTREME)
     return (2, packed) if len(packed) < len(data) else (0, data)
+
+def payload(exe):
+    """(kit id, {path: bytes}) of a finished installer: what its stub unpacks. LZMA kits only."""
+    data = Path(exe).read_bytes(); end = len(data) - 40
+    if data[-8:] != b'MA2KEND1': raise ValueError('%s: no kit at its end' % Path(exe).name)     # (a signed installer: read it before signing)
+    offset, size = struct.unpack_from('<QQ', data, end); ident = data[end + 16:end + 32].decode('ascii')
+    if data[offset:offset + 8] != b'MA2KIT01' or offset + size != end: raise ValueError('%s: damaged kit' % Path(exe).name)
+    at, rows, out = offset + 12, [], {}
+    for _ in range(struct.unpack_from('<I', data, offset + 8)[0]):
+        n = struct.unpack_from('<H', data, at)[0]; name = data[at + 2:at + 2 + n].decode('utf-8'); at += 2 + n
+        rows.append((name,) + struct.unpack_from('<QQB', data, at)); at += 17
+    for name, size, packed, method in rows:
+        blob = data[at:at + packed]; at += packed
+        if method not in (0, 2): raise ValueError('%s: %s is not packed with LZMA' % (Path(exe).name, name))
+        out[name] = blob if method == 0 else lzma.decompress(blob, format=lzma.FORMAT_ALONE)
+        if len(out[name]) != size: raise ValueError('%s: %s is damaged' % (Path(exe).name, name))
+    return ident, out
+
+
+def plain_kit(exe):
+    """{path: bytes} of Setup/ in RecompLauncher's zip: the kit of `exe`, file by file, and kit.json (its id, and size and SHA-256 of
+    every file; kit/installer/launcher_start.py and install.py kit_record read it)."""
+    ident, kit = payload(exe)
+    kit['kit.json'] = json.dumps({'kit_id': ident, 'files': {n: [len(b), hashlib.sha256(b).hexdigest()] for n, b in sorted(kit.items())}}, indent=0).encode('utf-8')
+    return kit
+
 
 def main():
     if not (PYTHON / 'python313.dll').is_file() or not (PYTHON / 'tcl').is_dir():

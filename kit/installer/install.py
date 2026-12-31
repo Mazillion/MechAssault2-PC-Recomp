@@ -63,7 +63,29 @@ os.environ.setdefault('MA2_INSTALLER_DIR', str(HERE))       # the Enhancer's set
 RELEASE = json.loads((HERE / 'data' / 'release.json').read_text(encoding='utf-8'))
 VERSION = RELEASE.get('date', 'dev')              # the release date string (KITSRC/VERSION line 2); install_relation compares it
 PUBLIC_VERSION = RELEASE.get('version', 'dev')    # the public version (KITSRC/VERSION line 1), e.g. 1.0.2
-KIT_ID = KIT.name.split('MA2RecompInstaller-', 1)[1] if KIT.name.startswith('MA2RecompInstaller-') else 'dev'
+def kit_record():
+    """(id, files) of this kit: the id from the folder the installer program unpacked it to (a folder of its own: files is None), or both
+    from kit.json in RecompLauncher's zip (1.2.8: the same id; launcher_start.py has compared every file with it)."""
+    if KIT.name.startswith('MA2RecompInstaller-'): return KIT.name.split('MA2RecompInstaller-', 1)[1], None
+    try: k = json.loads((KIT / 'kit.json').read_text(encoding='utf-8')); ident, names = k['kit_id'], {n.lower() for n in k['files']}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError): return 'dev', None
+    return (ident, names) if isinstance(ident, str) and re.fullmatch(r'[0-9a-f]{16}', ident) else ('dev', None)
+
+KIT_ID, KIT_FILES = kit_record()
+
+def kit_has(path):
+    """Is `path` one of the kit's own files? The launcher unpacks its zip into a folder that lives on: what else is in there (a leftover of
+    another version, a file of the player) is never compiled, run or installed. Always True outside the kit and for a kit without a list."""
+    if KIT_FILES is None: return True
+    try: return Path(path).relative_to(KIT).as_posix().lower() in KIT_FILES
+    except ValueError: return True
+
+def not_the_kits(folder, names):
+    """shutil.copytree's ignore: the files in a kit folder that are not the kit's, and folders with none of its files."""
+    if KIT_FILES is None or not (Path(folder) == KIT or KIT in Path(folder).parents): return set()
+    rel = Path(folder).relative_to(KIT).as_posix().lower() + '/'
+    return {n for n in names if rel + n.lower() not in KIT_FILES and not any(k.startswith(rel + n.lower() + '/') for k in KIT_FILES)}
+
 BUILD = KIT_ID[:8]
 
 def build_label():
@@ -1479,7 +1501,7 @@ def tree_hash(root, memo=True):
     files = []
     for dirpath, dirs, names in os.walk(root):
         dirs[:] = [d for d in dirs if d != '__pycache__']
-        files += [Path(dirpath) / n for n in names if not n.endswith('.pyc')]
+        files += [Path(dirpath) / n for n in names if not n.endswith('.pyc') and kit_has(Path(dirpath) / n)]
     h = hashlib.sha256()
     for p in sorted(files, key=lambda p: p.relative_to(root).as_posix()):
         rel = p.relative_to(root).as_posix()
@@ -1592,7 +1614,7 @@ def tree_files(root, prefix='', skip=()):
     """{prefix + relative path: file} for every file under `root`, top folders in `skip` left out."""
     root, out = Path(root), {}
     for p in root.rglob('*'):
-        if p.is_file():
+        if p.is_file() and kit_has(p):
             rel = p.relative_to(root).as_posix()
             if rel.split('/')[0] in skip: continue
             out[prefix + rel] = p
@@ -2620,8 +2642,8 @@ class Installer:
         tk = self.work / 'toolkit'
         if not (tk / 'tools').is_dir():
             clear_owned(tk, self.log)
-            shutil.copytree(KIT / 'toolkit' / 'tools', tk / 'tools')
-            shutil.copytree(KIT / 'toolkit' / 'templates', tk / 'templates')
+            shutil.copytree(KIT / 'toolkit' / 'tools', tk / 'tools', ignore=not_the_kits)
+            shutil.copytree(KIT / 'toolkit' / 'templates', tk / 'templates', ignore=not_the_kits)
         return tk
 
     def disc(self):
@@ -2787,7 +2809,7 @@ class Installer:
     def generate(self):
         bring = self.project() / 'bringup'
         clear_owned(bring, self.log)
-        shutil.copytree(KIT / 'source' / 'game' / 'bringup', bring)
+        shutil.copytree(KIT / 'source' / 'game' / 'bringup', bring, ignore=not_the_kits)
         (bring / 'originals').mkdir(); (bring / 'regression').mkdir()
         gen = self.project() / 'src' / 'recomp' / 'gen'
         for f in gen.glob('recomp_bringup*'): f.unlink()
@@ -2842,7 +2864,7 @@ class Installer:
         A kit that carries a copy whose files all check out (a maintainer's) uses that copy."""
         if getattr(self, '_ffmpeg', None): return self._ffmpeg
         kit_copy = KIT / 'source' / 'game' / 'vendor' / FFMPEG
-        if kit_copy.is_dir() and not ffmpeg_fetch.verify(kit_copy):
+        if KIT_FILES is None and kit_copy.is_dir() and not ffmpeg_fetch.verify(kit_copy):
             self._ffmpeg = kit_copy; return kit_copy
         exe = os.environ.get('MA2_INSTALLER_EXE')
         look = [self.dest] + ([Path(exe).parent] if exe else [])     # a zip downloaded on another PC
@@ -3105,8 +3127,8 @@ class Installer:
         else:
             if src.exists(): retry_io(lambda: _rmtree_owned(src), 'remove the earlier source copy', self.log)
             self.log('  copying the source tree')
-            shutil.copytree(KIT / 'source' / 'runtime', src / 'runtime')
-            shutil.copytree(KIT / 'source' / 'game', src / 'game', ignore=shutil.ignore_patterns('bringup'))
+            shutil.copytree(KIT / 'source' / 'runtime', src / 'runtime', ignore=not_the_kits)
+            shutil.copytree(KIT / 'source' / 'game', src / 'game', ignore=lambda d, names: not_the_kits(d, names) | {n for n in names if n == 'bringup'})
             if not (src / 'game' / 'vendor' / FFMPEG).is_dir(): shutil.copytree(ffmpeg, src / 'game' / 'vendor' / FFMPEG)
             gen = src / 'game' / 'src' / 'recomp' / 'gen'
             clear_owned(gen, self.log)                # (an empty folder: the packed kit has none)
@@ -3256,7 +3278,7 @@ class Installer:
             raise Stop('%s This usually means the disc image is damaged.' % e, 'disc')
         for n in ('shader-seed.pack', 'shader-levels.txt'):          # optional (D-7): without them the game compiles its shaders as it plays
             src = KIT / 'assets' / n
-            if src.is_file(): shutil.copy2(src, out / n)
+            if src.is_file() and kit_has(src): shutil.copy2(src, out / n)
             elif not self.shaders: self.log('  (%s is not part of this installer; the game builds its shaders as it plays)' % n)
         self.sound_params(out)
 
@@ -3320,7 +3342,7 @@ class Installer:
         lic = self.dest / 'Licenses'
         had_vulkan = (lic / 'Enhancer' / VULKAN_NOTICE).is_file()      # textures made through Vulkan earlier: their notice stays
         clear_owned(lic, self.log)
-        shutil.copytree(KIT / 'defaults' / 'Licenses', lic)
+        shutil.copytree(KIT / 'defaults' / 'Licenses', lic, ignore=not_the_kits)
         have_tex = any((self.dest / 'game_files' / 'texture_packs' / s / 'index.json').is_file() for s in ('2x', '4x'))
         have_vid = (self.dest / 'game_files' / 'Movie' / 'Enhanced' / '2x').is_dir()
         if have_tex or have_vid: self.install_enhancer_licenses(videos=have_vid, vulkan=had_vulkan and have_tex)
@@ -3329,10 +3351,10 @@ class Installer:
         else: self.log('  (the FFmpeg README is missing from the downloaded FFmpeg build)')
         self.install_docs()
         self.install_defaults_ini()
-        for f in sorted((KIT / 'editor').glob('*.exe')) if (KIT / 'editor').is_dir() else []:
+        for f in sorted(f for f in (KIT / 'editor').glob('*.exe') if kit_has(f)) if (KIT / 'editor').is_dir() else []:
             self.place(f, self.dest / f.name)          # MechAssault 2 Scenario Editor
             self.log('  %s' % f.name)
-        for f in sorted((KIT / 'report').glob('*.exe')) if (KIT / 'report').is_dir() else []:
+        for f in sorted(f for f in (KIT / 'report').glob('*.exe') if kit_has(f)) if (KIT / 'report').is_dir() else []:
             self.place(f, self.dest / f.name)          # 1.1.6: MA2 Report.exe (crash / freeze boxes, Report a problem)
             self.log('  %s' % f.name)
         if self.unchanged: self.log('  %d file(s) were already up to date and were left as they are' % self.unchanged)
@@ -3424,7 +3446,7 @@ class Installer:
             except OSError: pass
         if (src / 'Docs').is_dir():
             for f in sorted((src / 'Docs').rglob('*')):
-                if f.is_file(): copy_doc(f, self.dest / 'Docs' / f.relative_to(src / 'Docs'))
+                if f.is_file() and kit_has(f): copy_doc(f, self.dest / 'Docs' / f.relative_to(src / 'Docs'))
 
     def install_defaults_ini(self):
         """pc_settings.ini in the install folder holds the first-launch defaults (the game copies it to %LOCALAPPDATA% once).
@@ -3535,7 +3557,7 @@ class Installer:
         enh = self.work / 'enhancer'
         if not (enh / 'setup.py').is_file():
             clear_owned(enh, self.log)
-            shutil.copytree(KIT / 'enhancer', enh)
+            shutil.copytree(KIT / 'enhancer', enh, ignore=not_the_kits)
         if not hasattr(self, 'epy'): self.epy = enhancer_python()
         venv = enh / '.venv' / 'Scripts' / 'python.exe'
         if repair_venv_home(enh / '.venv' / 'pyvenv.cfg', Path(self.epy).parent): self.log('  the Enhancer environment pointed at a Python that is gone; repaired')
@@ -3573,7 +3595,7 @@ class Installer:
             dst.mkdir(parents=True, exist_ok=True)
             for f in sorted((KIT / 'enhancer' / 'LICENSES').glob('*')):
                 if f.name == VULKAN_NOTICE and not (vulkan or (dst / f.name).is_file()): continue
-                if f.is_file(): shutil.copy2(f, dst / f.name)
+                if f.is_file() and kit_has(f): shutil.copy2(f, dst / f.name)
             notice = KIT / 'enhancer' / 'FMV' / 'NOTICE.txt'
             if videos and notice.is_file(): shutil.copy2(notice, dst / 'FMV-NOTICE.txt')
         except OSError as e:

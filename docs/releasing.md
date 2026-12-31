@@ -101,15 +101,15 @@ Every release has two downloads, built together by `tools/build_release.py` into
 | File | For |
 |:--|:--|
 | `MechAssault 2 Expanded Installer.exe` | players who download the installer themselves. The release text, the README and every post point to it: the zip never replaces it (1.2.0 renamed it from `MechAssault 2 Recomp Installer.exe`; kit/installer/selfupdate.py ASSET is the one place the name is set) |
-| `MechAssault2-PC-Recomp-v<version>-Windows-x64.zip` | [RecompLauncher](https://recomplauncher.com), which installs and updates the game from our GitHub releases. It holds exactly two files: `recomplauncher.json` (from the top of the repository) and the same installer exe, byte for byte |
+| `MechAssault2-PC-Recomp-v<version>-Windows-x64.zip` | [RecompLauncher](https://recomplauncher.com), which installs and updates the game from our GitHub releases. It holds `recomplauncher.json` (from the top of the repository) and, under `Setup/`, the kit of the same installer as plain files, byte for byte, with `kit.json` (its kit id, and size and SHA-256 of every file). No installer program: until 1.2.7 the kit was packed twice and unpacked again to `%TEMP%` |
 
 RecompLauncher unpacks each new release over the player's install folder, then runs the setup step that
-`recomplauncher.json` names: the installer with `--recomplauncher`, which builds the game into
+`recomplauncher.json` names: the kit's own Python with `installer/launcher_start.py --recomplauncher` (it cleans the environment, compares every file with `Setup/kit.json`, stops when one is missing, cut off or from another version, and hands over to `install.py`, which builds only from the files listed there; after a successful setup the files of older kits go, as `Setup/kits/` lists them, and nothing else; the installer program an older zip left beside `Setup/` goes only when its SHA-256 is one we published), which builds the game into
 `MechAssault 2 Expanded\` inside that folder (`MechAssault 2\` before the 1.2.0 rename), updates it from the kept build, or does nothing when that version is already there.
 So the zip must never carry a `pc_settings.ini` or anything else a player changes; `build_release.py` and the gate's
 `launcher_zip` step refuse any other member. Keep `recomplauncher.json` in step with the game: a renamed settings key,
 exe or install file is renamed there too (`tests/installer/test_v118_launcher.py` checks the names it uses).
-`start.program` lists the built `MechAssault 2 Expanded/MechAssault 2.exe` first, the pre-rename `MechAssault 2/MechAssault 2.exe` second and the installer last: RecompLauncher plays the
+`start.program` lists the built `MechAssault 2 Expanded/MechAssault 2.exe` first, the pre-rename `MechAssault 2/MechAssault 2.exe` second and `Setup/python/pythonw.exe` last (`data/sitecustomize.py` then opens the installer window): RecompLauncher plays the
 first one that exists, and its Developer tab marks a profile red when none of them is in the release folder (the game exists
 only after setup). Started that way, the installer opens its window locked to the launcher's folder
 (`MA2_RECOMPLAUNCHER_DEST` in `start.env`). The setup option `installer_window` adds `--window`: the setup step shows the
@@ -141,7 +141,7 @@ manifests stay). The exit code is 0 when nothing failed.
 | privacy_tree | `tools/privacy_scan.py` over the tree |
 | privacy_bin | `privacy_scan.py --binaries`: the installer and every packed file, the RecompLauncher zip and every member, the stub, the editor, the helper |
 | grepbin | the configured words, the user-profile path and this PC's user and machine names in every binary, packed file and zip member (ASCII and UTF-16) |
-| launcher_zip | the RecompLauncher zip: exactly `recomplauncher.json` and the installer (byte for byte the built exe), no `pc_settings.ini`, a profile that parses and runs the installer (and passes RecompLauncher's schema when `recomplauncher_schema` is configured) |
+| launcher_zip | the RecompLauncher zip: exactly `recomplauncher.json` and the built installer's kit as files under `Setup/`, byte for byte, no `pc_settings.ini`, a profile that parses and starts them (and passes RecompLauncher's schema when `recomplauncher_schema` is configured) |
 | relay_packed | the address in `kit/installer/data/report.json` is in the packed `report.json` and `MA2 Report.exe`; no staging address, no empty `relay_url` |
 | helper_build | the tests' own report helper, built without any relay address (checked: none compiled in) |
 | suites | every `tests/installer/test_*.py` |

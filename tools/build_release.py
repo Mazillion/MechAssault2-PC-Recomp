@@ -54,28 +54,43 @@ def launcher_zip_name(version):
     return 'MechAssault2-PC-Recomp-v%s-Windows-x64.zip' % version
 
 
+SETUP = 'Setup/'                                    # 1.2.8: the kit as plain files in RecompLauncher's zip
+
+
+def setup_files(exe):
+    """{zip member: bytes} of the kit in `exe` (installer-exe/pack_installer.py plain_kit), under Setup/."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('ma2_pack_installer', REPO / 'installer-exe' / 'pack_installer.py')
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    return {SETUP + n: b for n, b in mod.plain_kit(exe).items()}
+
+
 def check_launcher_zip(path, exe):
-    """Problems with a RecompLauncher zip (empty list: fine): exactly recomplauncher.json and the installer at the top, the
-    installer byte for byte `exe`, and a profile that parses and runs that installer as its setup step."""
+    """Problems with a RecompLauncher zip (empty list: fine): exactly recomplauncher.json and the files of the kit in `exe`, byte for
+    byte and with its kit id, under Setup/; a profile that parses and starts them; no installer program (it would be packed twice)."""
     probs = []
     try:
+        want = setup_files(exe)
         with zipfile.ZipFile(path) as z:
             names = z.namelist()
-            if sorted(names) != sorted([LAUNCHER_JSON, INSTALLER_EXE]):
-                probs.append('members %r, expected exactly %r' % (names, [LAUNCHER_JSON, INSTALLER_EXE]))
-            if any(Path(n).name.lower() == 'pc_settings.ini' for n in names):
+            odd = sorted(set(names) - set(want) - {LAUNCHER_JSON}); gone = sorted(({LAUNCHER_JSON} | set(want)) - set(names))
+            if odd or gone or len(names) != len(set(names)):
+                probs.append('members: %d not expected %r, %d missing %r' % (len(odd), odd[:5], len(gone), gone[:5]))
+            if any(Path(n).name.lower() == 'pc_settings.ini' and not n.startswith(SETUP) for n in names):
                 probs.append("a pc_settings.ini is in the zip: every update would replace the player's settings")
-            if INSTALLER_EXE in names and hashlib.sha256(z.read(INSTALLER_EXE)).hexdigest() != sha(exe):
-                probs.append('the installer in the zip differs from %s' % Path(exe).name)
+            other = [n for n in names if n in want and z.read(n) != want[n]]
+            if other: probs.append('%d files differ from the kit in %s: %r' % (len(other), Path(exe).name, other[:5]))
             if LAUNCHER_JSON in names:
                 prof = json.loads(z.read(LAUNCHER_JSON).decode('utf-8'))
                 if prof.get('format') != 1:
                     probs.append('recomplauncher.json: format must be 1')
-                if (prof.get('prepare') or {}).get('program') != [INSTALLER_EXE]:
-                    probs.append('recomplauncher.json: prepare.program must be [%r]' % INSTALLER_EXE)
-                if INSTALLER_EXE not in ((prof.get('start') or {}).get('program') or []):      # 1.2.0: a file the zip has
-                    probs.append("recomplauncher.json: start.program must also list %r (the built game is not in the zip: "
-                                 "without a file of the release there, RecompLauncher's Developer tab shows a red problem)" % INSTALLER_EXE)
+                if (prof.get('prepare') or {}).get('program') != [SETUP + 'python/python.exe'] or \
+                   '{install}/' + SETUP + 'installer/launcher_start.py' not in ((prof.get('prepare') or {}).get('args') or []):
+                    probs.append('recomplauncher.json: prepare must run %spython/python.exe with installer/launcher_start.py' % SETUP)
+                last = ((prof.get('start') or {}).get('program') or [None])[-1]                # 1.2.0: a file the zip has
+                if last != SETUP + 'python/pythonw.exe':
+                    probs.append("recomplauncher.json: start.program must also list '%spython/pythonw.exe' last (the built game is not in the zip: "
+                                 "without a file of the release there, RecompLauncher's Developer tab shows a red problem)" % SETUP)
                 args = (prof.get('prepare') or {}).get('args') or []          # 1.2.0 rename: one game folder everywhere
                 dest = args[args.index('--dest') + 1] if '--dest' in args[:-1] else None
                 start = prof.get('start') or {}
@@ -96,17 +111,16 @@ def check_launcher_zip(path, exe):
 
 
 def make_launcher_zip(exe, profile, out, date):
-    """`out`: the profile and the installer, every member dated the release date (the same inputs give the same zip).
+    """`out`: the profile and the kit of `exe` as plain files, every member dated the release date (the same inputs give the same zip).
     `date` is VERSION line 2 (YYYY.MM.DD). Stops the build when the result fails check_launcher_zip."""
     json.loads(Path(profile).read_text(encoding='utf-8'))          # a broken profile stops the build here, not on a player's PC
     when = tuple(int(x) for x in date.split('.')[:3]) + (0, 0, 0)
     tmp = Path(str(out) + '.tmp')
     with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for src, name in ((profile, LAUNCHER_JSON), (exe, INSTALLER_EXE)):
+        for name, data in [(LAUNCHER_JSON, Path(profile).read_bytes())] + sorted(setup_files(exe).items()):
             info = zipfile.ZipInfo(name, when)
             info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
-            with open(src, 'rb') as f, z.open(info, 'w') as dst:
-                shutil.copyfileobj(f, dst, 1 << 20)
+            z.writestr(info, data)
     probs = check_launcher_zip(tmp, exe)
     if probs:
         tmp.unlink()
@@ -272,7 +286,7 @@ def main():
     for old in DIST.glob(launcher_zip_name('*')):
         old.unlink()                              # (an earlier version's zip is not this release's)
     zpath = make_launcher_zip(out, REPO / LAUNCHER_JSON, DIST / launcher_zip_name(version), date)
-    print('%s: %s and %s' % (zpath.name, LAUNCHER_JSON, out.name))
+    print('%s: %s and the kit of %s as files under %s' % (zpath.name, LAUNCHER_JSON, out.name, SETUP))
 
     step('7 check')
     run([sys.executable, str(REPO / 'tools' / 'privacy_scan.py'), '--binaries', str(out), str(zpath),
