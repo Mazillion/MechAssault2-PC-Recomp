@@ -30,6 +30,26 @@ CLOSED = 'http://127.0.0.1:9'           # nothing listens there (connection refu
 boom = lambda *a, **k: (_ for _ in ()).throw(RuntimeError('injected fault'))
 
 
+class ReleaseNotes(unittest.TestCase):
+    def test_full_release_notes_and_bounded_answer(self):
+        def check(body):
+            with mock.patch.object(selfupdate, 'enabled', return_value=True), \
+                 mock.patch.object(selfupdate, 'relay_base', return_value='https://example.invalid'), \
+                 mock.patch.object(selfupdate, '_opener') as opener:
+                reply = io.BytesIO(body)
+                opener.return_value.open.return_value = reply
+                return selfupdate.check('1.1.7')
+
+        release = dict(ok=True, latest='1.1.8', size=selfupdate.MIN_BYTES, sha256='a' * 64, asset=selfupdate.ASSET)
+        for notes in ('x' * 4500, '\u65e5' * 6000):
+            body = json.dumps(dict(release, notes=notes), ensure_ascii=True).encode('ascii')
+            self.assertTrue(check(body)['ok'])
+        # Padding is valid JSON whitespace. Only the byte cap can reject the extra byte.
+        limit = 64 * 1024
+        self.assertTrue(check(body.ljust(limit))['ok'])
+        self.assertFalse(check(body.ljust(limit + 1))['ok'])
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='ma2ux-su-', dir=str(WORK / 'tmp')))
