@@ -208,7 +208,7 @@ def build_tools_args_without_redist(args):
 
 class Stop(Exception):
     """A problem the user can act on; the message says what. `kind` picks the wizard's failure advice:
-    cancelled, disk_full, compiler, build_failed, access_denied, network, ffmpeg_mismatch, disc, gpu, out_of_memory, unexpected,
+    cancelled, disk_full, compiler, build_failed, compiler_crash (1.2.8: the compiler itself crashed), access_denied, network, ffmpeg_mismatch, disc, gpu, out_of_memory, unexpected,
     compile_error (the compiler or linker named the error), folder (1.2.1: the install folder can't be used as it is now, e.g. files
     arrived in it after the window checked it: the window goes back to Setup with its folder notice), and extras (the game is installed; only optional content failed or was cancelled; `cause` is the original kind)."""
     def __init__(self, message, kind='unexpected', code=None, cause=None):
@@ -365,11 +365,25 @@ def write_lowmem_cmake(path, units):
     lines += ['endfunction()', 'cmake_language(DEFER CALL _ma2_lowmem_apply)', '']
     write_whole(path, '\n'.join(lines))
 
+# 1.2.8 (report TOPJMO): Microsoft's compiler or linker itself crashed (C1001 / LNK1000, or Ninja's exit code is a crash code such as
+# an access violation), and no file has a real error beside it: not an error in the game's code. Installer.build retries it.
+CRASH_CODES = {0xC0000005, 0xC000001D, 0xC0000094, 0xC0000096, 0xC00000FD, 0xC0000374, 0xC0000409, 0xC0000006, 0x80000003}
+CRASH_LINE = re.compile(r'\b(?:fatal )?error (?:C1001|LNK1000)\b')
+NINJA_FAILED = re.compile(r'^\s*FAILED: \[code=(-?\d+)\]')
+OTHER_ERROR = re.compile(r'\b(?:fatal )?error (?!C1001\b|LNK1000\b)(?:LNK|C|RC|CVT)\d{4}\b')
+
+def compiler_crashed(tail):
+    def code(line):
+        m = NINJA_FAILED.match(line)
+        return bool(m) and int(m.group(1)) & 0xFFFFFFFF in CRASH_CODES
+    return (any(CRASH_LINE.search(l) or code(l) for l in tail or ()) and not any(OTHER_ERROR.search(l) for l in tail or ()))
+
 def classify(tail, title=''):
     """The failure kind for a failed tool, from the end of its output: numeric codes first, then English words."""
     text = '\n'.join(tail)
     for kind, pattern in CODE_KINDS:
         if re.search(pattern, text) and not (kind == 'network' and 'CMake + Ninja' in title): return kind
+    if compiler_crashed(tail): return 'compiler_crash'
     if re.search(r'(?i)C1060|LNK1102|out of (heap )?memory|not enough memory|std::bad_alloc', text): return 'out_of_memory'
     if re.search(r'(?i)no space left|not enough space on the disk|There is not enough space|disk full|C1083.*write|LNK1106', text): return 'disk_full'
     if re.search(r'(?i)access is denied|PermissionError|LNK1104|LNK1168|being used by another process|error C1041|Errno 13|WinError 5', text): return 'access_denied'
@@ -3111,6 +3125,7 @@ class Installer:
         env['PATH'] = str(Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')) /
                           'Microsoft Visual Studio' / 'Installer') + os.pathsep + env.get('PATH', '')
         for v in BUILD_ENV_DROP: env.pop(v, None)
+        crashes = 0                                # 1.2.8: compiler crashes retried with fewer parallel compiles
         oom = None                                 # the out-of-memory stop the low-memory retries started from (1.1.4 stopped there)
         while True:
             script = root / 'build.cmd'
@@ -3170,6 +3185,13 @@ class Installer:
                 except Exception: again = False
                 if again:
                     oom = oom or e                     # the lightest settings ran short too: waited for free memory; build again
+                    continue
+                if e.kind == 'compiler_crash' and crashes < 2:
+                    # Microsoft's compiler itself crashed: the same build again with fewer parallel compiles (half, then one).
+                    crashes += 1; jobs = max(1, jobs // 2) if crashes == 1 else 1
+                    self.log('  RECOVERY: the compiler crashed; building again with %d parallel compile(s), keeping the finished files' % jobs)
+                    self.event('recovery', 'compiler crash: build again with %d job(s)' % jobs)
+                    self.on_status('taking longer: building more slowly after a compiler crash')
                     continue
                 if e.kind == 'out_of_memory' and jobs > 1:
                     # Out of memory: the same build again with fewer parallel compiles (half, then one); finished objects are kept.

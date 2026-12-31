@@ -76,6 +76,9 @@ FAILED = {
     'build_failed': ('Building the game didn\'t finish', 'Something stopped the build. Your progress is saved, so try again.'),
     'compile_error': ('Building the game failed', 'The C++ tools reported an error. If the install folder\'s name has unusual characters, '
                       'choose a simple one such as C:\\Games\\MechAssault 2 Expanded. Otherwise try again.'),
+    'compiler_crash': ('Microsoft\'s compiler crashed', 'Microsoft\'s compiler itself crashed; it is not an error in the game\'s code. '
+                       'Restart the PC, then press Try again (finished files are kept). If it happens again, repair the Build Tools in the '
+                       'Visual Studio Installer.'),          # 1.2.8 (report TOPJMO)
     'access_denied': ('Windows or your antivirus blocked a file', 'If your antivirus reported a threat in the install folder and you trust '
                       'this game, restore the file from its protection history, then try again.'),
     'out_of_memory': ('This PC ran out of memory', 'Close other programs, especially web browsers and Discord.'

@@ -74,6 +74,9 @@ FAILURES = {
     'compile_error': ('Compiling the game failed.', 'The compiler or linker reported an error (below, and in the log). If the install folder\'s '
                       'name has commas, brackets or other unusual characters, install to a simple folder such as C:\\Games\\MechAssault 2 Expanded. '
                       'Otherwise try Resume once; if it fails again, {report}.'),
+    'compiler_crash': ('Microsoft\'s compiler crashed.', 'Microsoft\'s compiler itself crashed; it is not an error in the game\'s code. '
+                       'Restart the PC, then press Resume (finished files are kept). If it happens again, repair the Build Tools in the '
+                       'Visual Studio Installer.'),          # 1.2.8 (report TOPJMO)
     'access_denied': ('Windows or your antivirus blocked a file.', 'If your antivirus reported a threat in this folder, restore the file or '
                       'allow the folder, then Resume. Controlled Folder Access can also cause this.'),
     'out_of_memory': ('The PC ran out of memory while compiling.', 'Close other programs (web browsers, Discord),'
