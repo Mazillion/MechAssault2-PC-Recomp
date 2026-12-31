@@ -1087,6 +1087,16 @@ class Uninstall(unittest.TestCase):
         self.assertTrue((self.docs / 'MechAssault 2' / 'Scenarios' / 'mine.ma2map').is_file(), 'Documents\\MechAssault 2\\Scenarios is never deleted')
         self.assertIn('were deleted', res['text'])
 
+    def test_settings_line_follows_the_settings_folder(self):
+        # 1.2.8: a file left in the game folder said "settings and saves were kept" although they were deleted
+        from unittest import mock
+        d, _ = self.make_install()
+        with mock.patch.object(install, 'later_for_running_copy', lambda dest, failed, log: [(str(dest / 'MechAssault 2.exe'), 'in use')]):
+            res = install.uninstall(d, True, log=lambda s: None)
+        self.assertFalse((self.local / 'MechAssault2').exists())
+        self.assertIn('Not everything could be deleted', res['text'])
+        self.assertIn('settings and saves were deleted', res['text']); self.assertNotIn('were kept', res['text'])
+
     def test_build_tools_sentence_only_when_we_installed_them(self):
         d, _ = self.make_install(); install.mark_build_tools_installed()
         inst = install.Installer(None, d, log=lambda s: None); inst.remember_install()                         # keeps the flag

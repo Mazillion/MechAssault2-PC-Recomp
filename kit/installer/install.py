@@ -1028,13 +1028,16 @@ def _uninstall(dest, delete_user_data=False, log=print):
         log('  removing your settings and saves in %s' % local)
         n = len(failed); safe_rmtree(local, failed)
         if len(failed) == n: removed.append(str(local))
+        local_failed = len(failed) > n
     lines = []
     if failed:
         shown = '; '.join('%s (%s)' % f for f in failed[:3])
         lines.append('Not everything could be deleted: %s. Close MechAssault 2 and the Scenario Editor (and anything using the folder), then run Uninstall again.' % shown)
     else:
         lines.append('MechAssault 2 was removed from %s.' % dest)
-    lines.append('Your settings and saves were %s.' % ('deleted' if plan['user_data'] is not None and not failed else 'kept in %s' % local))
+    if plan['user_data'] is None: lines.append('Your settings and saves were kept in %s.' % local)
+    elif local_failed: lines.append('Your settings and saves were partly deleted; what is left is in %s.' % local)
+    else: lines.append('Your settings and saves were deleted.')
     lines.append('Your own scenarios in %s were not touched.' % scenarios_dir())
     if build_tools:
         lines.append("Microsoft's C++ Build Tools were installed by this installer and are not removed. Remove them in Windows Settings > Apps if you no longer need them.")
