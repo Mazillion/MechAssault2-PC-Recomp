@@ -335,7 +335,7 @@ class App:
         win = tk.Toplevel(self.root); win.title(TITLE); win.configure(bg=C['bg']); win.transient(self.root); win.resizable(False, False)
         S = self.t.S; wipe = tk.BooleanVar(value=False); answer = {'go': False}
         self.t.label(win, 'Uninstall MechAssault 2 from %s?' % precheck.short(dest, 60), 'h2', 'text', bg='bg', wraplength=S(520), justify='left').pack(anchor='w', padx=S(20), pady=(S(16), S(6)))
-        self.t.label(win, 'This deletes the game folder, its Desktop and Start-menu shortcuts and the shader and route caches. Your own scenarios in Documents\\MechAssault 2\\Scenarios are never deleted.',
+        self.t.label(win, 'This deletes the game folder, its Desktop and Start-menu shortcuts and the shader and route caches. Your own scenarios in Documents\\MechAssault 2\\Scenarios are never deleted, nor are files you added to the game folder yourself.',
                      'body', 'muted', bg='bg', wraplength=S(520), justify='left').pack(anchor='w', padx=S(20))
         ttk.Checkbutton(win, text='Also delete my settings and saves', variable=wipe).pack(anchor='w', padx=S(20), pady=(S(10), S(4)))
         row = tk.Frame(win, bg=C['bg']); row.pack(anchor='e', padx=S(20), pady=(S(8), S(16)))

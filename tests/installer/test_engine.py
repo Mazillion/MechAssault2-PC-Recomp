@@ -1097,6 +1097,17 @@ class Uninstall(unittest.TestCase):
         self.assertIn('Not everything could be deleted', res['text'])
         self.assertIn('settings and saves were deleted', res['text']); self.assertNotIn('were kept', res['text'])
 
+    def test_uninstall_keeps_the_players_own_files(self):
+        # 1.2.8: Uninstall deleted everything in the install folder, also the player's own backups and notes
+        d, _ = self.make_install()
+        for f in ('my backup.zip', 'Mods/notes.txt', '_previous/old.bin', '_work/state.json', 'pc_settings.ini', 'game.log'):
+            (d / f).parent.mkdir(parents=True, exist_ok=True); (d / f).write_text('x')
+        res = install.uninstall(d, False, log=lambda s: None)
+        self.assertEqual(res['failed'], [])
+        self.assertEqual(sorted(p.name for p in d.iterdir()), ['Mods', 'my backup.zip'])
+        self.assertTrue((d / 'Mods' / 'notes.txt').is_file())
+        self.assertIn('were kept in %s: ' % d, res['text']); self.assertIn('my backup.zip', res['text'])
+
     def test_build_tools_sentence_only_when_we_installed_them(self):
         d, _ = self.make_install(); install.mark_build_tools_installed()
         inst = install.Installer(None, d, log=lambda s: None); inst.remember_install()                         # keeps the flag

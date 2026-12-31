@@ -2484,7 +2484,7 @@ class App:
         cv.create_rectangle(0, 0, dp(self.W), dp(self.H), fill=P['panel'], outline='', tags='s')
         self.T(40, 22, 'UNINSTALL', 'h1s')
         self.T(40, 62, 'Removes the game folder, its shortcuts and its caches. This can\'t be undone. Your own scenarios in '
-                       'Documents\\MechAssault 2\\Scenarios are never deleted.', 'body', 'text', width=780)
+                       'Documents\\MechAssault 2\\Scenarios are never deleted, nor are files you added to the game folder yourself.', 'body', 'text', width=780)
         self.wipe = getattr(self, 'wipe', False)
         dl, dc = self.drive_line()
         self.row(120, 'Installed in', short_path(self.dest, 52), '', 'muted', None, first=True)

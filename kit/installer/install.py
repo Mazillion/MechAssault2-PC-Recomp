@@ -918,9 +918,24 @@ def _is_link(path):
     except OSError:
         return False
 
-def safe_rmtree(path, failed):
+# 1.2.8: the top-level names in an install folder that the installer or the game itself writes. Uninstall keeps every other top-level
+# entry (the player's own files); keeping one by mistake leaves a harmless file behind.
+OWN_NAMES = frozenset(n.casefold() for n in (
+    'game_files', 'pc_assets', 'Docs', 'Licenses', '_work', 'recomp-install.json', 'recomp-manifest.json', 'disc-manifest.json',
+    'README.txt', 'Controls.txt', 'PC_CONTROLS.md', 'NOTICE.txt', 'FMV-NOTICE.txt', 'FFmpeg-README.txt', 'pc_settings.ini',
+    'pc_settings.default.ini'))
+OWN_SUFFIXES = ('.exe', '.dll', '.pdb', '.log', '.new', '.old', '.tmp')
+
+def is_own_entry(name):
+    """True when a top-level entry of the install folder is ours by name (see OWN_NAMES)."""
+    n = name.casefold()
+    return (n in OWN_NAMES or n.startswith('_previous') or n.endswith(OWN_SUFFIXES)
+            or (n.startswith('pc_settings') and n.endswith('.ini')))
+
+def safe_rmtree(path, failed, keep=None):
     """Delete a folder tree. Links and junctions inside it are removed as links (what they point to is never touched).
-    Anything that cannot be deleted is appended to `failed` as (path, reason); the rest is still deleted."""
+    Anything that cannot be deleted is appended to `failed` as (path, reason); the rest is still deleted. With `keep` (a list), top-level
+    entries that are not ours by name (is_own_entry) are left in place and listed in `keep`, and the folder itself stays."""
     path = Path(path)
     try:
         entries = list(os.scandir(path))
@@ -928,6 +943,8 @@ def safe_rmtree(path, failed):
         failed.append((str(path), e.strerror or str(e))); return
     for entry in entries:
         p = entry.path
+        if keep is not None and not is_own_entry(entry.name):
+            keep.append(p); continue
         try:
             if _is_link(p):
                 try: os.unlink(p)
@@ -940,6 +957,7 @@ def safe_rmtree(path, failed):
                     os.chmod(p, 0o700); os.unlink(p)
         except OSError as e:
             failed.append((str(p), e.strerror or str(e)))
+    if keep: return
     try:
         os.rmdir(path)
     except OSError as e:
@@ -1007,11 +1025,11 @@ def _uninstall(dest, delete_user_data=False, log=print):
         except OSError as e:
             failed.append((str(lnk), e.strerror or str(e)))
     log('  removing the install folder %s' % dest)
-    before = len(failed)
-    safe_rmtree(dest, failed)
+    before, kept = len(failed), []
+    safe_rmtree(dest, failed, keep=kept)
     try: failed[before:] = later_for_running_copy(dest, failed[before:], log)    # 1.1.7: Uninstall started from the installer copy in it
     except Exception as e: log('  (%s)' % e)
-    if len(failed) == before: removed.append(str(dest))
+    if len(failed) == before and not kept: removed.append(str(dest))
     if plan.get('build') is not None:
         log('  removing %s' % plan['build'])
         if remove_build_folder(plan['build'], owner=dest): removed.append(str(plan['build']))
@@ -1035,6 +1053,9 @@ def _uninstall(dest, delete_user_data=False, log=print):
         lines.append('Not everything could be deleted: %s. Close MechAssault 2 and the Scenario Editor (and anything using the folder), then run Uninstall again.' % shown)
     else:
         lines.append('MechAssault 2 was removed from %s.' % dest)
+    if kept:
+        names = ', '.join(Path(k).name for k in kept[:5]) + (' and %d more' % (len(kept) - 5) if len(kept) > 5 else '')
+        lines.append('Files that are not part of the game were kept in %s: %s.' % (dest, names))
     if plan['user_data'] is None: lines.append('Your settings and saves were kept in %s.' % local)
     elif local_failed: lines.append('Your settings and saves were partly deleted; what is left is in %s.' % local)
     else: lines.append('Your settings and saves were deleted.')
@@ -1043,7 +1064,7 @@ def _uninstall(dest, delete_user_data=False, log=print):
         lines.append("Microsoft's C++ Build Tools were installed by this installer and are not removed. Remove them in Windows Settings > Apps if you no longer need them.")
     text = '\n'.join(lines)
     for line in lines: log(line)
-    return {'removed': removed, 'failed': failed, 'text': text}
+    return {'removed': removed, 'failed': failed, 'kept': kept, 'text': text}
 
 def running_copy(dest):
     """1.1.7: the installer copy in `dest` when THIS installer runs from it (the Start menu's Update MechAssault 2), else None."""
