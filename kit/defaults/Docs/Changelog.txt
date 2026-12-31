@@ -22,6 +22,9 @@ You have version {{VERSION}} (build {{BUILD}}).
 - If your antivirus blocks one of its files, the installer now asks
   you to keep the antivirus on and shows how to check that your copy
   is the published one.
+- When you play through RecompLauncher, running its setup again now
+  puts back a missing file such as MA2 Report.exe instead of saying
+  the game is already built.
 - A problem report now only leaves your PC when the button you press
   says Send. Before, a report you saved could be sent too.
 - When Microsoft's compiler itself crashes during the install, the
