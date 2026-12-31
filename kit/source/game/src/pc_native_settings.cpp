@@ -523,6 +523,8 @@ static const int REPORT_BOX=1,REPORT_SEND=7,REPORT_BACK=8;
 struct ReportOutcome{bool saved=false,ok=false;std::wstring id,cause,message,folder;};
 static std::atomic<int> report_state{0};        // 0 typing, 1 sending, 2 outcome ready (report_outcome)
 static std::atomic<int> report_can_send{-1};    // the helper has a relay address (1), saves only (0), not known yet (-1)
+static std::atomic<bool> report_probing{false};  // 1.2.8: one --can-send at a time (a second could change the answer under a drawn Save)
+static std::atomic<int> report_shown_send{0};   // 1.2.8: the button's label as last drawn: Send (1) or Save (0); the click does that
 static ReportOutcome report_outcome;           // written by the worker before report_state=2, read by the game thread after
 static bool report_shown_outcome;
 static std::wstring report_from_utf8(const std::string &u){if(u.empty())return L"";int n=MultiByteToWideChar(CP_UTF8,0,u.c_str(),(int)u.size(),nullptr,0);
@@ -545,6 +547,7 @@ static DWORD report_run(const std::wstring &args,DWORD timeout_ms,DWORD *exit_co
 static DWORD WINAPI report_probe_thread(LPVOID){
     DWORD code=3;report_can_send=report_run(L"--can-send",15000,&code)==1&&code==0?1:0;
     fprintf(stderr,"[REPORT] sending %s\n",report_can_send?"set up":"not set up in this build: Save only");
+    report_probing=false;
     return 0;
 }
 static void report_copy(const std::wstring &text){
@@ -594,7 +597,7 @@ static DWORD WINAPI report_send_thread(LPVOID){
 }
 static void report_send(){
     if(report_state==1)return;
-    report_words=report_text;report_words_send=report_can_send!=0;   // exactly what the button read (line ~1407: Save only at 0)
+    report_words=report_text;report_words_send=report_shown_send==1;   // 1.2.8: exactly the label last drawn (REPORT_SEND row)
     while(!report_words.empty()&&iswspace(report_words.back()))report_words.pop_back();
     report_state=1;report_shown_outcome=false;
     fprintf(stderr,"[REPORT] in-game report: sending (%zu characters typed)\n",report_words.size());
@@ -1353,7 +1356,9 @@ static bool report_cursor_on(){return (GetTickCount()/530)%2==0;}
 static void report_enter(int from){
     page=5;report_from=from;selection=REPORT_BOX;page_dirty=true;
     if(report_state==2&&report_shown_outcome){report_state=0;}
-    if(report_can_send<0){HANDLE t=CreateThread(nullptr,0,report_probe_thread,nullptr,0,nullptr);if(t)CloseHandle(t);else report_can_send=1;}
+    bool idle=false;
+    if(report_can_send<0&&report_probing.compare_exchange_strong(idle,true)){   // 1.2.8: never a second probe while one runs
+        HANDLE t=CreateThread(nullptr,0,report_probe_thread,nullptr,0,nullptr);if(t)CloseHandle(t);else{report_can_send=1;report_probing=false;}}
     fprintf(stderr,"[REPORT] in-game report page opened (from %s)\n",from<0?"the pause menu":"Audio settings");
 }
 static bool report_row_valid(int row){
@@ -1404,7 +1409,8 @@ static std::wstring report_row_text(int row){
     case 6:return ma2_text(MA2_T_REPORT_PRIVATE);
     case REPORT_SEND:
         if(report_state==1)return ma2_text(MA2_T_REPORT_SENDING);
-        return marker(row)+ma2_text(report_can_send==0?MA2_T_REPORT_SAVE:MA2_T_REPORT_SEND);
+        {const bool send=report_can_send!=0;report_shown_send=send?1:0;   // 1.2.8: what the player sees is what the click does
+        return marker(row)+ma2_text(send?MA2_T_REPORT_SEND:MA2_T_REPORT_SAVE);}
     case REPORT_BACK:return marker(row)+ma2_text(MA2_T_BACK);
     // 1.1.6 (owner): a report is most useful right after the problem (the logs cover the last 3 sessions, a bot match
     // recording only its last minutes: MA2 Report.exe keeps the newest blocks that fit under the 20 MB report limit).

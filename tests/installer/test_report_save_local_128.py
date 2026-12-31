@@ -25,11 +25,24 @@ class SaveStaysLocal(unittest.TestCase):
         self.assertNotRegex(body, r'run_report\(g_relay\[0\] != 0,')
 
     def test_game_passes_save_unless_button_said_send(self):
-        self.assertIn('report_words_send=report_can_send!=0;', GAME)   # the same condition as the button's label below
+        self.assertIn('report_words_send=report_shown_send==1;', GAME)  # the label as last drawn, not a fresh read of the check
+        self.assertNotIn('report_words_send=report_can_send', GAME)
         self.assertRegex(GAME, r'report_words_send\?L"--game":L"--game-save"')
         self.assertNotIn('args=L"--game --kind manual', GAME)
-        # the button's label and the decision use the same flag
-        self.assertIn('report_can_send==0?MA2_T_REPORT_SAVE:MA2_T_REPORT_SEND', GAME)
+        # the drawn label records itself; Save until a label saying Send was drawn
+        self.assertIn('const bool send=report_can_send!=0;report_shown_send=send?1:0;', GAME)
+        self.assertIn('ma2_text(send?MA2_T_REPORT_SEND:MA2_T_REPORT_SAVE)', GAME)
+        self.assertIn('static std::atomic<int> report_shown_send{0};', GAME)
+
+    def test_one_capability_check_at_a_time(self):
+        # 1.2.8 (second read): reopening the page during a check started a second one, whose late "yes" could turn a drawn Save into
+        # a send. Only one runs; it clears the flag when done, and a thread that can't start clears it too.
+        self.assertIn('report_probing.compare_exchange_strong(idle,true)', GAME)
+        self.assertEqual(GAME.count('CreateThread(nullptr,0,report_probe_thread'), 1)
+        probe = GAME[GAME.index('static DWORD WINAPI report_probe_thread('):]
+        probe = probe[:probe.index('\n}')]
+        self.assertIn('report_probing=false;', probe)
+        self.assertIn('else{report_can_send=1;report_probing=false;}', GAME)
 
 
 if __name__ == '__main__':
