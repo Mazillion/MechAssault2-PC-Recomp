@@ -91,5 +91,33 @@ class Isolation(unittest.TestCase):
             del isolate.BLOCKED[n:]                                # expected refusals: not reported at exit
 
 
+    def test_the_hook_refuses_writes_in_the_real_install_folder(self):
+        """1.2.8: a test that reaches precheck.default_install_folder() unpatched probes C:\\Games with a file made and deleted, which
+        changed that folder's date (12-31). Every write there, and a build folder or probe in a real root, is refused first."""
+        import tempfile
+        n = len(isolate.BLOCKED)
+        try:
+            scratch = tempfile.mkdtemp(prefix='isolate-protect-', dir=str(HERE.parent / 'tmp'))
+            isolate.protect(scratch)                               # the hook fires in this process: a harmless folder of our own
+            with self.assertRaises(PermissionError):
+                open(os.path.join(scratch, 'x.txt'), 'w')
+            self.assertEqual(os.listdir(scratch), [])
+            sys.path.insert(0, str(REPO / 'kit' / 'installer'))
+            import precheck
+            self.assertFalse(precheck.can_write(scratch))
+            self.assertEqual(os.listdir(scratch), [])
+            drive = isolate._DRIVES[0]
+            for p, want in ((drive + '\\Games', True), (drive + '\\Games\\MechAssault 2 Expanded\\x', True),
+                            (drive.lower() + '\\games\\.ma2probe1', True), (drive + '\\MA2RecompBuild-ab', True),
+                            (os.path.join(os.environ.get('ProgramData') or 'C:\\ProgramData', 'MA2RecompBuild-1', 'owner.txt'), True),
+                            (drive + '\\other.txt', False), (drive + '\\GamesX', False), (scratch + 'x', False)):
+                self.assertEqual(isolate.inside_protected(p), want, p)
+            folder = precheck.default_install_folder()             # the real C:\\Games probe is refused: the isolated fallback
+            self.assertFalse(isolate.inside_protected(folder), folder)
+            self.assertTrue(folder.startswith(os.environ['LOCALAPPDATA']), folder)
+        finally:
+            del isolate.BLOCKED[n:]                                # expected refusals: not reported at exit
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
