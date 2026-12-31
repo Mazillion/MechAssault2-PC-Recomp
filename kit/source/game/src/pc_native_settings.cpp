@@ -556,6 +556,7 @@ static void report_copy(const std::wstring &text){
     CloseClipboard();
 }
 static std::wstring report_words;   // handed to the worker (written before it starts)
+static bool report_words_send=false;   // the button read Send when pressed; otherwise the helper only saves (--game-save)
 static DWORD WINAPI report_send_thread(LPVOID){
     ReportOutcome o;
     // The newest [HEALTH] line goes into the log the report carries (printed by the APU thread within a frame).
@@ -569,7 +570,7 @@ static DWORD WINAPI report_send_thread(LPVOID){
     if(f!=INVALID_HANDLE_VALUE){DWORD w=0;WriteFile(f,words.data(),(DWORD)words.size(),&w,nullptr);CloseHandle(f);}
     wchar_t log[MAX_PATH]=L"";ma2_report_log_path(log,MAX_PATH);
     wchar_t ini[MAX_PATH]=L"";MultiByteToWideChar(CP_ACP,0,ini_path,-1,ini,MAX_PATH);
-    std::wstring args=L"--game --kind manual --text-file \""+text_file+L"\" --result \""+result_file+L"\"";
+    std::wstring args=std::wstring(report_words_send?L"--game":L"--game-save")+L" --kind manual --text-file \""+text_file+L"\" --result \""+result_file+L"\"";
     if(log[0])args+=L" --log \""+std::wstring(log)+L"\"";
     if(ini[0])args+=L" --ini \""+std::wstring(ini)+L"\"";
     DWORD code=2,ran=report_run(args,180000,&code);
@@ -593,7 +594,7 @@ static DWORD WINAPI report_send_thread(LPVOID){
 }
 static void report_send(){
     if(report_state==1)return;
-    report_words=report_text;
+    report_words=report_text;report_words_send=report_can_send!=0;   // exactly what the button read (line ~1407: Save only at 0)
     while(!report_words.empty()&&iswspace(report_words.back()))report_words.pop_back();
     report_state=1;report_shown_outcome=false;
     fprintf(stderr,"[REPORT] in-game report: sending (%zu characters typed)\n",report_words.size());

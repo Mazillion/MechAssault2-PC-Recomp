@@ -1811,7 +1811,7 @@ static void result_line(Buf *b, const char *key, const char *value) {
     for (const char *p = value; *p; p++) buf_addc(b, *p == '\n' || *p == '\r' ? ' ' : *p);
     buf_addc(b, '\n');
 }
-static int run_game_mode(const wchar_t *text_file, const wchar_t *result_file) {
+static int run_game_mode(const wchar_t *text_file, const wchar_t *result_file, int send_it) {
     if (text_file[0]) {
         Buf t = { 0 };
         if (read_file(text_file, &t, 0, NULL) && t.p) {
@@ -1821,7 +1821,7 @@ static int run_game_mode(const wchar_t *text_file, const wchar_t *result_file) {
         buf_free(&t);
     }
     SetEnvironmentVariableW(L"MA2_REPORT_FROM_GAME", L"1");
-    Outcome o; run_report(g_relay[0] != 0, &o);
+    Outcome o; run_report(send_it && g_relay[0] != 0, &o);   // --game-save: the player pressed Save, nothing leaves the PC
     Buf r = { 0 };
     char where[MAX_PATH * 3] = "";
     if (o.saved) folder_of(o.zip, where, sizeof where);
@@ -1862,6 +1862,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         else if (!wcscmp(a, L"--failure") && i + 1 < argc) w2u(argv[++i], g.failure, sizeof g.failure);
         else if (!wcscmp(a, L"--kind") && i + 1 < argc) { char k[16]; w2u(argv[++i], k, sizeof k); if (!strcmp(k, "crash") || !strcmp(k, "hang") || !strcmp(k, "manual")) strcpy(g.kind, k); }
         else if (!wcscmp(a, L"--game")) game = 1;
+        else if (!wcscmp(a, L"--game-save")) game = 2;
         else if (!wcscmp(a, L"--text-file") && i + 1 < argc) wcsncpy(text_file, argv[++i], MAX_PATH - 1);
         else if (!wcscmp(a, L"--result") && i + 1 < argc) wcsncpy(result_file, argv[++i], MAX_PATH - 1);
         else if (!wcscmp(a, L"--can-send")) can_send = 1;
@@ -1880,6 +1881,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     if (replies) return run_replies(result_file);
     if (seen_n) return run_seen(conv_id, seen_n);
     if (answer) return run_answer(conv_id, text_file, attach, result_file);
-    if (game) return run_game_mode(text_file, result_file);
+    if (game) return run_game_mode(text_file, result_file, game == 1);
     return run_window();
 }

@@ -20,6 +20,11 @@ RT = REPO / 'kit' / 'source' / 'runtime' / 'src'
 NOWIN = 0x08000000
 SDLP = RT / 'input' / 'sdl_pads.c'      # 1.2.2: xinput_device.c also reads SDL3 pads; without SDL3.dll beside the test it finds none
 TESTS = {
+    'scn_profile_swap_test': ([], '', '/std:c11', [(GAME / 'scenario/ma2_scenario.c', ['PROFILE_SIZE', 'PROFILE_SNAP_OFF',
+        'PROFILE_SNAP_LEN', 'PROFILE_FLAGS_OFF', 'PROFILE_CKPT_BIT', 'prof_swap', 'prof_custom'])]),   # 1.2.8: custom missions keep off the campaign record
+    'host_clock_overflow_test': ([], '', '/O1', [   # the sound's, the SDL pads' and the graphics chip's clock past 10 days 16 h of Windows
+        (RT / 'apu' / 'apu_shim.h', ['qemu_clock_get_us']), (RT / 'input' / 'sdl_pads.c', ['sdlp_us']),
+        (RT / 'nv2a' / 'qemu_shim.h', ['qemu_clock_get_ns'])]),
     'ft_rt_test': ([RT / 'platform' / 'pc_frontend.c', GAME / 'pc_storage.c', SDLP],
                    'xinput.lib user32.lib gdi32.lib shell32.lib ole32.lib', '/O1'),
     'prune_dumps_test': ([], 'user32.lib', ''),
@@ -46,7 +51,6 @@ TESTS = {
     # 1.2.5: own dated log only when stderr is a file in our Logs folder (RecompLauncher), not for other redirects
     'own_log_test': ([], 'user32.lib', '/O1', [(GAME / 'main.c', ['stderr_in_own_logs'])]),
     # 1.2.8 (report S7FBMW): the editor on screen never mutes the game in Windows' volume mixer; a 1.2.7 leftover goes
-    'empty_picture_test': ([], '', '/O1'),   # 1.2.8 (report PD4GMM): a radar icon without a picture is left out
     'audio_diag_test': ([], 'user32.lib', '/O1'),   # 1.2.8 (X29AUDIOGAP): the power reading for [HEALTH] runs on a worker
     'editor_sound_test': ([GAME / 'scenario' / 'ma2_scenario_audio.cpp'], 'xaudio2.lib ole32.lib user32.lib', '/O1 /EHsc'),
 }

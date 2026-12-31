@@ -1798,14 +1798,39 @@ void ma2_scn_resource_path(uint32_t buf)
 #define VA_CHECKPOINT_NAME 0x0050E844u
 #define PROFILE_SIZE       0x11Cu
 #define PROFILE_SNAP_OFF   0x60u
-#define PROFILE_SNAP_LEN   0x40u   /* +0x60..+0x9F: destinations, +0x90 difficulty, +0x98 checkpoint (ma2_probe_campaign) */
+#define PROFILE_SNAP_LEN   (PROFILE_SIZE - PROFILE_SNAP_OFF)   /* missions, +0x90 difficulty, +0x94/+0x98 checkpoint, +0x9C..+0xF3 the 'Mech carried on */
+#define PROFILE_FLAGS_OFF  0x5Cu   /* bit 0 Invert, bit 1 Vibration: the player's; */
+#define PROFILE_CKPT_BIT   4u      /* ... bit 2: the campaign has a checkpoint */
 #define SCN_UI_BASE        0x00FFFF00u   /* fixed UI strings */
 
 static int g_custom;
 static uint8_t g_intro_seen;
-static uint8_t g_prof_snap[4][PROFILE_SNAP_LEN];
+static uint8_t g_prof_snap[4][PROFILE_SNAP_LEN];   /* the campaign part of each pilot while the mode is on */
+static uint32_t g_prof_ckpt[4];                    /* its checkpoint mark */
 static uint32_t g_fmt_saved, g_fmt_guest;
 extern uint32_t xbox_HeapAlloc(uint32_t size, uint32_t align);
+
+/* The campaign part in the record (+0x60 to its end, and the checkpoint mark) and the one that is out change places. */
+static void prof_swap(uint32_t rec, uint32_t p)
+{
+    for (uint32_t i = 0; i < PROFILE_SNAP_LEN; i++) {
+        const uint8_t in = MEM8(rec + PROFILE_SNAP_OFF + i);
+        MEM8(rec + PROFILE_SNAP_OFF + i) = g_prof_snap[p][i];
+        g_prof_snap[p][i] = in;
+    }
+    const uint32_t flags = MEM32(rec + PROFILE_FLAGS_OFF);
+    MEM32(rec + PROFILE_FLAGS_OFF) = (flags & ~PROFILE_CKPT_BIT) | g_prof_ckpt[p];
+    g_prof_ckpt[p] = flags & PROFILE_CKPT_BIT;
+}
+
+/* Custom missions for the pilot in slot p, up to entry `highest`. Coming in, the campaign part goes out whole and a new
+ * pilot's empty one comes in, so no 'Mech, upgrade or checkpoint crosses either way (ma2_scn_custom_leave swaps back). */
+static void prof_custom(uint32_t rec, uint32_t p, uint32_t highest, int coming_in)
+{
+    if (coming_in) { memset(g_prof_snap[p], 0, PROFILE_SNAP_LEN); g_prof_ckpt[p] = 0; prof_swap(rec, p); }
+    for (uint32_t d = 0; d < 3; d++) { MEM32(rec + 0x60 + d * 12) = 0; MEM32(rec + 0x64 + d * 12) = highest; }   /* current, highest unlocked */
+    MEM32(rec + 0x90) = 0;
+}
 
 static int swap_string(uint32_t obj, const char *from, const char *to)
 {
@@ -1837,12 +1862,7 @@ static int harvest_campaign_enter(void)
 {
     uint32_t prof = profiles();
     if (!prof) { fprintf(stderr, "[SEED-HARVEST] no profile table\n"); return 1; }
-    for (uint32_t p = 0; p < 4; p++) {
-        uint32_t rec = prof + p * PROFILE_SIZE;
-        if (!g_custom) for (uint32_t i = 0; i < PROFILE_SNAP_LEN; i++) g_prof_snap[p][i] = MEM8(rec + PROFILE_SNAP_OFF + i);
-        for (uint32_t d = 0; d < 3; d++) { MEM32(rec + 0x60 + d * 12) = 0; MEM32(rec + 0x64 + d * 12) = 200u; }
-        MEM32(rec + 0x90) = 0;
-    }
+    for (uint32_t p = 0; p < 4; p++) prof_custom(prof + p * PROFILE_SIZE, p, 200u, !g_custom);
     if (!g_custom) {
         int a = swap_string(VA_SAVE_NAME, "MASave.sav", "MAScns.sav");
         int b = swap_string(VA_CHECKPOINT_NAME, "MASaveGame.wdf", "MAScnsGame.wdf");
@@ -1879,17 +1899,9 @@ int ma2_scn_custom_enter(void)
             snprintf(made, sizeof(made), "%s", g_camp_name);
         }
     }
-    for (uint32_t p = 0; p < 4; p++) {
-        uint32_t rec = prof + p * PROFILE_SIZE;
-        if (!again) for (uint32_t i = 0; i < PROFILE_SNAP_LEN; i++) g_prof_snap[p][i] = MEM8(rec + PROFILE_SNAP_OFF + i);
-        for (uint32_t d = 0; d < 3; d++) {
-            MEM32(rec + 0x60 + d * 12) = 0;                          /* current destination */
-            /* highest unlocked; at least 1, or a one-mission campaign skips the picker (and the
-             * Editor button on it) and starts the mission at once */
-            MEM32(rec + 0x64 + d * 12) = (uint32_t)(g_nmission > 1 ? g_nmission - 1 : 1);
-        }
-        MEM32(rec + 0x90) = 0;
-    }
+    /* highest unlocked: at least 1, or a one-mission campaign skips the picker (and the Editor button on it) and starts
+     * the mission at once */
+    for (uint32_t p = 0; p < 4; p++) prof_custom(prof + p * PROFILE_SIZE, p, (uint32_t)(g_nmission > 1 ? g_nmission - 1 : 1), !again);
     if (again) {
         MEM32(VA_CAMPAIGN_FMT) = g_fmt_guest;
         logf_("custom mode refreshed: %d missions (%s)", g_nmission, g_camp_name);
@@ -1911,8 +1923,7 @@ void ma2_scn_custom_leave(void)
     if (!g_custom) return;
     uint32_t prof = profiles();
     if (prof)
-        for (uint32_t p = 0; p < 4; p++)
-            for (uint32_t i = 0; i < PROFILE_SNAP_LEN; i++) MEM8(prof + p * PROFILE_SIZE + PROFILE_SNAP_OFF + i) = g_prof_snap[p][i];
+        for (uint32_t p = 0; p < 4; p++) prof_swap(prof + p * PROFILE_SIZE, p);
     swap_string(VA_SAVE_NAME, "MAScns.sav", "MASave.sav");
     swap_string(VA_CHECKPOINT_NAME, "MAScnsGame.wdf", "MASaveGame.wdf");
     MEM32(VA_CAMPAIGN_FMT) = g_fmt_saved;

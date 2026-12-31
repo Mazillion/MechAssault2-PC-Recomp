@@ -48,7 +48,9 @@ static inline int64_t qemu_clock_get_us(int type) {
     LARGE_INTEGER freq, count;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&count);
-    return (int64_t)(count.QuadPart * 1000000LL / freq.QuadPart);
+    /* Whole seconds and the rest apart: the counter runs from the start of Windows, and count * 1000000 left 64 bits after
+     * 10 days 16 h at 10 MHz (the time jumped back 21 days and the sound stopped for good). */
+    return (int64_t)(count.QuadPart / freq.QuadPart * 1000000LL + count.QuadPart % freq.QuadPart * 1000000LL / freq.QuadPart);
 }
 #endif
 

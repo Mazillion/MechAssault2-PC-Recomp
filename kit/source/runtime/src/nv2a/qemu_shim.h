@@ -375,7 +375,8 @@ static inline int64_t qemu_clock_get_ns(int type) {
     LARGE_INTEGER freq, count;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&count);
-    return (int64_t)(count.QuadPart * 1000000000LL / freq.QuadPart);
+    /* whole seconds and the rest apart: count * 1000000000 left 64 bits after 15 minutes of Windows at 10 MHz */
+    return (int64_t)(count.QuadPart / freq.QuadPart * 1000000000LL + count.QuadPart % freq.QuadPart * 1000000000LL / freq.QuadPart);
 }
 #define QEMU_CLOCK_VIRTUAL 0
 
