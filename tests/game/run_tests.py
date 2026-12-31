@@ -45,6 +45,8 @@ TESTS = {
     'draw_distance_test': ([GAME / 'pc_draw_distance.c'], '', '/O1'),
     # 1.2.5: own dated log only when stderr is a file in our Logs folder (RecompLauncher), not for other redirects
     'own_log_test': ([], 'user32.lib', '/O1', [(GAME / 'main.c', ['stderr_in_own_logs'])]),
+    # 1.2.8 (report S7FBMW): the editor on screen never mutes the game in Windows' volume mixer; a 1.2.7 leftover goes
+    'editor_sound_test': ([GAME / 'scenario' / 'ma2_scenario_audio.cpp'], 'xaudio2.lib ole32.lib user32.lib', '/O1 /EHsc'),
 }
 
 
@@ -128,7 +130,9 @@ def main():
         link = [x for x in spec[3:] if isinstance(x, str)]       # extra /link options
         for slices in (x for x in spec[3:] if isinstance(x, list)):
             (out / (name + '_slice.inc')).write_text(''.join(make_slice(s, n) for s, n in slices), encoding='utf-8')
-        src = [str(REPO / 'tests' / 'game' / (name + '.c'))] + [str(p) for p in extra]
+        test = REPO / 'tests' / 'game' / (name + '.c')
+        if not test.is_file(): test = test.with_suffix('.cpp')   # 1.2.8: a C++ test (editor_sound_test)
+        src = [str(test)] + [str(p) for p in extra]
         cl = 'cl /nologo %s /W3 /D_CRT_SECURE_NO_WARNINGS /I "%s" /I "%s" /I "%s" %s %s /Fo"%s\\\\" /Fe"%s"' % (
             opt, GAME, RT, out, ' '.join('"%s"' % s for s in src), libs, out, out / (name + '.exe'))
         if link:

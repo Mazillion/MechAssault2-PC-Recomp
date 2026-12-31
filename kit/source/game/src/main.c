@@ -248,6 +248,24 @@ static int pc_setting(const char *ini, const char *section, const char *key,
     return used_fallback;
 }
 
+/* 1.2.8 (report S7FBMW): up to 1.2.7 the game muted itself in Windows' volume mixer while its Scenario Editor was open.
+ * Windows keeps that mute, so a crash or a shutdown in the editor left the game silent at every start. Once per settings
+ * file, and only where the editor was opened before (its settings lie beside these): that mute goes. A later one is the
+ * player's own and stays. */
+static void editor_mute_once(const char *ini)
+{
+    extern void ma2_scn_audio_unmute(void);   /* scenario/ma2_scenario_audio.cpp */
+    char editor[PC_PATH_BYTES];
+    char *cut;
+    if (GetPrivateProfileIntA("Internal", "EditorMuteCleared", 0, ini)) return;
+    WritePrivateProfileStringA("Internal", "EditorMuteCleared", "1", ini);
+    snprintf(editor, sizeof editor, "%s", ini);
+    cut = strrchr(editor, '\\');
+    if (!cut || (size_t)(cut - editor) + 20 > sizeof editor) return;
+    snprintf(cut + 1, sizeof editor - (size_t)(cut + 1 - editor), "%s", "ScenarioEditor.ini");
+    if (GetFileAttributesA(editor) != INVALID_FILE_ATTRIBUTES) ma2_scn_audio_unmute();
+}
+
 static void configure_pc(void)
 {
     char exe_dir[PC_PATH_BYTES], ini[PC_PATH_BYTES], layout[24];
@@ -273,6 +291,7 @@ static void configure_pc(void)
         snprintf(ini,sizeof(ini),"%s",defaults_ini);
     snprintf(g_pc_switch_ini_path, sizeof(g_pc_switch_ini_path), "%s", ini);
     pc_switch_ini = pc_switch_ini_read;
+    editor_mute_once(ini);
 
     if (!getenv("RECOMP_PB_EXEC")) _putenv_s("RECOMP_PB_EXEC", "1");
     if (!getenv("RECOMP_GPU")) _putenv_s("RECOMP_GPU", "d3d11");

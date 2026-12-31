@@ -23,6 +23,7 @@ std::mutex g_lock;
 IXAudio2 *g_xa;
 IXAudio2MasteringVoice *g_master;
 bool g_failed;
+bool g_editor;   // 1.2.8: the Scenario Editor is on screen, clips play at volume 0
 struct Playing { IXAudio2SourceVoice *voice; uint32_t cue; };
 std::vector<Playing> g_playing;
 
@@ -101,7 +102,7 @@ extern "C" int ma2_scn_audio_play(uint32_t cue)
     }
     int volume = ma2_pc_ini_get_int("Audio", "Volume", 100);
     if (volume < 0) volume = 0; if (volume > 100) volume = 100;
-    voice->SetVolume((float)volume / 100.0f);
+    voice->SetVolume(g_editor ? 0.0f : (float)volume / 100.0f);
     XAUDIO2_BUFFER buffer{};
     buffer.AudioBytes = bytes; buffer.pAudioData = pcm; buffer.Flags = XAUDIO2_END_OF_STREAM;
     if (FAILED(voice->SubmitSourceBuffer(&buffer)) || FAILED(voice->Start(0))) {
@@ -114,38 +115,55 @@ extern "C" int ma2_scn_audio_play(uint32_t cue)
     return 1;
 }
 
-// While the Scenario Editor opened from Custom Scenarios is up, the game's own sound (menu music
-// from the APU, clips above) is muted at the Windows mixer: every audio session of this process on
-// the default output device (ISimpleAudioVolume), restored on return.
-#include <mmdeviceapi.h>
-#include <audiopolicy.h>
+// While the Scenario Editor opened from Custom Scenarios is on screen, the game makes no sound: its own output ramps to 0
+// (apu_core.c) and the clips above play at volume 0. Up to 1.2.7 this was a mute in Windows' volume mixer. Windows keeps that
+// one for the next start, so a crash or a shutdown in the editor left the game silent for good (report S7FBMW).
+extern "C" void mcpx_apu_set_editor(int on_screen);
 extern "C" void ma2_scn_audio_mute_process(int mute)
 {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    IMMDeviceEnumerator *en = nullptr; IMMDevice *dev = nullptr; IAudioSessionManager2 *mgr = nullptr;
-    IAudioSessionEnumerator *list = nullptr;
-    int n = 0, done = 0;
+    mcpx_apu_set_editor(mute);
+    std::lock_guard<std::mutex> guard(g_lock);
+    g_editor = mute != 0;
+    int volume = ma2_pc_ini_get_int("Audio", "Volume", 100);
+    if (volume < 0) volume = 0; if (volume > 100) volume = 100;
+    for (auto &p : g_playing) p.voice->SetVolume(g_editor ? 0.0f : (float)volume / 100.0f);
+    fprintf(stderr, "[SCENARIO] editor: game sound %s\n", mute ? "off" : "on");
+}
+
+// Takes such a leftover mute away, on every output (the mute went to the one in use at that moment). main.c calls it once.
+#include <mmdeviceapi.h>
+#include <audiopolicy.h>
+static int unmute_outputs()
+{
+    IMMDeviceEnumerator *en = nullptr; IMMDeviceCollection *all = nullptr;
+    UINT n = 0; int freed = 0;
     if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), (void **)&en)) &&
-        SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, eConsole, &dev)) &&
-        SUCCEEDED(dev->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, (void **)&mgr)) &&
-        SUCCEEDED(mgr->GetSessionEnumerator(&list)) && SUCCEEDED(list->GetCount(&n))) {
-        for (int i = 0; i < n; i++) {
-            IAudioSessionControl *c = nullptr; IAudioSessionControl2 *c2 = nullptr; ISimpleAudioVolume *v = nullptr;
-            DWORD pid = 0;
-            if (SUCCEEDED(list->GetSession(i, &c)) && SUCCEEDED(c->QueryInterface(__uuidof(IAudioSessionControl2), (void **)&c2)) &&
-                SUCCEEDED(c2->GetProcessId(&pid)) && pid == GetCurrentProcessId() &&
-                SUCCEEDED(c->QueryInterface(__uuidof(ISimpleAudioVolume), (void **)&v))) {
-                v->SetMute(mute ? TRUE : FALSE, nullptr);
-                done++;
-            }
-            if (v) v->Release();
-            if (c2) c2->Release();
-            if (c) c->Release();
+        SUCCEEDED(en->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &all))) all->GetCount(&n);
+    for (UINT i = 0; i < n; i++) {
+        IMMDevice *dev = nullptr; IAudioSessionManager *mgr = nullptr; ISimpleAudioVolume *v = nullptr;
+        BOOL muted = FALSE;
+        if (SUCCEEDED(all->Item(i, &dev)) &&
+            SUCCEEDED(dev->Activate(__uuidof(IAudioSessionManager), CLSCTX_ALL, nullptr, (void **)&mgr)) &&
+            SUCCEEDED(mgr->GetSimpleAudioVolume(nullptr, FALSE, &v)) && SUCCEEDED(v->GetMute(&muted))) {
+            if (muted && SUCCEEDED(v->SetMute(FALSE, nullptr))) freed++;
         }
+        if (v) v->Release();
+        if (mgr) mgr->Release();
+        if (dev) dev->Release();
     }
-    if (list) list->Release();
-    if (mgr) mgr->Release();
-    if (dev) dev->Release();
+    if (all) all->Release();
     if (en) en->Release();
-    fprintf(stderr, "[SCENARIO] editor: game sound %s (%d session(s))\n", mute ? "muted" : "restored", done);
+    return freed;
+}
+static DWORD WINAPI unmute_thread(LPVOID)
+{
+    int freed = 0;
+    if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) { freed = unmute_outputs(); CoUninitialize(); }
+    if (freed) fprintf(stderr, "[AUDIO] the game was muted in Windows' volume mixer, left behind by the Scenario Editor: muted no more (%d output(s))\n", freed);
+    return 0;
+}
+extern "C" void ma2_scn_audio_unmute(void)
+{
+    HANDLE t = CreateThread(nullptr, 0, unmute_thread, nullptr, 0, nullptr);
+    if (t) CloseHandle(t);
 }

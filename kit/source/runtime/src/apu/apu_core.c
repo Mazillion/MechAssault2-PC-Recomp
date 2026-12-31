@@ -383,6 +383,13 @@ void mcpx_apu_set_background(int background)
     if (InterlockedExchange(&g_apu_background, background ? 1 : 0) != (background ? 1 : 0))
         fprintf(stderr, "[AUDIO] %s\n", background ? "window in background: muted" : "window has focus: sound on");
 }
+/* 1.2.8: 1 while the game's Scenario Editor is on screen: the same ramp to 0, whatever window has the focus and whatever [Audio]
+ * MuteInBackground says. Never Windows' own mute, which Windows keeps for the next start. */
+static volatile LONG g_apu_editor;
+void mcpx_apu_set_editor(int on_screen)
+{
+    InterlockedExchange(&g_apu_editor, on_screen ? 1 : 0);
+}
 /* 1 while mcpx_apu_hold holds the frame thread (the hidden game while its in-game editor is on screen). */
 static volatile LONG g_apu_hold;
 /* On Linux, waveOut* are inert stubs from win32_compat.h: the APU's
@@ -531,7 +538,7 @@ void mcpx_apu_prepare_output_frame(MCPXAPUState *d, int16_t out[256][2])
     mixer_render(out, 256);
     /* A live volume change ramps over 27 ms to avoid a discontinuity. */
     static float gain=-1.0f;
-    float target=(g_apu_background?0:pc_setting_get(PC_VOLUME,volume))/100.0f;   /* W-10 mute in background */
+    float target=(g_apu_background||g_apu_editor?0:pc_setting_get(PC_VOLUME,volume))/100.0f;   /* W-10 mute in background */
     if(gain<0)gain=target;
     for(int i=0;i<256;i++) {
         float difference=target-gain;
