@@ -6,12 +6,12 @@ You have version {{VERSION}} (build {{BUILD}}).
 
 1.2.8
 -----
-- Fixed a crash in mission 10 while the radar was drawn.
+- Fixed a crash in mission 10 of the campaign.
+- Fixed a short drop in the sound about once a minute on some PCs.
 - Fixed the game staying silent after the scenario editor closed
   unexpectedly. Windows kept the game muted in its volume mixer, and
   1.2.8 takes that leftover mute away once. While the editor is open
   the game now fades its own sound out instead.
-- Fixed a short drop in the sound about once a minute on some PCs.
 - Playing a custom mission no longer changes your campaign pilot. The
   'Mech, armour, upgrades, paint and checkpoint from a custom mission
   stayed with the pilot in the campaign.
@@ -22,15 +22,13 @@ You have version {{VERSION}} (build {{BUILD}}).
 - When Report a problem shows Save instead of Send, the report now
   stays on your PC.
 - When Microsoft's compiler itself crashes during the install, the
-  installer builds again with fewer files at once, keeping the
-  finished ones, and says what to do if it keeps happening.
+  installer builds again with fewer files at once and says what to do
+  if it keeps happening.
 - When Microsoft's Build Tools stop with error 1603 because the Visual
   C++ runtime on the PC is damaged, the installer tries once more
   without that part, which the game doesn't need.
 - Sound and PlayStation or Nintendo controllers no longer stop after
   Windows has been running for more than 10 days.
-- The installer's update check no longer misses an update with long
-  release notes.
 
 
 1.2.7
