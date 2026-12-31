@@ -30,7 +30,8 @@ class PowerThrottle(unittest.TestCase):
         self.assertIn(r'"[POWER] %s cpus=%u\n", txt',(RT / 'platform' / 'pc_cpu_topo.c').read_text(encoding='utf-8'))
         health = (RT / 'apu' / 'apu_core.c').read_text(encoding='utf-8')
         self.assertIn('nvs=%ld %s', health)
-        self.assertIn('pc_power_state_read(&pw)', health)
+        self.assertIn('apu_diag_power(power, sizeof power)', health)       # 1.2.8: read by a worker once a minute (no sound gap)
+        self.assertIn('pc_power_state_read(&sample)', (RT / 'apu' / 'apu_diag.h').read_text(encoding='utf-8'))
         header = (RT / 'platform' / 'pc_power_state.h').read_bytes().decode('ascii')
         self.assertNotIn('PowerReadFriendlyName', header)                 # a plan's own name can carry any text: never read
 
