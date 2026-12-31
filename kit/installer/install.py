@@ -208,7 +208,7 @@ def build_tools_args_without_redist(args):
 
 class Stop(Exception):
     """A problem the user can act on; the message says what. `kind` picks the wizard's failure advice:
-    cancelled, disk_full, compiler, build_failed, access_denied, network, ffmpeg_mismatch, disc, gpu, out_of_memory, unexpected,
+    cancelled, disk_full, compiler, build_failed, compiler_crash (1.2.8: the compiler itself crashed), access_denied, network, ffmpeg_mismatch, disc, gpu, out_of_memory, unexpected,
     compile_error (the compiler or linker named the error), folder (1.2.1: the install folder can't be used as it is now, e.g. files
     arrived in it after the window checked it: the window goes back to Setup with its folder notice), and extras (the game is installed; only optional content failed or was cancelled; `cause` is the original kind)."""
     def __init__(self, message, kind='unexpected', code=None, cause=None):
@@ -365,11 +365,25 @@ def write_lowmem_cmake(path, units):
     lines += ['endfunction()', 'cmake_language(DEFER CALL _ma2_lowmem_apply)', '']
     write_whole(path, '\n'.join(lines))
 
+# 1.2.8 (report TOPJMO): Microsoft's compiler or linker itself crashed (C1001 / LNK1000, or Ninja's exit code is a crash code such as
+# an access violation), and no file has a real error beside it: not an error in the game's code. Installer.build retries it.
+CRASH_CODES = {0xC0000005, 0xC000001D, 0xC0000094, 0xC0000096, 0xC00000FD, 0xC0000374, 0xC0000409, 0xC0000006, 0x80000003}
+CRASH_LINE = re.compile(r'\b(?:fatal )?error (?:C1001|LNK1000)\b')
+NINJA_FAILED = re.compile(r'^\s*FAILED: \[code=(-?\d+)\]')
+OTHER_ERROR = re.compile(r'\b(?:fatal )?error (?!C1001\b|LNK1000\b)(?:LNK|C|RC|CVT)\d{4}\b')
+
+def compiler_crashed(tail):
+    def code(line):
+        m = NINJA_FAILED.match(line)
+        return bool(m) and int(m.group(1)) & 0xFFFFFFFF in CRASH_CODES
+    return (any(CRASH_LINE.search(l) or code(l) for l in tail or ()) and not any(OTHER_ERROR.search(l) for l in tail or ()))
+
 def classify(tail, title=''):
     """The failure kind for a failed tool, from the end of its output: numeric codes first, then English words."""
     text = '\n'.join(tail)
     for kind, pattern in CODE_KINDS:
         if re.search(pattern, text) and not (kind == 'network' and 'CMake + Ninja' in title): return kind
+    if compiler_crashed(tail): return 'compiler_crash'
     if re.search(r'(?i)C1060|LNK1102|out of (heap )?memory|not enough memory|std::bad_alloc', text): return 'out_of_memory'
     if re.search(r'(?i)no space left|not enough space on the disk|There is not enough space|disk full|C1083.*write|LNK1106', text): return 'disk_full'
     if re.search(r'(?i)access is denied|PermissionError|LNK1104|LNK1168|being used by another process|error C1041|Errno 13|WinError 5', text): return 'access_denied'
@@ -918,9 +932,24 @@ def _is_link(path):
     except OSError:
         return False
 
-def safe_rmtree(path, failed):
+# 1.2.8: the top-level names in an install folder that the installer or the game itself writes. Uninstall keeps every other top-level
+# entry (the player's own files); keeping one by mistake leaves a harmless file behind.
+OWN_NAMES = frozenset(n.casefold() for n in (
+    'game_files', 'pc_assets', 'Docs', 'Licenses', '_work', 'recomp-install.json', 'recomp-manifest.json', 'disc-manifest.json',
+    'README.txt', 'Controls.txt', 'PC_CONTROLS.md', 'NOTICE.txt', 'FMV-NOTICE.txt', 'FFmpeg-README.txt', 'pc_settings.ini',
+    'pc_settings.default.ini'))
+OWN_SUFFIXES = ('.exe', '.dll', '.pdb', '.log', '.new', '.old', '.tmp')
+
+def is_own_entry(name):
+    """True when a top-level entry of the install folder is ours by name (see OWN_NAMES)."""
+    n = name.casefold()
+    return (n in OWN_NAMES or n.startswith('_previous') or n.endswith(OWN_SUFFIXES)
+            or (n.startswith('pc_settings') and n.endswith('.ini')))
+
+def safe_rmtree(path, failed, keep=None):
     """Delete a folder tree. Links and junctions inside it are removed as links (what they point to is never touched).
-    Anything that cannot be deleted is appended to `failed` as (path, reason); the rest is still deleted."""
+    Anything that cannot be deleted is appended to `failed` as (path, reason); the rest is still deleted. With `keep` (a list), top-level
+    entries that are not ours by name (is_own_entry) are left in place and listed in `keep`, and the folder itself stays."""
     path = Path(path)
     try:
         entries = list(os.scandir(path))
@@ -928,6 +957,8 @@ def safe_rmtree(path, failed):
         failed.append((str(path), e.strerror or str(e))); return
     for entry in entries:
         p = entry.path
+        if keep is not None and not is_own_entry(entry.name):
+            keep.append(p); continue
         try:
             if _is_link(p):
                 try: os.unlink(p)
@@ -940,6 +971,7 @@ def safe_rmtree(path, failed):
                     os.chmod(p, 0o700); os.unlink(p)
         except OSError as e:
             failed.append((str(p), e.strerror or str(e)))
+    if keep: return
     try:
         os.rmdir(path)
     except OSError as e:
@@ -1007,11 +1039,11 @@ def _uninstall(dest, delete_user_data=False, log=print):
         except OSError as e:
             failed.append((str(lnk), e.strerror or str(e)))
     log('  removing the install folder %s' % dest)
-    before = len(failed)
-    safe_rmtree(dest, failed)
+    before, kept = len(failed), []
+    safe_rmtree(dest, failed, keep=kept)
     try: failed[before:] = later_for_running_copy(dest, failed[before:], log)    # 1.1.7: Uninstall started from the installer copy in it
     except Exception as e: log('  (%s)' % e)
-    if len(failed) == before: removed.append(str(dest))
+    if len(failed) == before and not kept: removed.append(str(dest))
     if plan.get('build') is not None:
         log('  removing %s' % plan['build'])
         if remove_build_folder(plan['build'], owner=dest): removed.append(str(plan['build']))
@@ -1028,19 +1060,25 @@ def _uninstall(dest, delete_user_data=False, log=print):
         log('  removing your settings and saves in %s' % local)
         n = len(failed); safe_rmtree(local, failed)
         if len(failed) == n: removed.append(str(local))
+        local_failed = len(failed) > n
     lines = []
     if failed:
         shown = '; '.join('%s (%s)' % f for f in failed[:3])
         lines.append('Not everything could be deleted: %s. Close MechAssault 2 and the Scenario Editor (and anything using the folder), then run Uninstall again.' % shown)
     else:
         lines.append('MechAssault 2 was removed from %s.' % dest)
-    lines.append('Your settings and saves were %s.' % ('deleted' if plan['user_data'] is not None and not failed else 'kept in %s' % local))
+    if kept:
+        names = ', '.join(Path(k).name for k in kept[:5]) + (' and %d more' % (len(kept) - 5) if len(kept) > 5 else '')
+        lines.append('Files that are not part of the game were kept in %s: %s.' % (dest, names))
+    if plan['user_data'] is None: lines.append('Your settings and saves were kept in %s.' % local)
+    elif local_failed: lines.append('Your settings and saves were partly deleted; what is left is in %s.' % local)
+    else: lines.append('Your settings and saves were deleted.')
     lines.append('Your own scenarios in %s were not touched.' % scenarios_dir())
     if build_tools:
         lines.append("Microsoft's C++ Build Tools were installed by this installer and are not removed. Remove them in Windows Settings > Apps if you no longer need them.")
     text = '\n'.join(lines)
     for line in lines: log(line)
-    return {'removed': removed, 'failed': failed, 'text': text}
+    return {'removed': removed, 'failed': failed, 'kept': kept, 'text': text}
 
 def running_copy(dest):
     """1.1.7: the installer copy in `dest` when THIS installer runs from it (the Start menu's Update MechAssault 2), else None."""
@@ -3087,6 +3125,7 @@ class Installer:
         env['PATH'] = str(Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')) /
                           'Microsoft Visual Studio' / 'Installer') + os.pathsep + env.get('PATH', '')
         for v in BUILD_ENV_DROP: env.pop(v, None)
+        crashes = 0                                # 1.2.8: compiler crashes retried with fewer parallel compiles
         oom = None                                 # the out-of-memory stop the low-memory retries started from (1.1.4 stopped there)
         while True:
             script = root / 'build.cmd'
@@ -3146,6 +3185,13 @@ class Installer:
                 except Exception: again = False
                 if again:
                     oom = oom or e                     # the lightest settings ran short too: waited for free memory; build again
+                    continue
+                if e.kind == 'compiler_crash' and crashes < 2:
+                    # Microsoft's compiler itself crashed: the same build again with fewer parallel compiles (half, then one).
+                    crashes += 1; jobs = max(1, jobs // 2) if crashes == 1 else 1
+                    self.log('  RECOVERY: the compiler crashed; building again with %d parallel compile(s), keeping the finished files' % jobs)
+                    self.event('recovery', 'compiler crash: build again with %d job(s)' % jobs)
+                    self.on_status('taking longer: building more slowly after a compiler crash')
                     continue
                 if e.kind == 'out_of_memory' and jobs > 1:
                     # Out of memory: the same build again with fewer parallel compiles (half, then one); finished objects are kept.
